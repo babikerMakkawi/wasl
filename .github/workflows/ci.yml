@@ -1,0 +1,38 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: wasl.exe }
+          - { os: ubuntu-latest, file: wasl }
+          - { os: macos-latest, file: wasl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: A real HTTPS download with a known fingerprint
+        run: >
+          ./target/release/${{ matrix.file }} get
+          https://static.crates.io/crates/serde/serde-1.0.200.crate
+          --sha256 ddc6f9cc94d67c0e21aaf7eda3a010fd3af78ebf6e096aa6e2e13c79749cce4f
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasl-${{ matrix.os }}
+          path: target/release/${{ matrix.file }}
