@@ -2,7 +2,7 @@
 // Chrome of its own with an empty profile and no window; yours is not touched.
 //   node extension/tricks/chrome.mjs [folder for pictures]
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,7 +110,9 @@ class Tab {
 }
 
 let failed = false;
+const only = process.env.WASL_ONLY && new RegExp(process.env.WASL_ONLY); // "click|Chrome"
 async function test(name, f) {
+  if (only && !only.test(name)) return;
   try {
     await f();
     console.log(`ok   ${name}`);
@@ -193,6 +195,38 @@ try {
       await list.picture("links-sent");
     });
 
+  // The whole way of a download that somebody clicks on. Only browsers know
+  // names like films.localhost, so the files have a plain address.
+  if (wasl && process.env.WASL_REAL) {
+    const files = join(profile, "browser-files");
+    await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: files });
+    const inChrome = (url) =>
+      popup.run(`chrome.downloads.search({}).then((a) => a.find((d) => d.url === ${JSON.stringify(url)}) ?? null)`);
+    const inWasl = (url) => {
+      const f = join(profile, "wasl", "state.json");
+      return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path);
+    };
+    await test("a click on a file goes to Wasl by itself", async () => {
+      const url = `http://127.0.0.1:${web.port}/slow/holiday.zip`;
+      await films.run(`location.href = ${JSON.stringify(url)}`);
+      await until("Wasl has it", async () => inWasl(url), 30_000);
+      await until("Chrome has let go", async () => !(await inChrome(url)));
+      assert.ok(!existsSync(join(files, "holiday.zip")), "nobody may download it twice");
+    });
+    await test("what Wasl cannot get stays in Chrome, with its name", async () => {
+      const url = `http://127.0.0.1:${web.port}/slow/once.zip`;
+      await films.run(`location.href = ${JSON.stringify(url)}`);
+      const d = await until("Chrome finished it", async () => {
+        const d = await inChrome(url);
+        return d?.state === "complete" && d;
+      }, 30_000);
+      assert.equal(d.fileSize, 6_000_000);
+      assert.match(d.filename, /once\.zip$/);
+      assert.ok(web.seen.filter((s) => s.endsWith("/once.zip")).length > 1, "Wasl never tried");
+      assert.ok(!inWasl(url), "and it is in only one list");
+    });
+  }
+
   await test("without the shield, one click opens ads", async () => {
     await films.click(600, 700);
     await until("pop-ups", async () => (await ads()).length >= 2);
@@ -244,6 +278,11 @@ try {
   await Promise.race([send("Browser.close").catch(() => {}), nap(3000)]);
   browser.kill();
   web.close();
+  // The window that was opened for this test alone.
+  if (process.env.WASL_REAL && process.platform === "win32") {
+    const mine = `Get-CimInstance Win32_Process -Filter "Name='wasl-gui.exe'" | Where-Object { $_.CommandLine -match '--quiet' -and $_.CreationDate -gt (Get-Date).AddSeconds(-${Math.ceil(process.uptime())}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+    spawnSync("powershell", ["-NoProfile", "-Command", mine]);
+  }
   await nap(500);
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

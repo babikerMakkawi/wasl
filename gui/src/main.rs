@@ -14,6 +14,7 @@ mod picker;
 mod player;
 mod prefs;
 mod search;
+mod small;
 mod store;
 mod style;
 mod system;
@@ -32,6 +33,7 @@ use look::{Field, Hsva, Looks};
 use player::Player;
 use prefs::Pref;
 use search::{Order, Search};
+use small::{Do, Small};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -42,7 +44,7 @@ use tokio_util::sync::CancellationToken;
 use wasl::play::Theatre;
 use wasl::search::{Finder, Hit, Kind as HitKind, Own};
 use wasl::torrent::{self, Setup, Torrents};
-use wasl::{Error, Finished, Job, Limiter, Options, Progress};
+use wasl::{Error, Finished, Homes, Job, Limiter, Options, Progress};
 
 const LOGO: &[u8] = include_bytes!("../assets/logo64.rgba");
 pub const PASTE_BOX: &str = "paste";
@@ -191,6 +193,14 @@ pub enum Msg {
     Bridge(Ask, Reply),
     /// A browser has waited long enough for an answer.
     HoldOver(u64),
+    // The small windows
+    Small(Do),
+    /// A download is where it should be. None: it stayed where it was.
+    Moved(u64, Option<PathBuf>),
+    /// Something that happened in this window.
+    In(window::Id, Box<Msg>),
+    /// The Enter key, with nothing else to do.
+    Enter,
     // The window
     Opened(window::Id),
     Handle(u64),
@@ -256,6 +266,9 @@ pub struct App {
     /// Seconds until the computer sleeps or shuts down.
     pub countdown: Option<u8>,
     limiter: Arc<Limiter>,
+    /// Limits of single downloads that run right now.
+    own_limits: HashMap<u64, Arc<Limiter>>,
+    pub small: Small,
     torrents: Arc<Torrents>,
     finder: Arc<Finder>,
     pub look: Search,
@@ -289,24 +302,32 @@ fn main() -> iced::Result {
         }
         Err(_) => {} // no lock, but still better than no window
     }
-    iced::application(App::new, App::update, frame::window)
-        .title(App::title)
-        .theme(App::theme)
-        .scale_factor(|a: &App| a.settings.looks.zoom as f32 / 100.0)
+    iced::daemon(App::new, App::update, view_of)
+        .title(|a: &App, id| small::title(a, id).unwrap_or_else(|| a.title()))
+        .theme(|a: &App, _| a.theme())
+        .scale_factor(|a: &App, _| a.settings.looks.zoom as f32 / 100.0)
         .subscription(App::subscription)
         .font(include_bytes!("../assets/IBMPlexSansArabic-Regular.ttf").as_slice())
         .font(include_bytes!("../assets/IBMPlexSansArabic-Medium.ttf").as_slice())
         .font(include_bytes!("../assets/IBMPlexSansArabic-SemiBold.ttf").as_slice())
         .font(include_bytes!("../assets/icons.ttf").as_slice())
         .default_font(style::FONT)
-        .window(window::Settings {
-            size: iced::Size::new(1000.0, 700.0),
-            min_size: Some(iced::Size::new(740.0, 480.0)),
-            icon: window::icon::from_rgba(LOGO.to_vec(), 64, 64).ok(),
-            exit_on_close_request: false,
-            ..Default::default()
-        })
         .run()
+}
+
+fn main_window() -> window::Settings {
+    window::Settings {
+        size: iced::Size::new(1000.0, 700.0),
+        min_size: Some(iced::Size::new(740.0, 480.0)),
+        icon: window::icon::from_rgba(LOGO.to_vec(), 64, 64).ok(),
+        exit_on_close_request: false,
+        ..Default::default()
+    }
+}
+
+/// Each window shows what it is for.
+fn view_of(app: &App, id: window::Id) -> view::El<'_> {
+    small::window(app, id).unwrap_or_else(|| frame::window(app))
 }
 
 /// Run one download and report everything that happens to it.
@@ -350,7 +371,8 @@ fn given() -> Vec<String> {
         Ok(p) if p.is_file() => p.to_string_lossy().into_owned(),
         _ => a,
     };
-    std::env::args().skip(1).map(full).collect()
+    let all = std::env::args().skip(1);
+    all.filter(|a| a != bridge::QUIET).map(full).collect()
 }
 
 fn setup(s: &Settings) -> Setup {
@@ -363,6 +385,10 @@ fn setup(s: &Settings) -> Setup {
 }
 
 fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
+    happened(e, status, id).map(|m| Msg::In(id, Box::new(m)))
+}
+
+fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
     match e {
         Event::Window(window::Event::Opened { .. }) => Some(Msg::Opened(id)),
         Event::Window(window::Event::Focused) => Some(Msg::Focused),
@@ -388,6 +414,7 @@ fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
                     keyboard::Key::Named(Named::ArrowUp) => Some(Msg::Louder(5)),
                     keyboard::Key::Named(Named::ArrowDown) => Some(Msg::Louder(-5)),
                     keyboard::Key::Named(Named::F11) => Some(Msg::FullScreen),
+                    keyboard::Key::Named(Named::Enter) => Some(Msg::Enter),
                     _ => None,
                 };
                 if m.is_some() {
@@ -419,12 +446,21 @@ fn ticks() -> impl futures::Stream<Item = Msg> {
 
 impl App {
     fn new() -> (Self, Task<Msg>) {
-        let (app, boot) = App::open(store::home());
+        let (mut app, boot) = App::open(store::home());
+        let (id, open) = window::open(main_window());
+        app.window = Some(id);
+        // Started by a browser for a download: the small windows are enough.
+        let quiet = std::env::args().any(|a| a == bridge::QUIET);
+        let quiet = quiet && (app.asks_for(true) || app.settings.small);
+        let window = match quiet {
+            true => open.discard().chain(window::minimize(id, true)),
+            false => open.discard(),
+        };
         let open = match given() {
             g if g.is_empty() => Task::none(),
             g => Task::done(Msg::OpenThese(g)),
         };
-        (app, Task::batch([boot, open]))
+        (app, Task::batch([window, boot, open]))
     }
 
     fn open(home: PathBuf) -> (Self, Task<Msg>) {
@@ -432,6 +468,8 @@ impl App {
         list.wake_up(settings.resume_on_start);
         let mut app = App {
             limiter: Arc::new(Limiter::new(None)),
+            own_limits: HashMap::new(),
+            small: Small::default(),
             torrents: Arc::new(Torrents::new(home.join("torrents"), setup(&settings))),
             magnets: bridge::has_magnets(),
             finder: Arc::new(Finder::new(home.join("search"))),
@@ -562,16 +600,23 @@ impl App {
             let Some(item) = self.list.get(id) else {
                 continue;
             };
+            let kb = item.limit.map(|kb| kb << 10);
+            let own = Arc::new(Limiter::below(self.limiter.clone(), kb));
             let mut opts = Options {
                 dir: item.dir.clone(),
                 allow_html: item.allow_html,
                 sha256: item.sha256.clone(),
                 session: item.session.clone(),
-                folder_for: self.settings.sort.then_some(list::folder_for as _),
-                limiter: Some(self.limiter.clone()),
+                folder_for: (self.settings.sort && !item.exact).then_some(list::folder_for as _),
+                homes: Homes {
+                    kind: (!item.exact).then_some(list::folder_for as _),
+                    at: self.settings.homes.clone().into_iter().collect(),
+                },
+                limiter: Some(own.clone()),
                 torrents: Some(self.torrents.clone()),
                 ..Default::default()
             };
+            self.own_limits.insert(id, own);
             if let Some(n) = self.settings.connections {
                 opts.max_connections = n;
                 opts.per_server = n;
@@ -604,7 +649,19 @@ impl App {
             self.history.append(&mut self.list.fresh);
             let _ = store::save_history(&self.home, &mut self.history);
         }
+        let list = &self.list;
+        let runs = |id: &u64| list.get(*id).is_some_and(|i| i.live.is_some());
+        self.own_limits.retain(|id, _| runs(id));
         let mut all = vec![];
+        while !self.closing
+            && let Some((id, from, to)) = self.list.move_next()
+        {
+            all.push(Task::future(async move {
+                let go = move || wasl::storage::relocate(&from, &to).ok();
+                let to = tokio::task::spawn_blocking(go).await;
+                Msg::Moved(id, to.ok().flatten())
+            }));
+        }
         for hash in std::mem::take(&mut self.list.gone) {
             let torrents = self.torrents.clone();
             let forget = async move { torrents.forget(&hash).await };
@@ -632,7 +689,7 @@ impl App {
                 }
             }
         }
-        let done = self.add(&links);
+        let done = self.add_from(&links, !watch);
         if let Some(l) = links.first().filter(|_| watch) {
             self.watch_soon = self.list.with_link(l).map(|i| i.id);
         }
@@ -659,6 +716,19 @@ impl App {
     }
 
     fn add(&mut self, links: &[String]) -> Task<Msg> {
+        self.add_from(links, false)
+    }
+
+    /// Let it begin, and ask as soon as there is something to say about it.
+    fn ask_about(&mut self, id: u64) {
+        self.list.start_now(id);
+        if let Some(i) = self.list.get_mut(id) {
+            i.asking = true;
+        }
+    }
+
+    /// `outside`: another program gave us the links.
+    fn add_from(&mut self, links: &[String], outside: bool) -> Task<Msg> {
         let t = i18n::t(self.settings.lang);
         if links.is_empty() {
             return self.say(t.not_a_link);
@@ -673,6 +743,13 @@ impl App {
             1 => Task::none(),
             n => self.say(i18n::added(self.settings.lang, n)),
         };
+        // Many at once are not asked about one by one.
+        if let [link] = links
+            && self.asks_for(outside)
+            && let Some(id) = self.list.with_link(link).map(|i| i.id)
+        {
+            self.ask_about(id);
+        }
         // Show what was just added.
         self.page = Page::Downloads;
         self.kind = None;
@@ -700,6 +777,8 @@ impl App {
         let (id, new) = match self.list.with_link(link) {
             Some(i) if matches!(i.status, Status::Running | Status::Queued) => {
                 reply.send(Answer::Accepted); // it is already on its way
+                let id = i.id;
+                self.watch_this(id);
                 return Task::none();
             }
             // The browser may have what was missing, a sign-in for example.
@@ -711,6 +790,9 @@ impl App {
         };
         if let Some(i) = self.list.get_mut(id) {
             i.session = o.session();
+        }
+        if new && self.asks_for(true) {
+            self.ask_about(id);
         }
         self.list.start_now(id);
         self.holds.insert(id, (reply, new));
@@ -749,6 +831,17 @@ impl App {
         }
         let told = self.say(i18n::added(self.settings.lang, count));
         Task::batch([told, self.changed()])
+    }
+
+    /// The browser may forget its own: we have it, or nobody wants it.
+    fn let_go(&mut self, id: u64) {
+        let Some((reply, _)) = self.holds.remove(&id) else {
+            return;
+        };
+        reply.send(Answer::Accepted);
+        if self.list.get(id).is_some_and(|i| !i.asking) {
+            self.watch_this(id);
+        }
     }
 
     /// Give the download back to the browser.
@@ -1023,7 +1116,7 @@ impl App {
         }
         self.feed_player();
         self.tell_system();
-        next
+        Task::batch([next, self.tend_small()])
     }
 
     fn handle(&mut self, msg: Msg) -> Task<Msg> {
@@ -1080,10 +1173,8 @@ impl App {
 
             Msg::Progress(id, p) => {
                 // A path means: the site answered with the real file.
-                if p.path.is_some()
-                    && let Some((reply, _)) = self.holds.remove(&id)
-                {
-                    reply.send(Answer::Accepted);
+                if p.path.is_some() {
+                    self.let_go(id);
                 }
                 if self.list.progress(id, p) {
                     return self.save();
@@ -1098,17 +1189,11 @@ impl App {
                         self.refuse(id, e.code());
                         return self.changed();
                     }
-                    _ => {
-                        if let Some((reply, _)) = self.holds.remove(&id) {
-                            reply.send(Answer::Accepted);
-                        }
-                    }
+                    _ => self.let_go(id),
                 }
                 // A link to a torrent file: go on with what it stands for.
                 if let Err(Error::IsMagnet(link)) = &r {
-                    if let Some((reply, _)) = self.holds.remove(&id) {
-                        reply.send(Answer::Accepted);
-                    }
+                    self.let_go(id);
                     self.list.becomes_torrent(id, link);
                     return self.changed();
                 }
@@ -1138,12 +1223,48 @@ impl App {
                 if i.is_some_and(|i| i.finished() && !i.verified && i.sha256.is_some()) {
                     next.push(self.compare(id));
                 }
-                let over = self.list.get(id).is_some_and(|i| i.finished());
+                // One that still asks is not the end of the day.
+                let over = |i: &list::Item| i.finished() && !i.asking;
+                let over = self.list.get(id).is_some_and(over);
                 if over && self.list.running() + self.list.waiting() == 0 {
                     next.push(self.all_done());
                 }
                 return Task::batch(next);
             }
+
+            Msg::Small(what) => return self.small(what),
+            Msg::Moved(id, to) => {
+                let told = match &to {
+                    Some(_) => Task::none(),
+                    None => self.say(t.not_moved),
+                };
+                let old = self.list.get(id).and_then(|i| i.path.clone());
+                self.list.moved(id, to);
+                if let (Some(old), Some(i)) = (old, self.list.get(id))
+                    && let Some(p) = self.history.iter_mut().rev().find(|p| p.path == old)
+                    && let Some(new) = &i.path
+                {
+                    (p.path, p.name) = (new.clone(), i.name.clone());
+                    let _ = store::save_history(&self.home, &mut self.history);
+                }
+                return Task::batch([told, self.changed()]);
+            }
+            Msg::In(id, m) if self.small.ask.id == Some(id) => {
+                return match *m {
+                    Msg::AskClose | Msg::Escape => self.small(Do::No),
+                    Msg::Enter => self.small(Do::Yes),
+                    _ => Task::none(),
+                };
+            }
+            Msg::In(id, m) if self.small.mini.id == Some(id) => {
+                return match *m {
+                    Msg::AskClose | Msg::Escape => self.small(Do::Shut),
+                    _ => Task::none(),
+                };
+            }
+            // A small window may say a last word after it has closed.
+            Msg::In(id, m) if self.window == Some(id) => return self.handle(*m),
+            Msg::In(..) | Msg::Enter => {}
 
             Msg::Shared(id, p) => self.list.shared(id, p),
             Msg::ShareEnded(id, r) => {
@@ -1733,7 +1854,8 @@ impl App {
             }
             Msg::FindKey => return iced::widget::operation::focus(SEARCH_BOX),
             Msg::Tick => {
-                if self.settings.hours.is_some() {
+                let timed = self.list.items.iter().any(|i| i.at.is_some());
+                if self.settings.hours.is_some() || timed {
                     if !self.open_hours() {
                         self.list.hours_over();
                     }

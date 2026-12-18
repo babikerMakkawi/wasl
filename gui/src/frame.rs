@@ -40,7 +40,7 @@ const KINDS: [char; 7] = [
     icon::DISC,
 ];
 
-fn kind_name(t: &'static i18n::T, c: char) -> &'static str {
+pub fn kind_name(t: &'static i18n::T, c: char) -> &'static str {
     match c {
         icon::VIDEO => t.video,
         icon::MUSIC => t.music,

@@ -20,6 +20,28 @@ pub fn hour() -> u8 {
     chrono::Local::now().hour() as u8
 }
 
+/// The next moment the clock on the wall shows this minute of the day.
+pub fn next_time(minute: u16) -> u64 {
+    let now = chrono::Local::now();
+    let m = minute as u32 % 1440;
+    let on = |d: chrono::NaiveDate| {
+        let t = d.and_hms_opt(m / 60, m % 60, 0)?;
+        t.and_local_timezone(chrono::Local).earliest()
+    };
+    let today = on(now.date_naive()).filter(|t| *t > now);
+    let next = today.or_else(|| on(now.date_naive().succ_opt()?));
+    next.unwrap_or(now).timestamp().max(0) as u64
+}
+
+/// "02:00", and whether that is still today.
+pub fn clock(at: u64) -> (String, bool) {
+    use chrono::TimeZone;
+    let t = chrono::Local.timestamp_opt(at as i64, 0).single();
+    let t = t.unwrap_or_else(chrono::Local::now);
+    let today = t.date_naive() == chrono::Local::now().date_naive();
+    (format!("{:02}:{:02}", t.hour(), t.minute()), today)
+}
+
 /// What to do when the last download is finished.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum After {

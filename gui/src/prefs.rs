@@ -1,10 +1,10 @@
 //! The settings, as pages.
 
 use crate::i18n::{self, Lang};
-use crate::list::Share;
+use crate::list::{self, Share};
 use crate::look::{self, Field, Hsva, Mode, Motion, PRESETS, Shape, Template};
 use crate::picker::Picker;
-use crate::store::Settings;
+use crate::store::{AskFirst, Settings};
 use crate::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
 use crate::system::{self, After};
 use crate::view::{El, Kit, act, muted, scroll, shorten, tip, wide};
@@ -60,7 +60,7 @@ fn group<'a>(k: Kit, parts: Vec<El<'a>>) -> El<'a> {
 }
 
 /// A few options side by side, one of them chosen.
-fn pills<'a, V: PartialEq + Copy>(
+pub fn pills<'a, V: PartialEq + Copy>(
     k: Kit,
     now: V,
     all: &[(V, &str)],
@@ -176,7 +176,7 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
         ],
     )
     .spacing(10);
-    group(
+    let first = group(
         k,
         vec![
             set(k, t.folder, None, folder),
@@ -200,6 +200,27 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
             ),
             set(
                 k,
+                t.ask_first,
+                Some(t.ask_about),
+                pills(
+                    k,
+                    s.ask,
+                    &[
+                        (AskFirst::Never, t.ask_never),
+                        (AskFirst::Outside, t.ask_outside),
+                        (AskFirst::Always, t.ask_always),
+                    ],
+                    |v| Msg::Set(change.with(|n| n.ask = v)),
+                ),
+            ),
+            set(
+                k,
+                t.small_show,
+                Some(t.small_about),
+                switch(app, s.small, |n, v| n.small = v),
+            ),
+            set(
+                k,
                 t.language,
                 None,
                 pills(
@@ -210,7 +231,23 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
                 ),
             ),
         ],
-    )
+    );
+    if s.homes.is_empty() {
+        return first;
+    }
+    // Where some kinds always go, and the way to forget it.
+    let mut own = vec![wide(k, text(t.own_folders).size(15).font(SEMIBOLD))];
+    for (kind, dir) in &s.homes {
+        let icon = list::FOLDERS.iter().find(|(_, n)| n == kind);
+        let name = icon.map_or(t.discs, |(c, _)| frame::kind_name(t, *c));
+        let drop = Msg::Set(change.with(|n| drop(n.homes.remove(kind))));
+        let parts = vec![
+            muted(k, shorten(&dir.display().to_string(), 44)),
+            act(k, Kind::Quiet, icon::X, t.remove, drop).into(),
+        ];
+        own.push(set(k, name, None, line(k.rtl, parts).spacing(10)));
+    }
+    column![first, group(k, own)].spacing(14).into()
 }
 
 fn connection<'a>(app: &'a App, k: Kit) -> El<'a> {

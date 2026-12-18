@@ -19,6 +19,8 @@ use tokio::sync::oneshot;
 /// Fixed by the "key" in extension/manifest.json.
 pub const EXTENSION: &str = "ickncnhnkemffnihekiehfaebpfoifjk";
 const HOST: &str = "com.wasl.host";
+/// Says to a start: come up in the background.
+pub const QUIET: &str = "--quiet";
 /// Longest message from a browser. Cookies can be long, files are not sent.
 const LONGEST: usize = 256 * 1024;
 
@@ -356,6 +358,7 @@ fn open_window() -> io::Result<()> {
         const LEAVE_JOB: u32 = 0x0100_0000;
         let start = |flags| {
             std::process::Command::new(&exe)
+                .arg(QUIET)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -366,6 +369,7 @@ fn open_window() -> io::Result<()> {
     }
     #[cfg(not(windows))]
     std::process::Command::new(exe)
+        .arg(QUIET)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .spawn()?;

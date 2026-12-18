@@ -244,16 +244,34 @@ the finder is general and nothing in it knows a single site.
   hands out short rows (a second of work per connection), otherwise one slow
   connection would carry everything the player needs next.
 
+## Eighth round: catching downloads, and two small windows
+The owner asked for IDM's "Download File Info" and progress windows.
+- **What IDM does** (its help pages): it downloads while the question is open,
+  remembers a folder per category, "Download later" puts it in the list, and
+  every dialog can be switched off.
+- **What is different here.** One window for all questions, not one each, and
+  none for lists of links. It opens only when the site has really answered, so
+  it shows the true name and size and never flashes for something that goes back
+  to the browser. It says when the same file is already here, or the disk is too
+  full. A time of day for one download, without a scheduler window.
+- **Folder or name changed while it runs:** the engine stops, part and journal
+  move, it goes on (`storage::relocate`). A server that cannot resume is not
+  interrupted; the finished file moves instead. A torrent begins again there.
+- **iced::daemon** instead of `application`, because only a daemon's view knows
+  which window it draws. Events arrive as `Msg::In(window, ..)`.
+- **The question is always on top**: Windows gives the front to nobody in the
+  background. A start by a browser keeps the main window minimized.
+- **Chrome's own "Save as"** waits (`onDeterminingFilename`) until Wasl answered.
+- A start at a time needs Wasl and the computer to be on; nothing wakes it yet.
+
 ## Next
-1. The window before a download and the small progress window (asked for with IDM
-   as the example), as a setting.
-2. Videos from web pages. The research, with sources and traps, is in
+1. Videos from web pages. The research, with sources and traps, is in
    `docs/extension-research.md`. In short: a detector for
    plain media files first, then HLS in the engine, then DASH. No copy-protected streams. The store version must leave YouTube alone.
-3. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
+2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
-4. Installer and code signing, and a license file. Without one nobody may use
+3. Installer and code signing, and a license file. Without one nobody may use
    the code.
-5. Last: reorganize files and folders, split the biggest files, README with
+4. Last: reorganize files and folders, split the biggest files, README with
    pictures, contributing guide, changelog, releases. The owner wants to discuss
    the structure with ChatGPT first.

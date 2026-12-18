@@ -240,6 +240,45 @@ pub struct T {
     pub cannot_about: &'static str,
     pub no_player: &'static str,
     pub no_sound: &'static str,
+    pub ask_title: &'static str,
+    pub save_in: &'static str,
+    pub file_name: &'static str,
+    pub cannot_pause: &'static str,
+    pub head_start: &'static str,
+    pub is_here: &'static str,
+    pub had_before: &'static str,
+    pub no_room: &'static str,
+    pub start: &'static str,
+    pub start_all: &'static str,
+    pub later: &'static str,
+    pub now_instead: &'static str,
+    pub in_line: &'static str,
+    pub at_time: &'static str,
+    pub by_hand: &'static str,
+    pub pc_on: &'static str,
+    pub keep: &'static str,
+    pub status: &'static str,
+    pub got: &'static str,
+    pub pausable: &'static str,
+    pub yes: &'static str,
+    pub more_details: &'static str,
+    pub fewer_details: &'static str,
+    pub this_limit: &'static str,
+    pub after_all: &'static str,
+    pub knocking: &'static str,
+    pub stuck: &'static str,
+    pub small_window: &'static str,
+    pub close: &'static str,
+    pub ask_first: &'static str,
+    pub ask_about: &'static str,
+    pub ask_never: &'static str,
+    pub ask_outside: &'static str,
+    pub ask_always: &'static str,
+    pub small_about: &'static str,
+    pub small_show: &'static str,
+    pub own_folders: &'static str,
+    pub not_moved: &'static str,
+    pub moving: &'static str,
 }
 
 pub const EN: T = T {
@@ -473,6 +512,45 @@ pub const EN: T = T {
     cannot_about: "Another player such as VLC can, also while it downloads.",
     no_player: "No other player was found. VLC is free and plays almost everything.",
     no_sound: "No sound here? Try another player.",
+    ask_title: "Download this file?",
+    save_in: "Save in",
+    file_name: "File name",
+    cannot_pause: "Cannot be paused: this site always starts again",
+    head_start: "It already loads while you decide",
+    is_here: "It is already here",
+    had_before: "You have this file already",
+    no_room: "Not enough space on this disk",
+    start: "Start",
+    start_all: "Start all",
+    later: "Later",
+    now_instead: "Start now instead",
+    in_line: "When its turn comes",
+    at_time: "At a time",
+    by_hand: "When I say so",
+    pc_on: "The computer and Wasl must be on then",
+    keep: "Keep for later",
+    status: "Status",
+    got: "Downloaded",
+    pausable: "Can be paused",
+    yes: "Yes",
+    more_details: "Details",
+    fewer_details: "Hide details",
+    this_limit: "Limit for this one",
+    after_all: "When everything is done",
+    knocking: "connecting",
+    stuck: "waiting",
+    small_window: "Small window",
+    close: "Close",
+    ask_first: "Ask before a download",
+    ask_about: "A small window with size, name and folder",
+    ask_never: "Never",
+    ask_outside: "From browsers",
+    ask_always: "Always",
+    small_about: "For downloads that come from a browser",
+    small_show: "Show progress in a small window",
+    own_folders: "Folders you chose",
+    not_moved: "It could not be moved and stays where it was",
+    moving: "Moving it…",
 };
 
 pub const AR: T = T {
@@ -706,6 +784,45 @@ pub const AR: T = T {
     cannot_about: "يستطيع ذلك مشغّل آخر مثل VLC، حتى أثناء التنزيل.",
     no_player: "لم يُعثر على مشغّل آخر. برنامج VLC مجاني ويشغّل كل شيء تقريباً.",
     no_sound: "لا يوجد صوت؟ جرّب مشغّلاً آخر.",
+    ask_title: "تنزيل هذا الملف؟",
+    save_in: "الحفظ في",
+    file_name: "اسم الملف",
+    cannot_pause: "لا يمكن إيقافه: هذا الموقع يبدأ من جديد دائماً",
+    head_start: "يُنزَّل الآن بينما تقرّر",
+    is_here: "اكتمل تنزيله",
+    had_before: "لديك هذا الملف من قبل",
+    no_room: "لا توجد مساحة كافية على هذا القرص",
+    start: "ابدأ",
+    start_all: "ابدأ الكل",
+    later: "لاحقاً",
+    now_instead: "ابدأ الآن بدلاً من ذلك",
+    in_line: "حين يأتي دوره",
+    at_time: "في وقت محدد",
+    by_hand: "حين أطلب ذلك",
+    pc_on: "يجب أن يكون الحاسوب ووصل يعملان حينها",
+    keep: "احفظه لوقت لاحق",
+    status: "الحالة",
+    got: "تم تنزيل",
+    pausable: "يقبل الإيقاف المؤقت",
+    yes: "نعم",
+    more_details: "التفاصيل",
+    fewer_details: "إخفاء التفاصيل",
+    this_limit: "حد هذا التنزيل",
+    after_all: "عند انتهاء كل شيء",
+    knocking: "يتصل",
+    stuck: "ينتظر",
+    small_window: "نافذة صغيرة",
+    close: "إغلاق",
+    ask_first: "السؤال قبل التنزيل",
+    ask_about: "نافذة صغيرة فيها الحجم والاسم والمجلد",
+    ask_never: "أبداً",
+    ask_outside: "من المتصفحات",
+    ask_always: "دائماً",
+    small_about: "للتنزيلات القادمة من المتصفح",
+    small_show: "عرض التقدم في نافذة صغيرة",
+    own_folders: "مجلدات اخترتها",
+    not_moved: "تعذّر نقله، وبقي في مكانه",
+    moving: "جارٍ نقله…",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -873,6 +990,41 @@ pub fn ago(l: Lang, secs: u64) -> String {
         (Lang::Ar, 86400..172800) => "أمس".into(),
         (Lang::En, _) => format!("{} days ago", secs / 86400),
         (Lang::Ar, _) => format!("قبل {} يوم", secs / 86400),
+    }
+}
+
+/// "Starts at 02:00"
+pub fn starts_at(l: Lang, at: u64) -> String {
+    let (clock, today) = crate::system::clock(at);
+    match (l, today) {
+        (Lang::En, true) => format!("Starts today at {clock}"),
+        (Lang::En, false) => format!("Starts tomorrow at {clock}"),
+        (Lang::Ar, true) => format!("يبدأ اليوم في {clock}"),
+        (Lang::Ar, false) => format!("يبدأ غداً في {clock}"),
+    }
+}
+
+/// "Always save videos here"
+pub fn always_here(l: Lang, kind: &str) -> String {
+    match l {
+        Lang::En => format!("Always save here: {kind}"),
+        Lang::Ar => format!("احفظ هنا دائماً: {kind}"),
+    }
+}
+
+pub fn free(l: Lang, size: &str) -> String {
+    match l {
+        Lang::En => format!("{size} free"),
+        Lang::Ar => format!("{size} متاحة"),
+    }
+}
+
+pub fn more_waiting(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, n) => format!("{n} more"),
+        (Lang::Ar, 1) => "وواحد آخر".into(),
+        (Lang::Ar, 2) => "واثنان آخران".into(),
+        (Lang::Ar, n) => format!("و{n} أخرى"),
     }
 }
 

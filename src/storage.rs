@@ -344,6 +344,81 @@ pub fn publish_folder(part: &Path, target: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Move one file or folder, also to another disk. `to` must be free.
+fn carry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    let error = loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => break e,
+            // A virus scanner may still be looking at it.
+            Err(_) if tries < 20 && cfg!(windows) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    drop(error);
+    // Another disk: the old one goes only when the new one is complete.
+    let copied = copy_all(from, to);
+    if copied.is_err() {
+        let _ = remove_all(to);
+        return copied;
+    }
+    let _ = remove_all(from);
+    Ok(())
+}
+
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() {
+        std::fs::copy(from, to)?;
+        return OpenOptions::new().write(true).open(to)?.sync_all();
+    }
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        copy_all(&e.path(), &to.join(e.file_name()))?;
+    }
+    Ok(())
+}
+
+fn remove_all(p: &Path) -> std::io::Result<()> {
+    match p.is_dir() {
+        true => std::fs::remove_dir_all(p),
+        false => std::fs::remove_file(p),
+    }
+}
+
+/// Put a download somewhere else, finished or not. Nothing may be working on
+/// it. Gives the place it really got, as other files are never overwritten.
+pub fn relocate(from: &Path, to: &Path) -> Result<PathBuf> {
+    let dir = to.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let to = free_name(dir, &name);
+    if from.exists() {
+        carry(from, &to)?;
+        return Ok(to);
+    }
+    // The journal is copied first and deleted last. If we are stopped on the
+    // way, one complete pair is always left.
+    let (old, new) = (journal_path(from), journal_path(&to));
+    std::fs::copy(&old, &new)?;
+    if let Err(e) = carry(&part_path(from), &part_path(&to)) {
+        let _ = std::fs::remove_file(&new);
+        return Err(e.into());
+    }
+    let _ = std::fs::remove_file(&old);
+    Ok(to)
+}
+
+/// Bytes free where this folder is, or will be.
+pub fn free_space(dir: &Path) -> Option<u64> {
+    let there = dir.ancestors().find(|d| d.exists())?;
+    fs4::available_space(there).ok()
+}
+
 /// Tell Windows the file came from the internet, like browsers do, so its own
 /// safety checks keep working. Only the site is recorded, never the full link.
 pub fn mark_from_internet(path: &Path, origin: &str) {
@@ -354,5 +429,46 @@ pub fn mark_from_internet(path: &Path, origin: &str) {
             PathBuf::from(p),
             format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={origin}\r\n"),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_moves_with_everything_and_overwrites_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a.zip"), d.path().join("new/b.zip"));
+        std::fs::create_dir(d.path().join("new")).unwrap();
+        std::fs::write(&b, "somebody else's").unwrap();
+        // Unfinished: the parts and the journal go together.
+        std::fs::write(part_path(&a), "part").unwrap();
+        std::fs::write(journal_path(&a), "journal").unwrap();
+        let to = relocate(&a, &b).unwrap();
+        assert_eq!(to, d.path().join("new/b (1).zip"));
+        assert_eq!(std::fs::read(part_path(&to)).unwrap(), b"part");
+        assert_eq!(std::fs::read(journal_path(&to)).unwrap(), b"journal");
+        assert!(!part_path(&a).exists() && !journal_path(&a).exists());
+        // Finished, into a folder that is not there yet.
+        std::fs::write(&a, "whole").unwrap();
+        let to = relocate(&a, &d.path().join("x/y/c.zip")).unwrap();
+        assert!(!a.exists() && std::fs::read(to).unwrap() == b"whole");
+        assert_eq!(std::fs::read(&b).unwrap(), b"somebody else's");
+        // Nothing there: an error, and no half of a journal somewhere.
+        assert!(relocate(&a, &d.path().join("z.zip")).is_err());
+        assert!(!journal_path(&d.path().join("z.zip")).exists());
+        assert!(free_space(&d.path().join("not/yet")).unwrap() > 0);
+    }
+
+    #[test]
+    fn copying_to_another_disk_takes_folders_along() {
+        let d = tempfile::tempdir().unwrap();
+        let from = d.path().join("film");
+        std::fs::create_dir_all(from.join("subs")).unwrap();
+        std::fs::write(from.join("subs/ar.srt"), "x").unwrap();
+        let to = d.path().join("there");
+        copy_all(&from, &to).unwrap();
+        assert_eq!(std::fs::read(to.join("subs/ar.srt")).unwrap(), b"x");
     }
 }

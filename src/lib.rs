@@ -14,6 +14,6 @@ pub mod torrent;
 pub mod tuner;
 mod webseed;
 
-pub use engine::{Finished, Handle, Job, Limiter, Options, Phase, Progress, download};
+pub use engine::{Finished, Handle, Homes, Job, Lane, Limiter, Options, Phase, Progress, download};
 pub use error::{Error, Result};
 pub use torrent::{ShareJob, TorrentFile, TorrentJob, Torrents};

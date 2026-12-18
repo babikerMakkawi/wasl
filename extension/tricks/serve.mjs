@@ -85,6 +85,7 @@ function answer(host, path, port) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
   const to = (url) => [302, { Location: url }, ""];
+  if (path.startsWith("/slow/")) return ok(Buffer.alloc(6_000_000, 7), "application/zip");
   if (host === "films.localhost") return path === "/" ? ok(main(port)) : ok(page("Films", `<p>${path}`));
   if (host === "files.localhost")
     return ok(Buffer.alloc(3_000_000, 7), "application/octet-stream", { "Accept-Ranges": "bytes" });
@@ -122,8 +123,21 @@ export function serve(port = 0) {
   const server = http.createServer((q, r) => {
     const host = (q.headers.host ?? "").split(":")[0];
     seen.push(`${host}${q.url}`);
+    // A link that works only once, like many sites give out.
+    const again = q.url.includes("once") && seen.filter((s) => s === `${host}${q.url}`).length > 1;
+    if (again) return r.writeHead(403).end("used");
     const [code, head, body] = answer(host, q.url, server.address().port);
     r.writeHead(code, { ...head, "Content-Length": Buffer.byteLength(body) });
+    if (q.method !== "HEAD" && q.url.startsWith("/slow/")) {
+      // Half a megabyte at a time, so that there is a "while it downloads".
+      let at = 0;
+      const more = setInterval(() => {
+        if (r.destroyed) return clearInterval(more);
+        r.write(body.subarray(at, (at += 500_000)));
+        if (at >= body.length) r.end(clearInterval(more));
+      }, 350);
+      return;
+    }
     r.end(q.method === "HEAD" ? undefined : body);
   });
   return new Promise((done) =>

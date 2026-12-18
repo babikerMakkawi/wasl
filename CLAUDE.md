@@ -7,7 +7,8 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - **Fully Rust and very fast**, both the app and the download speed. No web view,
   no Electron, no JavaScript UI.
 - **A real Windows app with a window**, not a command-line tool.
-- **UI/UX better than IDM**: calm, modern, one window, no pop-ups.
+- **UI/UX better than IDM**: calm, modern, one main window, and the two small
+  windows the owner asked for (before a download, and its progress).
 - **Arabic and English**, with proper right-to-left layout.
 - **Research before each real decision** (library, protocol, design pattern) and
   say what the research found.
@@ -30,6 +31,11 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `gui/src/cinema.rs` gets pictures from Media Foundation and draws them as part of
   our page; `player.rs` is the page. A picture window of its own ended up behind
   ours, so do not go back to that.
+- `gui/src/small.rs` is the question before a download and the small progress
+  window. `tend_small` opens, closes and resizes them after every message, from
+  what is true in the list; nothing else touches them. The download already runs
+  while the question is open (`Item::asking`); another folder or name is a `wish`
+  that `List::move_next` carries out.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `i18n.rs` every word in both languages.
@@ -58,6 +64,7 @@ cargo test -p wasl-gui                    # the window only (seconds)
 WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
 node --test extension/*.test.mjs extension/test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
+WASL_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Wasl
 node extension/tricks/serve.mjs           # the page of ad tricks, to look at
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test
@@ -97,4 +104,6 @@ wasl-gui --play <link>                    # play it as soon as possible
 - A change must work in all four templates, light and dark, both languages:
   `every_template_shows_everything` checks that. For pictures with the dots:
   `WASL_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p wasl-gui`.
-- No pop-ups and no sounds. Nothing starts without the person asking for it.
+- No sounds, and no windows beside the main one except the two in `small.rs`.
+  Never more than one of each, and both can be switched off. Nothing starts
+  without the person asking for it; a click on a file in the browser is asking.

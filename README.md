@@ -27,6 +27,18 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   Academic Torrents, FOSS Torrents) and in sources you add yourself. See below.
 - **History** keeps what you downloaded after the list is cleared.
 
+### Downloads from the browser
+
+Click on a file in Chrome, Edge or Brave and Wasl takes it. A small window asks
+where it goes: name, size, free space, folder ("always save videos here"), and
+whether to start now, at a time, when its turn comes, or when you say so. It
+already downloads while you decide; "Cancel" leaves nothing behind. Several
+downloads share one window, with "Start all".
+
+Then a small progress window shows speed, time left, every connection, and a
+speed limit for this download alone. Both windows can be switched off under
+Settings, General. What Wasl cannot get stays in the browser.
+
 ### Watching while it downloads
 
 Films and songs have a "Play" button, also while they download. What you watch is
@@ -157,6 +169,7 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `src/play.rs` | Feeds players from unfinished files |
+| `gui/src/small.rs` | The question before a download, and the small progress window |
 | `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
 | `src/webseed.rs` | Torrent pieces from web servers |
 | `src/search.rs` | Search sources: what they are asked and what they answer |

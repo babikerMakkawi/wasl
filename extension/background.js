@@ -69,11 +69,25 @@ const api = {
   find: async (id) => (await chrome.downloads.search({ id }))[0],
 };
 
-chrome.downloads.onCreated.addListener(async (item) => {
+const deciding = new Map(); // download -> Wasl's answer, still on its way
+async function decide(item) {
   await remembered;
   if (staysHere(item, await settings(), posted)) return;
   const offers = await Promise.all(linksOf(item, posted).map((u) => offer(u, item.referrer)));
   await handOver(item, offers, api);
+}
+chrome.downloads.onCreated.addListener((item) => {
+  const answer = decide(item).catch(() => {});
+  deciding.set(item.id, answer);
+  answer.then(() => deciding.delete(item.id));
+});
+// The browser's own "where to save" waits until then, so nobody is asked twice.
+// Firefox does not have this one.
+chrome.downloads.onDeterminingFilename?.addListener((item, suggest) => {
+  const answer = deciding.get(item.id);
+  if (!answer) return;
+  answer.then(() => suggest());
+  return true; // the name comes later
 });
 
 // ---- right click on a link

@@ -726,8 +726,78 @@ async fn files_can_be_sorted_into_folders() {
     let f = finish(download(job, o.clone())).await.unwrap();
     same(&f, &data);
     assert_eq!(f.path, path);
-    let f = finish(download(Job::Get(s.url("other.zip")), o)).await;
+    let f = finish(download(Job::Get(s.url("other.zip")), o.clone())).await;
     assert_eq!(f.unwrap().path.parent().unwrap(), d.path());
+    // A kind with a folder of its own goes there instead.
+    let home = d.path().join("my/films");
+    o.homes.kind = o.folder_for;
+    o.homes.at.insert("../Video".into(), home.clone());
+    let f = finish(download(Job::Get(s.url("film.mkv")), o)).await;
+    assert_eq!(f.unwrap().path, home.join("film.mkv"));
+}
+
+/// Another folder was chosen while it was running.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_goes_on_after_moving() {
+    let data = noise(8 * MB, 43);
+    let mut r = Rules::new(data.clone());
+    r.rate = Some(MB / 2);
+    let s = Server::start(r).await;
+    let d = tempfile::tempdir().unwrap();
+    let mut h = download(Job::Get(s.url("a.zip")), opts(d.path()));
+    until(&mut h, 3 * MB as u64).await;
+    let from = h.progress.borrow().path.clone().unwrap();
+    h.pause();
+    let _ = finish(h).await;
+    let to = wasl::storage::relocate(&from, &d.path().join("there/b.zip")).unwrap();
+    let job = Job::Resume {
+        file: to.clone(),
+        new_link: None,
+    };
+    let f = finish(download(job, opts(d.path()))).await.unwrap();
+    same(&f, &data);
+    assert!(f.path == to && f.fetched < 7 * MB as u64, "{}", f.fetched);
+    let files = |p: &std::path::Path| std::fs::read_dir(p).unwrap().count();
+    // Only the new folder, and in it only the file.
+    assert_eq!((files(d.path()), files(to.parent().unwrap())), (1, 1));
+}
+
+/// What every connection does is shown, and one download can have a limit of
+/// its own below the one for all.
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_are_shown_and_a_limit_of_its_own() {
+    let data = noise(12 * MB, 41);
+    let s = Server::start(Rules::new(data.clone())).await;
+    let d = tempfile::tempdir().unwrap();
+    let all = Arc::new(Limiter::new(None));
+    let own = Arc::new(Limiter::below(all.clone(), Some(MB as u64)));
+    let mut o = opts(d.path());
+    o.limiter = Some(own.clone());
+    let a = download(Job::Get(s.url("a.bin")), o.clone());
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let p = a.progress.borrow().clone();
+    assert!(
+        (MB as u64..5 * MB as u64).contains(&p.received),
+        "{}",
+        p.received
+    );
+    assert!(!p.lanes.is_empty());
+    for l in &p.lanes {
+        assert!(
+            l.from <= l.at && l.at <= l.to && l.to <= 12 * MB as u64,
+            "{l:?}"
+        );
+    }
+    assert!(p.lanes.iter().any(|l| l.host.is_some()));
+    // The limit for all holds for this one too.
+    own.set(None);
+    all.set(Some(MB as u64));
+    let before = a.progress.borrow().received;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let now = a.progress.borrow().received;
+    assert!(now - before < 5 * MB as u64, "{}", now - before);
+    all.set(None);
+    same(&finish(a).await.unwrap(), &data);
 }
 
 /// One dead connection must not hold the whole download at 99%.

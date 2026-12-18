@@ -1104,10 +1104,7 @@ fn place(all: &Torrents, job: &TorrentJob, opts: &Options, plan: &Plan) -> Resul
     if let Some(t) = before.filter(|t| storage::part_path(t).exists()) {
         return Ok(t);
     }
-    let mut dir = std::path::absolute(&opts.dir)?;
-    if let Some(sub) = opts.folder_for.and_then(|f| f(plan.biggest())) {
-        dir.push(sub);
-    }
+    let dir = std::path::absolute(opts.place(plan.biggest()))?;
     std::fs::create_dir_all(&dir)?;
     let t = storage::free_name(&dir, &plan.name);
     std::fs::write(note, t.to_string_lossy().as_bytes())?;

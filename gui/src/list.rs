@@ -25,6 +25,8 @@ pub enum Then {
     Keep,
     Pause,
     Queue,
+    /// It goes on somewhere else, see `wish`.
+    Move,
     Restart,
     Delete,
 }
@@ -128,6 +130,24 @@ pub struct Item {
     /// The person wants it now: before the queue and outside its hours.
     #[serde(skip)]
     pub urgent: bool,
+    /// Not before this time, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    /// KB per second, for this one alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+    /// The person chose this very folder: no sorting by kind.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
+    /// Where it should be instead of `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wish: Option<PathBuf>,
+    /// On its way there. True: delete it afterwards.
+    #[serde(skip)]
+    pub moving: Option<bool>,
+    /// It already loads, but the person has not said yes yet.
+    #[serde(skip)]
+    pub asking: bool,
     #[serde(skip)]
     pub live: Option<Live>,
 }
@@ -245,6 +265,7 @@ impl Item {
         self.verified = false;
         self.finished_at = None;
         self.new_link = None;
+        self.wish = None;
         if let Some(s) = &mut self.torrent {
             s.had.clear();
             s.done = Arc::default();
@@ -315,6 +336,12 @@ impl List {
             }),
             sharing: None,
             urgent: false,
+            at: None,
+            limit: None,
+            exact: false,
+            wish: None,
+            moving: None,
+            asking: false,
             live: None,
         });
         Some(self.next_id)
@@ -368,8 +395,11 @@ impl List {
         let alone = |l: &Live| l.progress.phase == Phase::Searching;
         let busy = self.items.iter().filter_map(|i| i.live.as_ref());
         let free = open && busy.filter(|l| !alone(l)).count() < places;
-        let waits =
-            |i: &Item| i.status == Status::Queued && i.live.is_none() && i.sharing.is_none();
+        let free_now = |i: &Item| i.live.is_none() && i.sharing.is_none();
+        let settled = |i: &Item| i.wish.is_none() && i.moving.is_none();
+        let time = now();
+        let due = |i: &Item| i.urgent || i.at.is_none_or(|at| at <= time);
+        let waits = |i: &Item| i.status == Status::Queued && free_now(i) && settled(i) && due(i);
         let at = self
             .items
             .iter()
@@ -384,6 +414,7 @@ impl List {
             s.before = s.given;
         }
         let stop = CancellationToken::new();
+        i.at = None;
         i.status = Status::Running;
         i.live = Some(Live {
             stop: stop.clone(),
@@ -477,8 +508,12 @@ impl List {
                 self.drop_item(at);
             }
             (Err(_), Then::Restart) => {
+                let rests = i.status == Status::Paused;
                 i.wipe();
                 i.reset();
+                if rests {
+                    i.status = Status::Paused;
+                }
             }
             (Err(_), Then::Queue) => i.status = Status::Queued,
             (Err(Error::Cancelled), Then::Pause) => i.status = Status::Paused,
@@ -637,6 +672,101 @@ impl List {
         self.resume(id);
         if let Some(i) = self.get_mut(id) {
             i.urgent = true;
+            i.at = None;
+        }
+    }
+
+    /// The person has seen the question and said where the file goes.
+    pub fn settle(&mut self, id: u64, target: &Path) {
+        let Some(i) = self.get_mut(id) else { return };
+        i.asking = false;
+        let Some(now) = i.path.clone() else { return };
+        if now == target {
+            return;
+        }
+        i.dir = target.parent().unwrap_or(Path::new(".")).into();
+        i.exact = true;
+        i.wish = Some(target.into());
+        if i.torrent.is_some() && !i.finished() {
+            // It has only just begun, and begins again over there.
+            if !i.stop(Then::Restart) {
+                i.wipe();
+                i.reset();
+            }
+        } else if !i.loses_everything() {
+            i.stop(Then::Move);
+        }
+    }
+
+    /// Not now: at a time, or when the person says so (`rest`).
+    pub fn later(&mut self, id: u64, at: Option<u64>, rest: bool) {
+        let Some(i) = self.get_mut(id).filter(|i| !i.finished()) else {
+            return;
+        };
+        i.urgent = false;
+        i.at = at.filter(|_| !rest);
+        let (then, status) = match rest {
+            true => (Then::Pause, Status::Paused),
+            false => (Then::Queue, Status::Queued),
+        };
+        i.status = status;
+        // One that begins again somewhere else must still do that.
+        if !i.live.as_ref().is_some_and(|l| l.then == Then::Restart) {
+            i.stop(then);
+        }
+    }
+
+    /// The person does not want it after all: nothing stays on the disk.
+    pub fn never_mind(&mut self, id: u64) {
+        let Some(at) = self.items.iter().position(|i| i.id == id) else {
+            return;
+        };
+        let i = &self.items[at];
+        if !i.finished() || i.moving.is_some() {
+            return self.remove(id);
+        }
+        if let Some(p) = &i.path {
+            match &i.torrent {
+                Some(s) => torrent::wipe(p, &s.files),
+                None => drop(std::fs::remove_file(p)),
+            }
+        }
+        self.drop_item(at);
+    }
+
+    /// The next one that belongs somewhere else: from where, to where.
+    pub fn move_next(&mut self) -> Option<(u64, PathBuf, PathBuf)> {
+        for i in &mut self.items {
+            if i.live.is_some() || i.sharing.is_some() || i.moving.is_some() {
+                continue;
+            }
+            let Some(to) = i.wish.clone() else { continue };
+            match &i.path {
+                Some(from) if i.finished() || started(from) => {
+                    i.moving = Some(false);
+                    return Some((i.id, from.clone(), to));
+                }
+                // Nothing here yet: it simply begins over there.
+                _ => {
+                    i.path = None;
+                    i.wish = None;
+                }
+            }
+        }
+        None
+    }
+
+    /// It has arrived, or (None) stays where it was.
+    pub fn moved(&mut self, id: u64, to: Option<PathBuf>) {
+        let Some(i) = self.get_mut(id) else { return };
+        i.wish = None;
+        if let Some(p) = to {
+            let name = p.file_name().unwrap_or_default();
+            i.name = name.to_string_lossy().into_owned();
+            i.path = Some(p);
+        }
+        if i.moving.take() == Some(true) {
+            self.remove(id);
         }
     }
 
@@ -680,6 +810,7 @@ impl List {
             i.stop(Then::Pause);
             i.status = Status::Paused;
             i.urgent = false;
+            i.at = None;
         }
         true
     }
@@ -689,6 +820,7 @@ impl List {
             && matches!(i.status, Status::Paused | Status::Problem { .. })
         {
             i.stop(Then::Queue);
+            i.at = None;
             i.status = Status::Queued;
         }
     }
@@ -703,7 +835,11 @@ impl List {
 
     pub fn restart(&mut self, id: u64, allow_html: bool) {
         if let Some(i) = self.get_mut(id) {
+            if i.moving.is_some() {
+                return;
+            }
             i.allow_html |= allow_html;
+            i.status = Status::Queued;
             if !i.stop(Then::Restart) {
                 i.wipe();
                 i.reset();
@@ -713,6 +849,14 @@ impl List {
 
     /// Forget a finished one (the file stays), or cancel and delete the parts.
     pub fn remove(&mut self, id: u64) {
+        if let Some(i) = self.get_mut(id)
+            && i.moving.is_some()
+        {
+            // A finished one stays on the disk, the parts go.
+            i.moving = Some(!i.finished());
+            i.asking = false;
+            return;
+        }
         if let Some(i) = self.get_mut(id)
             && !i.stop(Then::Delete)
         {
@@ -849,19 +993,23 @@ pub fn typed_links(text: &str) -> Vec<String> {
 /// The folder for a kind of file, if the person wants them sorted.
 pub fn folder_for(name: &str) -> Option<String> {
     let kind = crate::style::file_type(name, false).0;
-    use crate::style::icon;
-    let folder = match kind {
-        icon::VIDEO => "Video",
-        icon::MUSIC => "Music",
-        icon::ARCHIVE => "Archives",
-        icon::IMAGE => "Images",
-        icon::DOCUMENT => "Documents",
-        icon::APP => "Programs",
-        icon::DISC => "Disc images",
-        _ => return None,
-    };
+    let folder = FOLDERS.iter().find(|(c, _)| *c == kind)?.1;
     Some(folder.into())
 }
+
+/// The kinds of files with a folder, by their icon.
+pub const FOLDERS: [(char, &str); 7] = {
+    use crate::style::icon;
+    [
+        (icon::VIDEO, "Video"),
+        (icon::MUSIC, "Music"),
+        (icon::ARCHIVE, "Archives"),
+        (icon::DOCUMENT, "Documents"),
+        (icon::IMAGE, "Images"),
+        (icon::APP, "Programs"),
+        (icon::DISC, "Disc images"),
+    ]
+};
 
 #[cfg(test)]
 mod tests {

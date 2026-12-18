@@ -8,6 +8,16 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// When to ask before a download.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum AskFirst {
+    Never,
+    /// Downloads that browsers and other programs hand over.
+    #[default]
+    Outside,
+    Always,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -36,6 +46,12 @@ pub struct Settings {
     pub search: crate::search::Sources,
     /// Of the player, 0 to 100.
     pub volume: u8,
+    pub ask: AskFirst,
+    /// Show the small window for downloads from outside, and its lower half.
+    pub small: bool,
+    pub details: bool,
+    /// Folders of their own for some kinds, by the names in `list::FOLDERS`.
+    pub homes: std::collections::BTreeMap<String, PathBuf>,
 }
 
 impl Default for Settings {
@@ -60,6 +76,10 @@ impl Default for Settings {
             open_port: false,
             search: Default::default(),
             volume: 80,
+            ask: AskFirst::default(),
+            small: true,
+            details: true,
+            homes: Default::default(),
         }
     }
 }

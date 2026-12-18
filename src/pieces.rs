@@ -32,6 +32,8 @@ pub struct Run {
     pub cur: u32,
     /// First piece that is not ours.
     pub end: u32,
+    /// Where it began.
+    pub first: u32,
     /// Bytes of `cur` received so far.
     pub partial: u64,
     /// Bytes per second, if known.
@@ -177,6 +179,12 @@ impl Pieces {
             .sum();
         (self.done_bytes + part).min(self.size)
     }
+    /// Every open connection, oldest first.
+    pub fn lanes(&self) -> Vec<(RunId, &Run)> {
+        let mut all: Vec<_> = self.runs.iter().map(|(id, r)| (*id, r)).collect();
+        all.sort_by_key(|(id, _)| *id);
+        all
+    }
     pub fn run(&self, id: RunId) -> Option<&Run> {
         self.runs.get(&id)
     }
@@ -287,6 +295,7 @@ impl Pieces {
             Run {
                 cur: start,
                 end,
+                first: start,
                 partial: 0,
                 speed: 0.0,
                 raced: false,

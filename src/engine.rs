@@ -41,11 +41,42 @@ pub enum Job {
     Share(ShareJob),
 }
 
+/// Folders the person chose for some kinds of files.
+#[derive(Clone, Debug, Default)]
+pub struct Homes {
+    /// Names the kind of a file.
+    pub kind: Option<fn(&str) -> Option<String>>,
+    pub at: std::collections::HashMap<String, PathBuf>,
+}
+
+impl Homes {
+    fn of(&self, name: &str) -> Option<&PathBuf> {
+        self.at.get(&self.kind?(name)?)
+    }
+}
+
+impl Options {
+    /// Where a file of this name goes. The folder may not exist yet.
+    pub(crate) fn place(&self, name: &str) -> PathBuf {
+        if let Some(home) = self.homes.of(name) {
+            return home.clone();
+        }
+        // One plain folder name, whatever the function says.
+        let sub = self.folder_for.and_then(|f| f(name));
+        match sub.and_then(|s| filename::sanitize(&s)) {
+            Some(s) => self.dir.join(s),
+            None => self.dir.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Options {
     pub dir: PathBuf,
     /// Chooses a folder inside `dir` once the file's real name is known.
     pub folder_for: Option<fn(&str) -> Option<String>>,
+    /// Kinds of files with a folder of their own, instead of one inside `dir`.
+    pub homes: Homes,
     pub name: Option<String>,
     pub mirrors: Vec<String>,
     pub session: Session,
@@ -75,6 +106,7 @@ impl Default for Options {
         Options {
             dir: ".".into(),
             folder_for: None,
+            homes: Homes::default(),
             name: None,
             mirrors: vec![],
             session: Session::default(),
@@ -121,6 +153,21 @@ pub struct SourceInfo {
     pub alive: bool,
 }
 
+/// One open connection: the part of the file it works on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lane {
+    pub id: u64,
+    /// None: still knocking at the door.
+    pub host: Option<String>,
+    /// Bytes of the file: where it began, where it is, where it will end.
+    pub from: u64,
+    pub at: u64,
+    pub to: u64,
+    pub speed: f64,
+    /// Nothing has come for a while.
+    pub stalled: bool,
+}
+
 /// Everything a window needs to draw. Published four times a second.
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Progress {
@@ -139,6 +186,9 @@ pub struct Progress {
     pub sources: Vec<SourceInfo>,
     /// The live piece map: 64 cells, each 0 (empty) to 9 (complete).
     pub map: String,
+    /// What each open connection is doing.
+    #[serde(skip)]
+    pub lanes: Vec<Lane>,
     /// Torrents: given to others in this session, and how fast.
     pub uploaded: u64,
     pub up_speed: f64,
@@ -517,13 +567,8 @@ async fn fresh(
             "it sends the file packed ({e}), which would not be the real file"
         )));
     }
-    if let Some(folder) = opts.folder_for.and_then(|f| f(&name)) {
-        // One plain folder name, whatever the function says.
-        if let Some(folder) = filename::sanitize(&folder) {
-            opts.dir = opts.dir.join(folder);
-            std::fs::create_dir_all(&opts.dir)?;
-        }
-    }
+    opts.dir = opts.place(&name);
+    std::fs::create_dir_all(&opts.dir)?;
     let target = if opts.overwrite {
         opts.dir.join(&name)
     } else {
@@ -2239,9 +2284,26 @@ impl Engine {
     }
 
     fn publish_progress(&self, speed: f64, silent: Duration) {
-        let (received, size, map) = {
+        let hosts: Vec<_> = self
+            .sources
+            .read()
+            .unwrap()
+            .iter()
+            .map(|s| s.host())
+            .collect();
+        let (received, size, map, lanes) = {
             let p = self.pieces.lock().unwrap();
-            (p.received_bytes(), p.size, p.map(64))
+            let lane = |(id, r): (u64, &pieces::Run)| Lane {
+                id,
+                host: r.source.and_then(|n| hosts.get(n).cloned()),
+                from: p.range(r.first).0,
+                at: (p.range(r.cur.min(r.end - 1)).0 + r.partial).min(p.run_end(id)),
+                to: p.run_end(id),
+                speed: r.speed,
+                stalled: r.stalled,
+            };
+            let lanes = p.lanes().into_iter().map(lane).collect();
+            (p.received_bytes(), p.size, p.map(64), lanes)
         };
         let sources: Vec<_> = self
             .sources
@@ -2274,6 +2336,7 @@ impl Engine {
                 (p.speed > 1.0).then(|| ((size - received) as f64 / p.speed).ceil() as u64);
             p.connections = sources.iter().map(|s| s.connections).sum();
             p.sources = sources;
+            p.lanes = lanes;
             p.map = map;
         });
     }
@@ -2290,6 +2353,8 @@ pub struct Limiter {
     next: Mutex<Instant>,
     /// When a download from the web last used it.
     web: Mutex<Option<Instant>>,
+    /// The limit of everything together, which holds as well.
+    over: Option<Arc<Limiter>>,
 }
 
 impl Limiter {
@@ -2298,9 +2363,18 @@ impl Limiter {
             rate: AtomicU64::new(0),
             next: Mutex::new(Instant::now()),
             web: Mutex::new(None),
+            over: None,
         };
         l.set(rate);
         l
+    }
+
+    /// A limit for one download, beside the one for all.
+    pub fn below(over: Arc<Limiter>, rate: Option<u64>) -> Self {
+        Limiter {
+            over: Some(over),
+            ..Limiter::new(rate)
+        }
     }
 
     /// Bytes per second. Works at once, also for running downloads.
@@ -2317,7 +2391,8 @@ impl Limiter {
 
     /// The limit is holding somebody back right now.
     fn is_busy(&self) -> bool {
-        self.rate.load(Relaxed) > 0 && *self.next.lock().unwrap() > Instant::now()
+        (self.rate.load(Relaxed) > 0 && *self.next.lock().unwrap() > Instant::now())
+            || self.over.as_ref().is_some_and(|o| o.is_busy())
     }
 
     /// What torrents may use: everything, or half while the web needs some.
@@ -2342,6 +2417,13 @@ impl Limiter {
 
     /// Pay for bytes already received; the pause slows the sender down.
     async fn pay(&self, n: u64) {
+        self.pay_here(n).await;
+        if let Some(o) = &self.over {
+            o.pay_here(n).await;
+        }
+    }
+
+    async fn pay_here(&self, n: u64) {
         let rate = self.rate.load(Relaxed);
         if rate == 0 {
             return;

@@ -3,6 +3,7 @@
 
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
+use crate::small::Do;
 use crate::style::{self, Bar, Kind, MEDIUM, Palette, SEMIBOLD, glyph, icon, line, start};
 use crate::system::After;
 use crate::{App, Filter, Msg, PASTE_BOX, SEARCH_BOX};
@@ -175,7 +176,7 @@ pub fn wide<'a>(k: Kit, t: text::Text<'a>) -> El<'a> {
 }
 
 /// "a · b · c", each in its own box so numbers keep their order in Arabic.
-fn facts<'a>(k: Kit, parts: Vec<El<'a>>) -> El<'a> {
+pub fn facts<'a>(k: Kit, parts: Vec<El<'a>>) -> El<'a> {
     let mut v: Vec<El<'a>> = vec![];
     for p in parts {
         if !v.is_empty() {
@@ -449,7 +450,7 @@ pub fn progress_bar<'a>(k: Kit, i: &Item) -> El<'a> {
 }
 
 /// "1.2 GB of 6.0 GB"
-fn amount<'a>(k: Kit, i: &Item) -> El<'a> {
+pub fn amount<'a>(k: Kit, i: &Item) -> El<'a> {
     match i.size {
         Some(s) if !i.finished() => line(
             k.rtl,
@@ -487,7 +488,9 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
         facts(k, v)
     };
     match &i.status {
+        _ if i.moving.is_some() => with_amount(muted(k, t.moving)),
         Status::Queued => with_amount(match app.settings.hours {
+            _ if i.at.is_some() => muted(k, i18n::starts_at(k.l, i.at.unwrap_or(0))),
             Some((from, _)) if !app.open_hours() => muted(k, i18n::waits_until(k.l, from)),
             _ => muted(k, t.queued),
         }),
@@ -668,6 +671,11 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
         quiet(icon::COPY, t.copy_link, Msg::CopyLink(id)),
         second,
         quiet(icon::RESTART, t.start_over, Msg::Restart(id)),
+        if i.finished() {
+            space().into()
+        } else {
+            quiet(icon::EXTERNAL, t.small_window, Msg::Small(Do::Watch(id)))
+        },
         gap,
         if i.finished() {
             quiet(icon::X, t.remove, Msg::Remove(id))
