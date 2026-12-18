@@ -213,15 +213,32 @@ accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
 - A result is a magnet link with the address of its torrent file (`xs`), because
   nobody could answer a plain one.
 
+## Sixth round: the link grabber
+The owner's hardest examples are ad-heavy film and game pages. Their tricks were
+rebuilt in `extension/tricks/serve.mjs` instead of making rules for those sites, so
+the finder is general and nothing in it knows a single site.
+
+- **Signs, not lists.** A link is judged by where it leads, where it sits, what
+  covers it and what it claims. Best single signs: a program from another site
+  behind a "Download film" button, an ad frame, an invisible sheet. A host that
+  shows up with traps drags its other links down.
+- **Wrapped addresses** (plain, base64, reversed, hex, nested) are unpacked
+  without a visit.
+- **Pages in between** are fetched without cookies by the list page. Waiting pages
+  usually have the address in their own script. Captchas and sign-ins end it.
+- **Pop-ups come three ways** (`window.open`, scripted clicks, scripted forms).
+  The shield stops them in the page; a tab that slips through is closed unless it
+  is the link somebody really clicked. Its address can come late, so wait a bit.
+- Chrome 137 and later ignore `--load-extension`; the test loads the extension
+  with `Extensions.loadUnpacked` over the DevTools pipe.
+
 ## Next
 1. Playing while it downloads; `librqbit` can stream.
-2. Links and videos from web pages. The research, with sources and traps, is in
-   `docs/extension-research.md`. In short: Firefox and "links of this page"
-   first, then a detector for plain media files, then HLS in the engine, then
-   DASH. No copy-protected streams. The store version must leave YouTube alone.
-3. Small things the research found in today's code: `started_by_browser()` knows
-   only Chrome's way of starting us; the memory of sent forms in `background.js`
-   is lost when the browser puts the worker to sleep.
+2. Videos from web pages. The research, with sources and traps, is in
+   `docs/extension-research.md`. In short: a detector for
+   plain media files first, then HLS in the engine, then DASH. No copy-protected streams. The store version must leave YouTube alone.
+3. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
+   Mozilla has to sign the extension.
 4. Installer and code signing, and a license file. Without one nobody may use
    the code.
 5. Last: reorganize files and folders, split the biggest files, README with

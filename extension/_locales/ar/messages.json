@@ -3,7 +3,7 @@
     "message": "وصل"
   },
   "about": {
-    "message": "يرسل التنزيلات إلى مدير التنزيل وصل."
+    "message": "يجد روابط التنزيل الحقيقية في الصفحة ويرسل التنزيلات إلى مدير التنزيل وصل."
   },
   "menu": {
     "message": "تنزيل بواسطة وصل"
@@ -28,5 +28,194 @@
   },
   "privacy": {
     "message": "ملفات الارتباط تُرسل إلى وصل على هذا الجهاز فقط، وللملف الذي تنزّله فقط."
+  },
+  "menuLinks": {
+    "message": "عرض كل روابط هذه الصفحة في وصل"
+  },
+  "links": {
+    "message": "البحث عن الروابط في هذه الصفحة"
+  },
+  "looking2": {
+    "message": "جارٍ قراءة الصفحة…"
+  },
+  "unreadable": {
+    "message": "لا يمكن قراءة هذه الصفحة"
+  },
+  "shield": {
+    "message": "درع الإعلانات في هذا الموقع"
+  },
+  "linksOn": {
+    "message": "الروابط في $A$",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "filter": {
+    "message": "تصفية بالاسم أو العنوان"
+  },
+  "chooseAll": {
+    "message": "اختيار كل الملفات"
+  },
+  "everything": {
+    "message": "الكل"
+  },
+  "files": {
+    "message": "الملفات"
+  },
+  "filesAbout": {
+    "message": "تؤدي مباشرة إلى ملف."
+  },
+  "maybe": {
+    "message": "قد تؤدي إلى ملف"
+  },
+  "maybeAbout": {
+    "message": "هناك صفحة وسيطة. يستطيع وصل النظر خلفها دون زيارتها باسمك."
+  },
+  "images": {
+    "message": "الصور"
+  },
+  "imagesAbout": {
+    "message": "صور لها روابط في الصفحة."
+  },
+  "adsHidden": {
+    "message": "مخفي: $A$ من الإعلانات والأفخاخ",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "none": {
+    "message": "لم يُعثر على روابط. بعض الصفحات تعرض المزيد عند التمرير؛ جرّب بعدها مرة أخرى."
+  },
+  "findFile": {
+    "message": "البحث عن الملف"
+  },
+  "finding": {
+    "message": "جارٍ البحث…"
+  },
+  "following": {
+    "message": "الخطوة $A$: $B$",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      },
+      "b": {
+        "content": "$2"
+      }
+    }
+  },
+  "openSafely": {
+    "message": "فتح مع درع الإعلانات"
+  },
+  "choose": {
+    "message": "في هذه الصفحة أكثر من رابط. اختر واحداً:"
+  },
+  "person_captcha": {
+    "message": "يوجد اختبار تحقق. حلّه بنفسك، ثم ينتقل التنزيل إلى وصل."
+  },
+  "person_login": {
+    "message": "تطلب هذه الصفحة تسجيل الدخول أولاً."
+  },
+  "person_refused": {
+    "message": "لا يسمح الموقع لوصل بالنظر. افتحه بنفسك."
+  },
+  "person_nothing": {
+    "message": "لم يُعثر على رابط ملف خلفها. افتحها لتنظر بنفسك."
+  },
+  "person_long": {
+    "message": "تنتقل من صفحة إلى أخرى. افتحها لتنظر بنفسك."
+  },
+  "dead": {
+    "message": "هذا الرابط لم يعد يعمل"
+  },
+  "sendSome": {
+    "message": "إرسال إلى وصل ($A$)",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendNone": {
+    "message": "اختر روابط أولاً"
+  },
+  "sending": {
+    "message": "جارٍ الإرسال…"
+  },
+  "sent": {
+    "message": "أُرسل إلى وصل: $A$.",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "already": {
+    "message": "موجود مسبقاً: $A$.",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "why_found": {
+    "message": "وُجد خلف الصفحة"
+  },
+  "why_unwrapped": {
+    "message": "العنوان الحقيقي بعد فكّه"
+  },
+  "why_elsewhere": {
+    "message": "يؤدي إلى موقع آخر"
+  },
+  "why_overlay": {
+    "message": "غير مرئي ويلتقط نقرتك"
+  },
+  "why_adsite": {
+    "message": "شركة إعلانات"
+  },
+  "why_program": {
+    "message": "برنامج من جهة غريبة"
+  },
+  "why_frame": {
+    "message": "داخل إطار إعلاني"
+  },
+  "why_adplace": {
+    "message": "في مكان إعلاني"
+  },
+  "why_sponsored": {
+    "message": "مُعلَّم كإعلان"
+  },
+  "why_company": {
+    "message": "من مكان أفخاخ أخرى"
+  },
+  "kind_video": {
+    "message": "فيديو"
+  },
+  "kind_music": {
+    "message": "موسيقى"
+  },
+  "kind_archive": {
+    "message": "أرشيف"
+  },
+  "kind_program": {
+    "message": "برنامج"
+  },
+  "kind_disc": {
+    "message": "صورة قرص"
+  },
+  "kind_document": {
+    "message": "مستند"
+  },
+  "kind_torrent": {
+    "message": "تورنت"
+  },
+  "kind_image": {
+    "message": "صورة"
+  },
+  "kind_page": {
+    "message": "صفحة"
   }
 }

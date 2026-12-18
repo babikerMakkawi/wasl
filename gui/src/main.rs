@@ -667,6 +667,34 @@ impl App {
         Task::batch([late, self.changed()])
     }
 
+    /// Links chosen from a page. There is no browser download behind them, so
+    /// they take their turn in the list.
+    fn add_many(&mut self, all: Vec<bridge::Offer>, reply: Reply) -> Task<Msg> {
+        if self.closing {
+            reply.send(Answer::refused("closing"));
+            return Task::none();
+        }
+        let mut count = 0;
+        for o in all {
+            let links = list::only_links(&o.url);
+            if let [link] = links.as_slice()
+                && let Some(id) = self.list.add(link, &self.settings.dir)
+            {
+                count += 1;
+                if let Some(i) = self.list.get_mut(id) {
+                    i.session = o.session();
+                }
+                self.offer.retain(|o| o != link);
+            }
+        }
+        reply.send(Answer::Added { count });
+        if count == 0 {
+            return Task::none();
+        }
+        let told = self.say(i18n::added(self.settings.lang, count));
+        Task::batch([told, self.changed()])
+    }
+
     /// Give the download back to the browser.
     fn refuse(&mut self, id: u64, code: &str) {
         if let Some((reply, new)) = self.holds.remove(&id) {
@@ -1293,6 +1321,7 @@ impl App {
                     }
                 }
                 Ask::Add(o) => return self.add_from_browser(o, reply),
+                Ask::AddMany { items } => return self.add_many(items, reply),
                 Ask::Open { what } => {
                     let front = self.handle(Msg::Bridge(Ask::Show, reply));
                     return Task::batch([front, self.open_these(what)]);

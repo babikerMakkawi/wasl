@@ -5,14 +5,14 @@
     <style>
       :root {
         color-scheme: light dark;
-        --back: light-dark(#f6f7f9, #0f1115);
-        --card: light-dark(#ffffff, #171a21);
-        --edge: light-dark(#e4e6eb, #2a2f3a);
-        --text: light-dark(#16181d, #eceef2);
-        --muted: light-dark(#5f6675, #a3aab8);
-        --accent: light-dark(#4f5bd5, #7c86ff);
-        --good: light-dark(#0b7a3b, #3dd68c);
-        --bad: light-dark(#c9252b, #ff6b6b);
+        --back: light-dark(#f1f5f2, #060908);
+        --card: light-dark(#ffffff, #0d1110);
+        --edge: light-dark(#d3d9d5, #222a27);
+        --text: light-dark(#0b1410, #eaf3ee);
+        --muted: light-dark(#5b6661, #8f9c96);
+        --accent: light-dark(#17803d, #39ff88);
+        --good: light-dark(#17803d, #39ff88);
+        --bad: light-dark(#a5492a, #ff9166);
       }
       body {
         width: 300px;
@@ -65,6 +65,26 @@
         font: inherit;
         padding: 4px 6px;
       }
+      button {
+        width: 100%;
+        min-height: 44px;
+        font: inherit;
+        font-weight: 600;
+        color: #03140a;
+        background: #39ff88;
+        border: 0;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--edge);
+        margin: 14px 0 6px;
+      }
       p {
         margin: 12px 0 0;
         color: var(--muted);
@@ -75,6 +95,9 @@
   <body>
     <header><img src="icon.png" alt="" /><span data-t="name"></span></header>
     <div id="state" role="status" data-t="looking"></div>
+    <button id="links" data-t="links"></button>
+    <label title=""><span data-t="shield"></span><input type="checkbox" id="shield" /></label>
+    <hr />
     <label><span data-t="send"></span><input type="checkbox" id="on" /></label>
     <label
       ><span data-t="from"></span

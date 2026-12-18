@@ -27,6 +27,23 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   Academic Torrents, FOSS Torrents) and in sources you add yourself. See below.
 - **History** keeps what you downloaded after the list is cleared.
 
+### Finding links in a page
+
+Click the Wasl button in the browser, then "Find links on this page" (or right
+click on the page). You get a list in three parts:
+
+- **Files**: links that lead straight to a file, also when they were wrapped in an
+  ad address, packed in a button or only written down.
+- **Could lead to a file**: a page is in between. "Find the file" looks behind it,
+  step by step, without cookies and only when you ask.
+- **Hidden**: fake download buttons, invisible sheets, ad frames, programs from
+  strangers. You can open this part and see why.
+
+Choose some and send them to Wasl. "Ad shield on this site" stops pop-ups and
+invisible sheets on sites where you switch it on; a link you really click still
+works. Captchas and sign-ins stay yours: open the page with the shield, do them,
+and the download goes to Wasl.
+
 ### Torrents
 
 - Unfinished data is called `.part` like any download. Nothing you have is
@@ -123,6 +140,8 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | File | Job |
 |---|---|
 | `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
+| `extension/finder.js` | Which links are real, and where wrapped ones lead |
+| `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `src/webseed.rs` | Torrent pieces from web servers |
 | `src/search.rs` | Search sources: what they are asked and what they answer |

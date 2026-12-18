@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { DEFAULTS, cookieHeader, handOver, linksOf, staysHere } from "./rules.js";
+import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
 
 const never = () => false;
 const item = (x = {}) => ({
@@ -98,4 +98,34 @@ test("both languages say the same things", () => {
     .join("\n");
   for (const m of used.matchAll(/data-t="(\w+)"|getMessage\("(\w+)"\)|__MSG_(\w+)__/g))
     assert.ok(read("en")[m[1] ?? m[2] ?? m[3]], m[0]);
+});
+
+test("many links go in messages that are not too long", () => {
+  const offers = Array.from({ length: 2000 }, (_, i) => ({ url: `https://a.com/${"ü".repeat(100)}/${i}` }));
+  const all = batches(offers);
+  assert.ok(all.length > 2);
+  for (const b of all) assert.ok(Buffer.byteLength(JSON.stringify(b)) < 200_000);
+  assert.deepEqual(all.flat(), offers);
+  assert.deepEqual(batches([]), []);
+});
+
+test("pop-ups and wanted tabs", () => {
+  assert.equal(shieldFor("https://www.films.org/x", ["films.org"]), "films.org");
+  assert.equal(shieldFor("https://notfilms.org/x", ["films.org"]), null);
+  const from = "https://films.org/a";
+  const click = { url: "https://files.net/b", at: 1000 };
+  assert.ok(isWanted("https://files.net/b", from, click, 2000));
+  assert.ok(isWanted("https://films.org/c", from, undefined, 0));
+  assert.ok(isWanted("chrome://settings/", from, undefined, 0));
+  assert.ok(!isWanted("https://files.net/b", from, click, 60_000));
+  assert.ok(!isWanted("https://ads.net/", from, click, 2000));
+  assert.ok(!isWanted("about:blank", from, click, 2000));
+  assert.ok(!isWanted("", from, undefined, 0));
+});
+
+test("every word is there in both languages", () => {
+  const words = (l) => JSON.parse(readFileSync(new URL(`./_locales/${l}/messages.json`, import.meta.url)));
+  const [en, ar] = [words("en"), words("ar")];
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(ar).sort());
+  for (const k in en) assert.deepEqual(en[k].placeholders, ar[k].placeholders, k);
 });

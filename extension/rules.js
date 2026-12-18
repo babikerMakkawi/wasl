@@ -73,3 +73,43 @@ export async function handOver(item, offers, api) {
   if (now && now.state === "interrupted") await api.erase(item.id).catch(() => {});
   return true;
 }
+
+/** Many links go in several messages: a message to Wasl has a longest size. */
+export function batches(offers, most = 150_000) {
+  const out = [];
+  let size = Infinity;
+  for (const o of offers) {
+    const n = new TextEncoder().encode(JSON.stringify(o)).length;
+    if (size + n > most) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1).push(o);
+    size += n;
+  }
+  return out;
+}
+
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+};
+
+/** The entry that switches the ad shield on for this page, if there is one. */
+export function shieldFor(url, hosts) {
+  const h = hostOf(url);
+  return hosts.find((s) => h === s || h.endsWith(`.${s}`)) ?? null;
+}
+
+/**
+ * A new tab on a shielded site: did somebody want it? Yes if it is the link that
+ * was really clicked a moment ago, or stays on the same site.
+ */
+export function isWanted(url, from, click, now) {
+  if (!/^https?:/.test(url) && url !== "" && url !== "about:blank") return true; // settings, extensions
+  if (url && hostOf(url) === hostOf(from)) return true;
+  return !!click && click.url === url && now - click.at < 10_000;
+}

@@ -30,6 +30,10 @@ pub enum Ask {
     /// Is anybody there?
     Hello,
     Add(Offer),
+    /// Links somebody chose from a page. They wait in the list like any other.
+    AddMany {
+        items: Vec<Offer>,
+    },
     /// A second start with something to open: magnet links, torrent files.
     Open {
         what: Vec<String>,
@@ -82,6 +86,10 @@ pub enum Answer {
     },
     /// Wasl has it; the browser may cancel its own.
     Accepted,
+    /// So many new ones are in the list.
+    Added {
+        count: usize,
+    },
     /// The browser should go on by itself.
     Refused {
         code: String,
@@ -418,7 +426,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 8] = [
+const FILES: [(&str, &[u8]); 14] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -438,6 +446,15 @@ const FILES: [(&str, &[u8]); 8] = [
     (
         "_locales/ar/messages.json",
         include_bytes!("../../extension/_locales/ar/messages.json"),
+    ),
+    ("finder.js", include_bytes!("../../extension/finder.js")),
+    ("collect.js", include_bytes!("../../extension/collect.js")),
+    ("links.html", include_bytes!("../../extension/links.html")),
+    ("links.js", include_bytes!("../../extension/links.js")),
+    ("shield.js", include_bytes!("../../extension/shield.js")),
+    (
+        "shield-page.js",
+        include_bytes!("../../extension/shield-page.js"),
     ),
 ];
 

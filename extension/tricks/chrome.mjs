@@ -1,0 +1,250 @@
+// The extension in a real Chrome, against the tricks of serve.mjs. It starts a
+// Chrome of its own with an empty profile and no window; yours is not touched.
+//   node extension/tricks/chrome.mjs [folder for pictures]
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { serve, truth } from "./serve.mjs";
+
+const pictures = process.argv[2];
+const chrome = [
+  process.env.CHROME,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].find((p) => p && existsSync(p));
+assert.ok(chrome, "no Chrome here; set CHROME");
+
+const language = process.env.WASL_LANG ?? "en";
+const web = await serve();
+const real = truth(web.port);
+const profile = mkdtempSync(join(tmpdir(), "wasl-chrome-"));
+const browser = spawn(
+  chrome,
+  [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    "--enable-unsafe-extension-debugging",
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-popup-blocking", // the shield has to do it, not Chrome
+    "--window-size=1200,900",
+    `--lang=${language}`,
+    "about:blank",
+  ],
+  {
+    stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+    // If Wasl is connected here, it must use a list of its own, not yours.
+    env: { ...process.env, WASL_HOME: join(profile, "wasl"), LANGUAGE: language },
+  },
+);
+
+// ---- the DevTools protocol, over the pipe
+let last = 0;
+const open = new Map();
+let rest = "";
+browser.stdio[4].on("data", (d) => {
+  rest += d;
+  const all = rest.split("\0");
+  rest = all.pop();
+  for (const one of all) {
+    const m = JSON.parse(one);
+    const w = open.get(m.id);
+    if (!w) continue;
+    open.delete(m.id);
+    m.error ? w.no(new Error(`${w.method}: ${m.error.message}`)) : w.yes(m.result);
+  }
+});
+const send = (method, params = {}, sessionId) =>
+  new Promise((yes, no) => {
+    open.set(++last, { yes, no, method });
+    browser.stdio[3].write(`${JSON.stringify({ id: last, method, params, sessionId })}\0`);
+  });
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, f, ms = 15_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await f().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited too long for: ${what}`);
+    await nap(100);
+  }
+}
+const targets = async () => (await send("Target.getTargets")).targetInfos;
+
+class Tab {
+  static async of(targetId) {
+    const t = new Tab();
+    t.id = targetId;
+    t.session = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+    return t;
+  }
+  static async at(url) {
+    const t = await Tab.of((await send("Target.createTarget", { url })).targetId);
+    await until(url, () => t.run("document.readyState === 'complete' && location.href !== 'about:blank'"));
+    return t;
+  }
+  async run(expression) {
+    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, this.session);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  }
+  async click(x, y) {
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, this.session);
+  }
+  async middle(selector) {
+    return this.run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  }
+  async picture(name) {
+    if (!pictures) return;
+    const { data } = await send("Page.captureScreenshot", { captureBeyondViewport: true }, this.session);
+    writeFileSync(join(pictures, `${name}.png`), Buffer.from(data, "base64"));
+  }
+  close = () => send("Target.closeTarget", { targetId: this.id });
+}
+
+let failed = false;
+async function test(name, f) {
+  try {
+    await f();
+    console.log(`ok   ${name}`);
+  } catch (e) {
+    failed = true;
+    console.log(`FAIL ${name}\n     ${e.stack}`);
+  }
+}
+
+try {
+  const { id } = await send("Extensions.loadUnpacked", { path: fileURLToPath(new URL("..", import.meta.url)) });
+  const site = `http://films.localhost:${web.port}/`;
+  const ads = async () => (await targets()).filter((t) => t.type === "page" && t.url.includes("ads.localhost"));
+
+  let films = await Tab.at(site);
+  await nap(300);
+  const popup = await Tab.at(`chrome-extension://${id}/popup.html`);
+  const ask = (m) => popup.run(`chrome.runtime.sendMessage(${JSON.stringify(m)})`);
+  const tabOf = (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
+  let list;
+
+  await test("the links of a page full of tricks", async () => {
+    web.seen.length = 0;
+    assert.equal(await ask({ do: "scan", tab: await tabOf(site) }), true);
+    const t = await until("the list", async () => (await targets()).find((t) => t.url.includes("links.html")));
+    list = await Tab.of(t.targetId);
+    await until("rows", () => list.run("document.querySelectorAll('li').length > 5"));
+    const at = (group) => list.run(`[...document.querySelectorAll('#${group} .name')].map((n) => n.title)`);
+    const [files, maybe, traps] = [await at("files"), await at("maybe"), await at("ads")];
+    for (const k of ["direct", "wrapped", "reversed", "data", "script", "text", "magnet"])
+      assert.ok(files.some((u) => u === real[k]), `${k} is missing: ${files.join("\n")}`);
+    assert.equal(files.length, 7, files.join("\n"));
+    for (const p of ["/c/1", "/wait", "/meta", "/human"]) assert.ok(maybe.some((u) => u.endsWith(p)), `${p}: ${maybe}`);
+    assert.equal(maybe.length, 4, maybe.join("\n"));
+    for (const p of ["/offer?id=1", "/setup-manager.exe", "/sheet", "/x", "/offer?id=3"])
+      assert.ok(traps.some((u) => u.endsWith(p)), `${p} is not seen as a trap: ${traps}`);
+    assert.deepEqual(web.seen, [], "nothing may be visited before somebody asks");
+    await list.picture("links");
+  });
+
+  await test("behind the pages in between", async () => {
+    const find = async (end) => {
+      await list.run(`[...document.querySelectorAll('#maybe li')].find((l) => l.querySelector('.name').title.endsWith('${end}')).querySelector('.acts button').click()`);
+    };
+    for (const [end, k] of [["/c/1", "chain"], ["/wait", "timer"], ["/meta", "meta"]]) {
+      await find(end);
+      await until(k, () => list.run(`[...document.querySelectorAll('#files .name')].some((n) => n.title === ${JSON.stringify(real[k])})`));
+    }
+    await find("/human");
+    await until("the captcha note", () => list.run("!!document.querySelector('#maybe .note') && document.querySelectorAll('#maybe .acts button').length === 2"));
+    const chosen = await list.run("[...document.querySelectorAll('#files input:checked')].length");
+    assert.equal(chosen, 3, "what was found is chosen already");
+    assert.ok(await list.run("[...document.querySelectorAll('#files .facts')].some((f) => f.textContent.includes('2.86 MB'))"), "the size is known");
+    await list.picture("links-found");
+  });
+
+  const wasl = await ask({ do: "hello" });
+  if (!wasl) await test("without Wasl it says so, and nothing is lost", async () => {
+    await list.run("document.getElementById('send').click()");
+    await until("the message", () => list.run("document.getElementById('told').className === 'bad'"), 70_000);
+    assert.equal(await list.run("document.querySelectorAll('#files input:checked').length"), 3);
+  });
+
+  // Is Wasl connected on this computer? Then all the way into its list. A window
+  // opens for a moment. WASL_REAL=1 asks for it.
+  if (wasl && process.env.WASL_REAL)
+    await test("the real Wasl gets them, in a list of its own", async () => {
+      const home = join(profile, "wasl");
+      mkdirSync(home, { recursive: true });
+      const settings = { dir: join(profile, "files"), watch_clipboard: false };
+      writeFileSync(join(home, "state.json"), JSON.stringify({ settings, list: { next_id: 0, items: [] } }));
+      await list.run("document.getElementById('send').click()");
+      await until("the answer", () => list.run("/3/.test(document.getElementById('told').textContent) && !document.getElementById('told').className"), 30_000);
+      const state = JSON.parse(readFileSync(join(home, "state.json")));
+      const got = state.list.items.map((i) => i.link).sort();
+      assert.deepEqual(got, [real.chain, real.timer, real.meta].sort());
+      await list.run("document.querySelectorAll('#files input')[3].click()"); // the magnet link
+      await list.run("document.getElementById('send').click()");
+      await until("the second answer", () => list.run("/1/.test(document.getElementById('told').textContent)"));
+      await list.picture("links-sent");
+    });
+
+  await test("without the shield, one click opens ads", async () => {
+    await films.click(600, 700);
+    await until("pop-ups", async () => (await ads()).length >= 2);
+    for (const t of await ads()) await send("Target.closeTarget", { targetId: t.targetId });
+    await films.close();
+  });
+
+  await test("with the shield, the same clicks open nothing", async () => {
+    await ask({ do: "shield", host: "films.localhost", on: true });
+    films = await Tab.at(site);
+    await nap(600);
+    const pages = async () => (await targets()).filter((t) => t.type === "page").map((t) => t.url);
+    const before = await pages();
+    for (const [x, y] of [[600, 700], [300, 750], [900, 800]]) {
+      await films.click(x, y);
+      await nap(300);
+    }
+    await nap(700);
+    assert.deepEqual((await ads()).map((t) => t.url), []);
+    assert.deepEqual(await pages(), before);
+    const tab = await tabOf(site);
+    const n = await popup.run(`chrome.action.getBadgeText({ tabId: ${tab} })`);
+    assert.ok(Number(n) >= 6, `the badge says ${n}`);
+  });
+
+  await test("and the real link still works under it", async () => {
+    const asked = () => web.seen.filter((s) => s.startsWith("short.localhost/wait")).length;
+    const before = asked();
+    await films.click(...(await films.middle("#timer")));
+    await until("the page behind the link", async () => asked() > before);
+    assert.deepEqual((await ads()).map((t) => t.url), []);
+  });
+
+  await test("a wanted new tab stays open", async () => {
+    films = await Tab.at(site);
+    await nap(500);
+    await films.run(`document.querySelector('#chain').target = '_blank'; document.querySelector('#chain').href = 'http://short.localhost:${web.port}/human'`);
+    await films.click(...(await films.middle("#chain")));
+    await until("the new tab", async () => (await targets()).find((t) => t.url.endsWith("/human")));
+    await nap(500);
+    assert.ok((await targets()).find((t) => t.url.endsWith("/human")), "it was closed again");
+    assert.deepEqual((await ads()).map((t) => t.url), []);
+  });
+  await popup.picture("popup");
+} catch (e) {
+  failed = true;
+  console.log(e);
+} finally {
+  await Promise.race([send("Browser.close").catch(() => {}), nap(3000)]);
+  browser.kill();
+  web.close();
+  await nap(500);
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+}
+process.exit(failed ? 1 : 0);

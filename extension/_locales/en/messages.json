@@ -3,7 +3,7 @@
     "message": "Wasl"
   },
   "about": {
-    "message": "Sends downloads to the Wasl download manager."
+    "message": "Finds the real download links of a page and sends downloads to the Wasl download manager."
   },
   "menu": {
     "message": "Download with Wasl"
@@ -28,5 +28,194 @@
   },
   "privacy": {
     "message": "Cookies go only to Wasl on this computer, and only for the file you download."
+  },
+  "menuLinks": {
+    "message": "Show all links of this page in Wasl"
+  },
+  "links": {
+    "message": "Find links on this page"
+  },
+  "looking2": {
+    "message": "Reading the page…"
+  },
+  "unreadable": {
+    "message": "This page cannot be read"
+  },
+  "shield": {
+    "message": "Ad shield on this site"
+  },
+  "linksOn": {
+    "message": "Links on $A$",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "filter": {
+    "message": "Filter by name or address"
+  },
+  "chooseAll": {
+    "message": "Choose all files"
+  },
+  "everything": {
+    "message": "Everything"
+  },
+  "files": {
+    "message": "Files"
+  },
+  "filesAbout": {
+    "message": "These lead straight to a file."
+  },
+  "maybe": {
+    "message": "Could lead to a file"
+  },
+  "maybeAbout": {
+    "message": "A page is in between. Wasl can look behind it, without visiting it in your name."
+  },
+  "images": {
+    "message": "Pictures"
+  },
+  "imagesAbout": {
+    "message": "Pictures that are linked on the page."
+  },
+  "adsHidden": {
+    "message": "Hidden: $A$ ads and traps",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "none": {
+    "message": "No links found. Some pages show more after scrolling down; then try again."
+  },
+  "findFile": {
+    "message": "Find the file"
+  },
+  "finding": {
+    "message": "Looking…"
+  },
+  "following": {
+    "message": "Step $A$: $B$",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      },
+      "b": {
+        "content": "$2"
+      }
+    }
+  },
+  "openSafely": {
+    "message": "Open with ad shield"
+  },
+  "choose": {
+    "message": "This page has several. Choose one:"
+  },
+  "person_captcha": {
+    "message": "A captcha is in the way. Solve it yourself; the download then goes to Wasl."
+  },
+  "person_login": {
+    "message": "This page wants you to sign in first."
+  },
+  "person_refused": {
+    "message": "The site does not let Wasl look. Open it yourself."
+  },
+  "person_nothing": {
+    "message": "No file link was found behind it. Open it to look yourself."
+  },
+  "person_long": {
+    "message": "It leads from page to page. Open it to look yourself."
+  },
+  "dead": {
+    "message": "This link does not work any more"
+  },
+  "sendSome": {
+    "message": "Send to Wasl ($A$)",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendNone": {
+    "message": "Choose links first"
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "sent": {
+    "message": "Sent to Wasl: $A$.",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "already": {
+    "message": "Already there: $A$.",
+    "placeholders": {
+      "a": {
+        "content": "$1"
+      }
+    }
+  },
+  "why_found": {
+    "message": "found behind the page"
+  },
+  "why_unwrapped": {
+    "message": "real address, unpacked"
+  },
+  "why_elsewhere": {
+    "message": "leads to another site"
+  },
+  "why_overlay": {
+    "message": "invisible, catches your click"
+  },
+  "why_adsite": {
+    "message": "advertising company"
+  },
+  "why_program": {
+    "message": "a program from a stranger"
+  },
+  "why_frame": {
+    "message": "inside an ad frame"
+  },
+  "why_adplace": {
+    "message": "in an ad place"
+  },
+  "why_sponsored": {
+    "message": "marked as an ad"
+  },
+  "why_company": {
+    "message": "same place as other traps"
+  },
+  "kind_video": {
+    "message": "Video"
+  },
+  "kind_music": {
+    "message": "Music"
+  },
+  "kind_archive": {
+    "message": "Archive"
+  },
+  "kind_program": {
+    "message": "Program"
+  },
+  "kind_disc": {
+    "message": "Disc image"
+  },
+  "kind_document": {
+    "message": "Document"
+  },
+  "kind_torrent": {
+    "message": "Torrent"
+  },
+  "kind_image": {
+    "message": "Picture"
+  },
+  "kind_page": {
+    "message": "Page"
   }
 }

@@ -37,6 +37,10 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
   `extension/` is the browser side; its decisions are in `rules.js`, which has
   no browser calls and is tested with Node.
+- `extension/finder.js` judges links (also without browser calls), `collect.js`
+  reads them out of a page, `links.js` is the list. `shield.js` runs inside the
+  page, `shield-page.js` beside it. `extension/tricks/` is a page with the tricks
+  of ad-heavy sites; a new trick gets added there first.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
 - `HANDOFF.md` has the design decisions and what comes next.
@@ -46,7 +50,9 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 cargo test --workspace                    # everything (about 1.5 minutes)
 cargo test -p wasl-gui                    # the window only (seconds)
 WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
-node --test extension/test.mjs            # the browser extension
+node --test extension/*.test.mjs extension/test.mjs   # the browser extension
+node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
+node extension/tricks/serve.mjs           # the page of ad tricks, to look at
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test
 WASL_SEEDS=30 cargo test total_chaos      # long torture run
@@ -76,6 +82,8 @@ cargo run --release --example seeder -- <path>  # a local torrent; start Wasl wi
   `wasl.exe`, the command-line program, on Windows.
 - A browser hears "accepted" only when the site has really given Wasl the file.
   Until then its own download is paused, not cancelled. Keep it that way.
+- The link finder visits nothing before the person asks, sends no cookies while it
+  looks, and stops at captchas, sign-ins and refusals. No rules for single sites.
 - Cookies from the browser live in memory only (`#[serde(skip)]`).
 - The dots mean something (speed, a problem, how much of a file is here) and
   rest while the window is not in front. Keep both.

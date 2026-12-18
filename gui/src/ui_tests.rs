@@ -1188,3 +1188,33 @@ fn a_link_that_turns_out_to_be_a_magnet() {
     );
     assert_eq!(i.torrent.as_ref().unwrap().hash, HASH);
 }
+
+#[test]
+fn many_links_from_a_page() {
+    let mut d = Desk::new(Lang::En);
+    let offer = |url: &str| bridge::Offer {
+        url: url.into(),
+        cookies: "a=1".into(),
+        ..Default::default()
+    };
+    let items = vec![
+        offer("https://a.com/1.zip"),
+        offer("https://a.com/2.zip"),
+        offer("https://a.com/1.zip"),
+        offer(&magnet()),
+        offer("javascript:alert(1)"),
+        offer("https://a.com/3.zip https://a.com/4.zip"),
+    ];
+    let (reply, mut answer) = Reply::new();
+    d.say(Msg::Bridge(Ask::AddMany { items }, reply));
+    assert_eq!(answer.try_recv(), Ok(Answer::Added { count: 3 }));
+    let all = &d.app.list.items;
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0].session.headers.len(), 1);
+    assert!(all[2].torrent.is_some());
+    // The browser's side writes it like this.
+    let ask = r#"{"do":"add_many","items":[{"url":"https://a.com/1","referrer":"","user_agent":"","cookies":""}]}"#;
+    assert!(matches!(serde_json::from_str(ask), Ok(Ask::AddMany { .. })));
+    let told = serde_json::to_string(&Answer::Added { count: 3 }).unwrap();
+    assert_eq!(told, r#"{"answer":"added","count":3}"#);
+}
