@@ -111,6 +111,113 @@ pub struct Track {
     flags: u32,
 }
 
+#[cfg(test)]
+impl Track {
+    pub fn plain(kind: Kind, height: u16, entry: &[u8; 4]) -> Self {
+        Track {
+            id: 1,
+            about: About {
+                kind,
+                scale: 1000,
+                entry: boxed(entry, vec![0; 30]),
+                width: height,
+                height,
+                language: *b"und",
+            },
+            skip: 0,
+            ticks: 0,
+            size: 0,
+            flags: 0,
+        }
+    }
+}
+
+/// The outermost boxes at the beginning of a file: name, from, to. The last one
+/// may go on behind what is here.
+pub fn tops(b: &[u8]) -> Vec<([u8; 4], u64, u64)> {
+    let mut out = vec![];
+    let mut at = 0u64;
+    while let Some(h) = b.get(at as usize..at as usize + 8) {
+        let name: [u8; 4] = h[4..8].try_into().unwrap();
+        let size = match be32(h, 0) {
+            Ok(1) => be64(b, at as usize + 8).unwrap_or(0),
+            Ok(n) => n as u64,
+            Err(_) => 0,
+        };
+        let Some(end) = at.checked_add(size).filter(|_| size >= 8) else {
+            break;
+        };
+        out.push((name, at, end));
+        if end >= b.len() as u64 {
+            break;
+        }
+        at = end;
+    }
+    out
+}
+
+/// Is the film itself elsewhere, in pieces? `moov`: the whole box.
+pub fn in_fragments(moov: &[u8]) -> Res<bool> {
+    Ok(find(need(moov, b"moov")?, b"mvex")?.is_some())
+}
+
+/// How long it says it is, in seconds. 0: it does not say.
+pub fn length(moov: &[u8]) -> Res<f64> {
+    let moov = need(moov, b"moov")?;
+    let mvhd = need(moov, b"mvhd")?;
+    let (scale, mut long) = match mvhd.first() {
+        Some(1) => (be32(mvhd, 20)?, be64(mvhd, 24)?),
+        _ => (be32(mvhd, 12)?, be32(mvhd, 16)? as u64),
+    };
+    if let Some(m) = find(moov, b"mvex")?
+        .map(|m| find(m, b"mehd"))
+        .transpose()?
+        .flatten()
+        && long == 0
+    {
+        long = match m.first() {
+            Some(1) => be64(m, 4)?,
+            _ => be32(m, 4)? as u64,
+        };
+    }
+    Ok(long as f64 / scale.max(1) as f64)
+}
+
+/// A piece by an index: from, to, seconds.
+pub type Entry = (u64, u64, f64);
+
+/// The index of a file (`sidx`): for each piece from where to where it goes, and
+/// its seconds. `at`: where this box begins in the file. None: an index of
+/// indexes, which we do not follow.
+pub fn read_index(b: &[u8], at: u64) -> Res<Option<Vec<Entry>>> {
+    let x = need(b, b"sidx")?;
+    let wrong = || Trouble::Damaged("its index makes no sense");
+    let scale = be32(x, 8)?.max(1) as f64;
+    let (offset, mut i) = match x.first() {
+        Some(1) => (be64(x, 20)?, 28),
+        _ => (be32(x, 16)? as u64, 20),
+    };
+    let end = at + x.len() as u64 + 8;
+    let mut from = end.checked_add(offset).ok_or_else(wrong)?;
+    let count = be32(x, i)? & 0xFFFF;
+    i += 4;
+    let mut out = vec![];
+    for _ in 0..count {
+        let size = be32(x, i)?;
+        if size & 0x8000_0000 != 0 {
+            return Ok(None);
+        }
+        let to = from.checked_add(size as u64).ok_or_else(wrong)?;
+        out.push((from, to, be32(x, i + 4)? as f64 / scale));
+        from = to;
+        i += 12;
+    }
+    if out.is_empty() {
+        return Err(wrong());
+    }
+    Ok(Some(out))
+}
+
 /// Read the beginning of a fragmented MP4 ("init segment").
 pub fn read_start(b: &[u8]) -> Res<Vec<Track>> {
     let moov = need(b, b"moov")?;

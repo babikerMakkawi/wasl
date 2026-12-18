@@ -478,3 +478,243 @@ async fn cookies_only_for_their_own_site() {
         assert!(head.contains("https://films.example/"), "{head}");
     }
 }
+
+// --------------------------------- films without a link, as large sites do it
+
+/// Adds an index, as files for streaming have one. Gives the file, where the
+/// beginning and the index end, and the seconds.
+fn with_index(b: &[u8]) -> (Vec<u8>, usize, usize, f64) {
+    let tops = mp4::tops(b);
+    let moov = tops.iter().find(|t| &t.0 == b"moov").unwrap().2 as usize;
+    let start = mp4::read_start(&b[..moov]).unwrap();
+    let at: Vec<usize> = tops
+        .iter()
+        .filter(|t| &t.0 == b"moof")
+        .map(|t| t.1 as usize)
+        .collect();
+    let scale = start[0].about.scale;
+    let mut x = vec![];
+    for v in [1u32, scale, 0, 0, at.len() as u32] {
+        x.extend(v.to_be_bytes());
+    }
+    let mut all = 0u32;
+    for (i, a) in at.iter().enumerate() {
+        let end = at.get(i + 1).copied().unwrap_or(b.len());
+        let samples = mp4::read_piece(&b[*a..end], &start, 0).unwrap().remove(0);
+        let ticks: u32 = samples.iter().map(|s| s.ticks).sum();
+        all += ticks;
+        for v in [(end - a) as u32, ticks, 0x9000_0000] {
+            x.extend(v.to_be_bytes());
+        }
+    }
+    let x = mp4::full(b"sidx", 0, 0, &x);
+    let whole = [&b[..moov], &x[..], &b[at[0]..]].concat();
+    (whole, moov, moov + x.len(), all as f64 / scale as f64)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_written_in_the_page() {
+    let (v, v1, v2, seconds) = with_index(&media("only-picture.mp4"));
+    let (a, a1, a2, _) = with_index(&media("only-sound.mp4"));
+    let (film, sound) = (v.clone(), a.clone());
+    let s = Site::new(move |p, _, _| match p.split('?').next().unwrap() {
+        "/v/high.mp4" | "/v/low.mp4" => ok(film.clone()),
+        "/v/sound.mp4" => ok(sound.clone()),
+        _ => ok("<!doctype html><html>a page</html>"),
+    })
+    .await;
+    let form = |id: &str, height: u32, codec: &str, file: &str, a: usize, b: usize| {
+        format!(
+            "<Representation id=\"{id}\" bandwidth=\"9000\" height=\"{height}\" codecs=\"{codec}\" \
+             mimeType=\"{}/mp4\"><BaseURL>{}</BaseURL><SegmentBase indexRange=\"{a}-{}\">\
+             <Initialization range=\"0-{}\"/></SegmentBase></Representation>",
+            if height > 0 { "video" } else { "audio" },
+            s.url(file).replace('&', "&amp;"),
+            b - 1,
+            a - 1
+        )
+    };
+    let manifest = format!(
+        "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" mediaPresentationDuration=\"PT{seconds}S\"><Period>\
+         <AdaptationSet>{}{}</AdaptationSet><AdaptationSet>{}</AdaptationSet></Period></MPD>",
+        form("1", 1080, "avc1.64", "/v/high.mp4?a=1&b=2", v1, v2),
+        form("2", 360, "avc1.64", "/v/low.mp4", v1, v2),
+        form("3", 0, "mp4a.40.2", "/v/sound.mp4", a1, a2),
+    );
+    let given = |manifest: &str| {
+        Some(wasl::parts::Given {
+            manifest: Some(manifest.into()),
+            ..Default::default()
+        })
+    };
+    let d = tempfile::tempdir().unwrap();
+    let mut o = opts(d.path());
+    (o.given, o.name) = (given(&manifest), Some("She survived".into()));
+    o.session.headers = vec![("Cookie".into(), "id=secret".into())];
+    let mut h = download(Job::Get(s.url("/watch/1#film-1")), o.clone());
+    let sizes = loop {
+        h.progress.changed().await.unwrap();
+        let p = h.progress.borrow().clone();
+        if p.stream {
+            break p.qualities.iter().map(|q| q.height).collect::<Vec<_>>();
+        }
+    };
+    assert_eq!(sizes, [1080, 360]);
+    let f = h.wait().await.unwrap();
+    assert_eq!(f.path.file_name().unwrap(), "She survived.mp4");
+    let n = samples(&f.path);
+    assert!(n.len() == 2 && n[0] > 25 && n[1] > 60, "{n:?}");
+    assert_eq!((s.asked("/watch"), s.asked("low")), (0, 0));
+    // The smaller one.
+    o.quality = Some(480);
+    let f = get(s.url("/watch/1#film-1"), o.clone()).await.unwrap();
+    assert!(s.asked("low") > 1 && samples(&f.path) == n);
+    // A list that speaks of protection is refused.
+    o.given = given(&manifest.replace("<AdaptationSet>", "<AdaptationSet><ContentProtection/>"));
+    let r = get(s.url("/watch/1#film-1"), o).await;
+    assert_eq!(r.unwrap_err(), Error::Protected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loose_ends_of_a_page() {
+    let (v, _, _, seconds) = with_index(&media("only-picture.mp4"));
+    let (a, ..) = with_index(&media("only-sound.mp4"));
+    let (other, ..) = with_index(&media("sound.mp4"));
+    let whole = media("both.mp4");
+    let s = Site::new(move |p, _, before| match p {
+        "/picture.mp4" => ok(v.clone()),
+        "/sound.mp4" => ok(a.clone()),
+        "/other.mp4" => ok(other.clone()),
+        "/both.mp4" => ok(whole.clone()),
+        "/flaky.mp4" if before == 0 => no(503),
+        "/flaky.mp4" => ok("not a film at all"),
+        _ => no(403),
+    })
+    .await;
+    let given = |files: &[&str], seconds: f64| {
+        Some(wasl::parts::Given {
+            files: files.iter().map(|f| s.url(f)).collect(),
+            seconds,
+            ..Default::default()
+        })
+    };
+    let d = tempfile::tempdir().unwrap();
+    let mut o = opts(d.path());
+    o.name = Some("Loose".into());
+    let files = [
+        "/other.mp4",
+        "/gone.mp4",
+        "/sound.mp4",
+        "/flaky.mp4",
+        "/picture.mp4",
+    ];
+    o.given = given(&files, seconds);
+    let f = get(s.url("/page"), o.clone()).await.unwrap();
+    let n = samples(&f.path);
+    assert!(
+        n.len() == 2 && n[0] > 25 && (60..200).contains(&n[1]),
+        "{n:?}"
+    );
+    only_the_film(d.path(), &f);
+    // Not this film: an answer, and no file.
+    o.given = given(&files, 500.0);
+    let r = get(s.url("/page"), o.clone()).await;
+    assert_eq!(r.unwrap_err().code(), "bad_stream");
+    // All addresses are too old: the page has to be opened again.
+    o.given = given(&["/gone.mp4"], 0.0);
+    assert_eq!(
+        get(s.url("/page"), o).await.unwrap_err(),
+        Error::LinkExpired
+    );
+}
+
+/// A list on the web may not send us to a router at home.
+#[tokio::test]
+async fn no_way_into_the_home_network() {
+    let d = tempfile::tempdir().unwrap();
+    let mut o = opts(d.path());
+    for manifest in [
+        Some("<MPD><Period><AdaptationSet><Representation mimeType=\"video/mp4\"><BaseURL>http://192.168.1.1/reboot</BaseURL></Representation></AdaptationSet></Period></MPD>".to_string()),
+        None,
+    ] {
+        o.given = Some(wasl::parts::Given {
+            files: vec!["http://127.0.0.1:9/x.mp4".into()],
+            manifest,
+            seconds: 0.0,
+        });
+        let r = get("https://films.example/watch".into(), o.clone()).await;
+        let e = r.unwrap_err();
+        assert!(e.code() == "bad_server" && e.to_string().contains("private"), "{e}");
+    }
+}
+
+/// The list has only a format that many computers lack, and beside it there is
+/// an ordinary file.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_plays_everywhere_comes_first() {
+    let (v, v1, v2, seconds) = with_index(&media("only-picture.mp4"));
+    let (a, ..) = with_index(&media("only-sound.mp4"));
+    let ready: Arc<Mutex<Vec<u8>>> = Default::default();
+    let hd = ready.clone();
+    let s = Site::new(move |p, _, _| match p {
+        "/v.mp4" => ok(v.clone()),
+        "/a.mp4" => ok(a.clone()),
+        "/hd.mp4" => ok(hd.lock().unwrap().clone()),
+        _ => no(404),
+    })
+    .await;
+    let d = tempfile::tempdir().unwrap();
+    let mut o = opts(d.path());
+    let given = |manifest: Option<String>, files: &[&str]| {
+        Some(wasl::parts::Given {
+            manifest,
+            files: files.iter().map(|f| s.url(f)).collect(),
+            seconds,
+        })
+    };
+    // Our own joined film is such an ordinary file.
+    o.given = given(None, &["/v.mp4", "/a.mp4"]);
+    let f = get(s.url("/page"), o.clone()).await.unwrap();
+    *ready.lock().unwrap() = std::fs::read(&f.path).unwrap();
+    let form = |height: u32| {
+        format!(
+            "<Representation id=\"{height}\" height=\"{height}\" width=\"2000\" codecs=\"vp09.00\" \
+             mimeType=\"video/mp4\"><BaseURL>{}</BaseURL><SegmentBase indexRange=\"{v1}-{}\">\
+             <Initialization range=\"0-{}\"/></SegmentBase></Representation>",
+            s.url("/v.mp4"),
+            v2 - 1,
+            v1 - 1
+        )
+    };
+    let list = |h: u32| {
+        let inside = form(h) + &form(36);
+        format!("<MPD><Period><AdaptationSet>{inside}</AdaptationSet></Period></MPD>")
+    };
+    let fetch = |list: String, quality: Option<u32>| {
+        let mut o = o.clone();
+        let d = tempfile::tempdir().unwrap();
+        (o.dir, o.quality) = (d.path().into(), quality);
+        o.given = given(Some(list), &["/gone.mp4", "/hd.mp4"]);
+        let link = s.url("/page#film-1");
+        async move {
+            let mut h = download(Job::Get(link), o);
+            let mut p = h.progress.borrow().clone();
+            while h.progress.changed().await.is_ok() {
+                p = h.progress.borrow().clone();
+            }
+            let f = h.wait().await.unwrap();
+            let sizes: Vec<_> = p.qualities.iter().map(|q| q.height).collect();
+            (p.stream, sizes, p.quality, samples(&f.path).len())
+        }
+    };
+    // The file has 72 lines, the list 100: near enough, and it plays.
+    let (stream, sizes, height, tracks) = fetch(list(100), None).await;
+    assert_eq!(
+        (stream, sizes, height, tracks),
+        (false, vec![100, 72, 36], 72, 2)
+    );
+    // Who asks for the higher one gets it. Too small a file is no bargain.
+    assert!(fetch(list(100), Some(100)).await.0);
+    assert!(fetch(list(1080), None).await.0);
+    assert!(!fetch(list(100), Some(80)).await.0);
+}

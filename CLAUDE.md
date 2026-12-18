@@ -30,6 +30,13 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   `hls.rs` reads the lists, `ts.rs` and `mp4.rs` the pieces, `join.rs` puts them
   into one MP4 and keeps picture and sound together. `tests/stream.rs` has its
   server, `tests/media` real pieces made by VLC and Chrome.
+- Films without a link (Facebook and such) come as `parts::Given`: a DASH list
+  from the page (`dash.rs`) or files the player loaded. `parts.rs` reads what each
+  file is and how long, and `pair` never guesses. The item's link is then the page
+  plus `#film-..`; the page itself is never asked, and gets no cookies.
+- `extension/lists.js` finds such lists in a page's data, `tap.js` (inside the
+  page) passes on data that comes later. A browser injects each file only once per
+  page, so the two worlds cannot share one.
 - `src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
   players from unfinished files. A reader's place goes to `Pieces::read_from` (web)
   or the torrent library, so those bytes come first.
@@ -94,6 +101,9 @@ wasl-gui --play <link>                    # play it as soon as possible
 - Never lose finished pieces. The journal must stay crash-safe.
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
+- A page on the web may not lead Wasl to private network addresses (`guard`).
+- At the same size, and by default, take what plays everywhere (H.264, AAC): the
+  owner's Windows has no VP9, AV1 or HEVC.
 - Other servers of a stream hear only from which site it is watched (the site, not
   the page), as browsers tell them too.
 - Copy protection (DRM) is refused, never worked around. The only keys in use are

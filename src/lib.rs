@@ -1,5 +1,6 @@
 //! Wasl: a download engine that does not lose your progress.
 
+pub mod dash;
 pub mod engine;
 pub mod error;
 pub mod filename;
@@ -8,6 +9,7 @@ pub mod join;
 pub mod journal;
 pub mod mp4;
 pub mod net;
+pub mod parts;
 pub mod pieces;
 pub mod play;
 pub mod search;

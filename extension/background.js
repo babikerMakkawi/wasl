@@ -174,17 +174,22 @@ async function setShield(host, on) {
 }
 
 const wanted = new Map(); // tab -> the link somebody really clicked there
+let counting = Promise.resolve();
 async function caught(tabId) {
   const k = `caught-${tabId}`;
-  const n = ((await chrome.storage.session.get({ [k]: 0 }))[k] ?? 0) + 1;
-  await chrome.storage.session.set({ [k]: n });
+  // One after the other: several come at the same moment.
+  counting = counting.then(async () => {
+    const n = ((await chrome.storage.session.get({ [k]: 0 }))[k] ?? 0) + 1;
+    await chrome.storage.session.set({ [k]: n });
+  });
+  await counting;
   await badge(tabId);
 }
 
 /** Videos of the page first, else the ads that were caught. */
 async function badge(tabId) {
   const k = `caught-${tabId}`;
-  const videos = (media.get(tabId) ?? []).filter((m) => m.kind !== "dash").length;
+  const videos = shown(media.get(tabId) ?? []).length;
   const n = videos || (await chrome.storage.session.get({ [k]: 0 }))[k];
   await chrome.action.setBadgeBackgroundColor({ color: videos ? "#39ff88" : "#17803d", tabId }).catch(() => {});
   await chrome.action.setBadgeText({ text: n ? String(n) : "", tabId }).catch(() => {});
@@ -247,23 +252,46 @@ chrome.tabs.onUpdated.addListener((tab, change) => {
   if (change.url) forget(tab, Date.now() - 4000);
 });
 
-async function grab(m, tab) {
-  if (!m) return { say: "video_failed" };
+/** `film`: what the page says about the video itself. */
+async function grab(m, tab, film = {}) {
   const page = { title: tab.title, url: tab.url };
-  const o = await offer(m.url, asker(m, page), nameOf(m, page));
+  // A stream can be asked for again later; a list from the page only once.
+  const written = m?.kind !== "stream" && m?.kind !== "file" && film.manifest;
+  if (!m && !written) return { say: "video_failed" };
+  let o;
+  if (written || m.kind === "parts") {
+    // It has no link, so the page stands for it. No cookies: nobody asks the page.
+    const key = film.id || Math.round((film.seconds ?? 0) * 1000);
+    o = {
+      url: `${tab.url.split("#")[0]}#film-${encodeURIComponent(key)}`,
+      referrer: page.url,
+      user_agent: navigator.userAgent,
+      name: nameOf({ kind: "parts" }, page),
+      ...(written ? { manifest: film.manifest, files: film.files ?? [] } : { files: m.files }),
+      seconds: film.seconds ?? 0,
+    };
+  } else o = await offer(m.url, asker(m, page), nameOf(m, page));
   const a = await ask({ do: "add", ...o }).catch(() => null);
   if (!a) return { say: "video_missing" };
   const key = `video_${a.answer === "refused" ? a.code : a.answer}`;
   return { say: chrome.i18n.getMessage(key) ? key : "video_failed" };
 }
 
-/** The button on videos: a script in every page, unless it is switched off. */
+/** What the page says about the video that people are watching there. */
+const filmOf = (tab) => chrome.tabs.sendMessage(tab, { do: "film" }).catch(() => null);
+
+/** The button on videos: scripts in every page, unless it is switched off. */
 async function useButton() {
-  await chrome.scripting.unregisterContentScripts({ ids: ["player"] }).catch(() => {});
+  const there = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
+  const ids = there.filter((i) => i === "player" || i === "tap");
+  if (ids.length) await chrome.scripting.unregisterContentScripts({ ids });
   if (!(await settings()).button) return;
   const without = NOT_HERE.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
-  const everywhere = { matches: ["http://*/*", "https://*/*"], excludeMatches: without, allFrames: true };
-  await chrome.scripting.registerContentScripts([{ ...everywhere, id: "player", js: ["player.js"], runAt: "document_idle" }]);
+  const everywhere = { matches: ["http://*/*", "https://*/*"], excludeMatches: without, allFrames: true, runAt: "document_start" };
+  await chrome.scripting.registerContentScripts([
+    { ...everywhere, id: "player", js: ["lists.js", "player.js"] },
+    { ...everywhere, id: "tap", js: ["tap.js"], world: "MAIN" },
+  ]);
 }
 // The browser should remember both scripts. Should it not, they come back.
 chrome.runtime.onStartup.addListener(async () => {
@@ -280,7 +308,7 @@ async function fromPage(m, from) {
   await recalled;
   const list = media.get(from.tab.id) ?? [];
   const one = leftAlone(from.tab.url ?? "") ? null : meant(list, m.src, from.frameId);
-  return m.do === "has" ? !!one : grab(one && { from: from.origin, ...one }, from.tab);
+  return m.do === "has" ? !!one : grab(one && { from: from.origin, ...one }, from.tab, m);
 }
 
 chrome.tabs.onCreated.addListener(async (tab) => {
@@ -321,12 +349,17 @@ const jobs = {
     await recalled;
     const tab = await chrome.tabs.get(m.tab);
     const page = { title: tab.title, url: tab.url };
-    return shown(media.get(m.tab) ?? []).map((v) => ({ ...v, save: nameOf(v, page) }));
+    const film = await filmOf(m.tab);
+    const all = shown(media.get(m.tab) ?? []);
+    // The list of the page knows more than the parts that were seen.
+    const some = film?.manifest ? all.filter((v) => v.kind === "stream" || v.kind === "file") : all;
+    if (film?.manifest) some.unshift({ kind: "film", url: page.url, frame: 0, at: Date.now() });
+    return some.map((v) => ({ ...v, save: nameOf(v, page) }));
   },
   async video(m) {
     await recalled;
-    const one = (media.get(m.tab) ?? []).find((v) => v.url === m.url);
-    return grab(one, await chrome.tabs.get(m.tab));
+    const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
+    return grab(one, await chrome.tabs.get(m.tab), (await filmOf(m.tab)) ?? {});
   },
   async open(m) {
     await setShield(new URL(m.url).hostname, true);

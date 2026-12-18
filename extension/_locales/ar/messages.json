@@ -230,12 +230,6 @@
   "streamed": {
     "message": "فيديو متدفق"
   },
-  "onlyPart": {
-    "message": "ربما صورة فقط أو صوت فقط"
-  },
-  "dash": {
-    "message": "هذا النوع من البث غير مدعوم بعد"
-  },
   "save": {
     "message": "تنزيل"
   },
@@ -265,5 +259,14 @@
   },
   "video_failed": {
     "message": "لم يستطع وصل الحصول عليه"
+  },
+  "allSizes": {
+    "message": "كل الجودات"
+  },
+  "joined": {
+    "message": "صورة وصوت يدمجهما وصل"
+  },
+  "video_bad_stream": {
+    "message": "دعه يعمل قليلاً ثم حاول مجدداً"
   }
 }

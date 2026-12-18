@@ -137,6 +137,30 @@ try {
     await film.close();
   });
 
+  await test("films that only their page knows", async () => {
+    const at = (p) => `http://films.localhost:${web.port}${p}`;
+    const videos = async (u) => ask({ do: "videos", tab: await tabOf(u) });
+    const rows = (v) => v.map((x) => [x.kind, x.save]);
+    const t = await Tab.at(at("/social/1"));
+    await until("the player", () => t.run("window.done === true"));
+    assert.deepEqual(rows(await videos(at("/social/1"))), [["film", "Our holiday"]]);
+    // The next film comes as data, without a new page.
+    await t.run("next()");
+    await until("the next film", () => t.run("window.done === true && v.duration > 9"));
+    const second = await until("its list", async () => {
+      const v = await videos(at("/social/2"));
+      return v[0]?.kind === "film" && v;
+    });
+    assert.deepEqual(rows(second), [["film", "The second one"]]);
+    await t.close();
+    const loose = await Tab.at(at("/social/loose"));
+    await until("the player", () => loose.run("window.done === true"));
+    const [parts, ...more] = await videos(at("/social/loose"));
+    assert.deepEqual([parts.kind, parts.files.length, more.length], ["parts", 2, 0]);
+    assert.ok(parts.files.every((f) => !f.includes("byte")), parts.files.join("\n"));
+    await loose.close();
+  });
+
   // The whole way of a download that somebody clicks on. Only browsers know
   // names like films.localhost, so the files have a plain address.
   if (wasl && process.env.WASL_REAL) {
@@ -173,6 +197,30 @@ try {
       assert.ok(item.stream && item.size > 100_000 && existsSync(item.path), JSON.stringify(item));
       await film.picture("video-saved");
       await film.close();
+    });
+    await test("a film without a link, with its sound", async () => {
+      for (const [path, film] of [["/social/1", "1a"], ["/social/loose", "3310"]]) {
+        const page = `http://films.localhost:${web.port}${path}`;
+        const t = await Tab.at(page);
+        await until("the player", () => t.run("window.done === true"));
+        await t.move(300, 250);
+        await nap(600);
+        await t.move(304, 254);
+        await nap(400);
+        const [x, y] = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+        await t.click(x, y);
+        const item = await until(`the film of ${path}`, async () => {
+          const f = join(profile, "wasl", "state.json");
+          const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
+          return all.find((i) => i.link.startsWith(`${page}#film-`) && i.status === "Finished");
+        }, 30_000);
+        assert.match(item.name, /^Our holiday( \(1\))?\.mp4$/);
+        const bytes = readFileSync(item.path);
+        // One track for the picture and one for the sound.
+        assert.equal(bytes.toString("latin1").split("mdhd").length - 1, 2, path);
+        assert.ok(film === "3310" || item.link.endsWith(`#film-${film}`), item.link);
+        await t.close();
+      }
     });
     await test("a protected video is refused in plain words", async () => {
       const page = `http://films.localhost:${web.port}/watch-drm`;

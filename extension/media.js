@@ -59,11 +59,23 @@ export function judge(r) {
   const named = MEDIA.test(end) && (type === "" || /octet-stream|binary/.test(type));
   if (!typed && !named && r.type !== "media") return null;
   if (/^(text|image)\//.test(type)) return null;
+  const whole = entire(r.url);
   const total = /\/(\d+)\s*$/.exec(header(r, "content-range"))?.[1];
   const length = r.statusCode === 206 ? total : header(r, "content-length");
-  const size = length ? Number(length) : -1;
-  if (size >= 0 && size < SMALLEST) return null;
-  return { ...one, kind: "file", size, name: given(r), part: r.type !== "media" };
+  const part = r.type !== "media";
+  // Of a part nobody knows the size of the whole.
+  const size = length && whole === r.url ? Number(length) : -1;
+  if (!part && size >= 0 && size < SMALLEST) return null;
+  return { ...one, url: whole, kind: "file", size, name: given(r), part };
+}
+
+/** Some players ask for parts of a file in its address. This is all of it. */
+export function entire(u) {
+  const a = new URL(u);
+  if (!a.searchParams.has("bytestart") && !a.searchParams.has("byteend")) return u;
+  a.searchParams.delete("bytestart");
+  a.searchParams.delete("byteend");
+  return a.href;
 }
 
 /** Players ask for the same file many times, for other parts of it. */
@@ -76,7 +88,7 @@ const same = (u) => {
 
 /** A stream within this time of another one in the same frame belongs to it. */
 const TOGETHER = 8_000;
-const MOST = 40;
+const MOST = 60;
 
 /**
  * Put something new into the list of a tab. Gives true if the list changed.
@@ -109,15 +121,24 @@ export function add(list, found, where, now) {
   return true;
 }
 
-/** Newest first, and what cannot be used at the end. */
+/**
+ * What to show: newest first, and what cannot be used at the end. Loose parts of a
+ * player are one entry; Wasl finds out which of them belong together.
+ */
 export function shown(list) {
-  const worth = (m) => (m.kind === "stream" ? 3 : m.kind === "file" && !m.part ? 2 : m.part ? 1 : 0);
-  return [...list].sort((a, b) => worth(b) - worth(a) || b.at - a.at);
+  const worth = { stream: 3, file: 2, parts: 1, dash: 0 };
+  const out = list.filter((m) => !m.part);
+  for (const frame of new Set(list.filter((m) => m.part).map((m) => m.frame))) {
+    const parts = list.filter((m) => m.part && m.frame === frame).sort((a, b) => a.at - b.at);
+    const last = parts.at(-1);
+    out.push({ ...last, kind: "parts", part: false, size: -1, name: "", files: parts.map((p) => p.url) });
+  }
+  return out.sort((a, b) => worth[b.kind] - worth[a.kind] || b.at - a.at);
 }
 
 /** What the button on a video means: the file it plays, or its stream. */
 export function meant(list, src, frame) {
-  const usable = shown(list).filter((m) => m.kind !== "dash");
+  const usable = shown(list);
   if (/^https?:/.test(src ?? "")) {
     const exact = usable.find((m) => same(m.url) === same(src));
     return exact ?? { kind: "file", url: src, type: "", size: -1, name: "", part: false, frame };
@@ -139,12 +160,16 @@ const EMPTY = /^(index|master|playlist|manifest|video|videoplayback|media|file|s
 
 /** The name to save under, without an ending for streams. */
 export function nameOf(m, page) {
-  const name = title(page.title, hostOf(page.url)) || hostOf(page.url);
+  const host = hostOf(page.url);
+  let name = title(page.title, host) || host;
+  // "Facebook" is the name of the site, not of the film.
+  const plain = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (host.split(".").includes(plain)) name += ` ${new Date(page.now ?? Date.now()).toISOString().slice(0, 16).replace("T", " ").replace(":", ".")}`;
   if (m.kind !== "file") return name;
   if (m.name) return m.name;
   let own = new URL(m.url).pathname.split("/").pop();
   try {
-    own = decodeURIComponent(own);
+    own = decodeURIComponent(own).split("/").pop();
   } catch {
     /* as it is */
   }

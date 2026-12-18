@@ -634,6 +634,7 @@ impl App {
                 dir: item.dir.clone(),
                 name: item.title.clone(),
                 quality: item.quality,
+                given: item.film.clone(),
                 allow_html: item.allow_html,
                 sha256: item.sha256.clone(),
                 session: item.session.clone(),
@@ -829,6 +830,9 @@ impl App {
                 .filter(|_| !o.name.trim().is_empty())
                 .or(i.title.take());
             i.quality = i.quality.or(quality);
+            if !o.film.is_empty() {
+                i.film = Some(o.film.clone());
+            }
         }
         if new && self.asks_for(true) {
             self.ask_about(id);

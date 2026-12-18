@@ -317,9 +317,9 @@ impl App {
                     .qualities(id)
                     .first()
                     .is_none_or(|q| q.height <= height);
-                let height = (!best).then_some(height);
-                self.settings.quality = height;
-                self.list.choose_quality(id, height);
+                // The best of this film is the best of the next one, too.
+                self.settings.quality = (!best).then_some(height);
+                self.list.choose_quality(id, Some(height));
                 return self.changed();
             }
             // The rest is typing and choosing.

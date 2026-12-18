@@ -840,7 +840,12 @@ pub fn new_link_box(id: u64) -> String {
 pub fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str) -> El<'a> {
     let t = k.t;
     let id = i.id;
-    let (title, fix) = i18n::problem(k.l, code, english);
+    let (title, mut fix) = i18n::problem(k.l, code, english);
+    // Only its page can give new addresses.
+    let page = code == "link_expired" && i.film.is_some();
+    if page {
+        fix = t.page_again.into();
+    }
     let side = start(k.rtl);
     let head = line(
         k.rtl,
@@ -856,6 +861,7 @@ pub fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str)
     let browser = || plain(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id));
     let over = || plain(icon::RESTART, t.start_over, Msg::Restart(id));
     let buttons: Vec<El<'a>> = match code {
+        "link_expired" if page => vec![browser()],
         "link_expired" => {
             let typed = app.new_links.get(&id).map_or("", |s| s);
             let input = text_input(t.new_link, typed)

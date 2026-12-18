@@ -230,12 +230,6 @@
   "streamed": {
     "message": "Streamed video"
   },
-  "onlyPart": {
-    "message": "Maybe only picture or only sound"
-  },
-  "dash": {
-    "message": "This kind of stream is not supported yet"
-  },
   "save": {
     "message": "Download"
   },
@@ -265,5 +259,14 @@
   },
   "video_failed": {
     "message": "Wasl could not get it"
+  },
+  "allSizes": {
+    "message": "All qualities"
+  },
+  "joined": {
+    "message": "Picture and sound, joined by Wasl"
+  },
+  "video_bad_stream": {
+    "message": "Let it play a moment, then try again"
   }
 }

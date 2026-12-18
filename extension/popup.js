@@ -29,9 +29,10 @@ const host = /^https?:/.test(tab?.url ?? "") ? new URL(tab.url).hostname : null;
 const size = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 const about = (v) => {
   const place = new URL(v.url).hostname;
-  if (v.kind === "dash") return t("dash");
-  if (v.kind === "stream") return `${t("streamed")} · ${place}`;
-  return [v.part && t("onlyPart"), v.size > 0 && size(v.size), place].filter(Boolean).join(" · ");
+  if (v.kind === "film") return `${t("allSizes")} · ${place}`;
+  if (v.kind === "parts") return `${t("joined")} · ${place}`;
+  if (v.kind === "stream" || v.kind === "dash") return `${t("streamed")} · ${place}`;
+  return [v.size > 0 && size(v.size), place].filter(Boolean).join(" · ");
 };
 function row(v) {
   const li = document.createElement("li");
@@ -43,13 +44,12 @@ function row(v) {
   facts.textContent = about(v);
   words.append(name, facts);
   li.append(words);
-  if (v.kind === "dash") return li;
   const go = document.createElement("button");
   go.textContent = t("save");
   go.onclick = async () => {
     go.disabled = true;
     facts.textContent = t("sending");
-    const a = await chrome.runtime.sendMessage({ do: "video", tab: tab.id, url: v.url }).catch(() => null);
+    const a = await chrome.runtime.sendMessage({ do: "video", tab: tab.id, url: v.url, kind: v.kind }).catch(() => null);
     facts.textContent = t(a?.say ?? "video_failed");
     go.disabled = a?.say === "video_accepted";
   };

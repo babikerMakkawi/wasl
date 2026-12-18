@@ -1756,6 +1756,47 @@ fn a_streamed_film() {
     });
 }
 
+/// A film that only its page has. When its addresses are too old, the same
+/// button on the same page lets it go on.
+#[test]
+fn a_film_without_a_link() {
+    both(|mut d, t| {
+        let page = "https://www.example.com/watch/7#film-174";
+        let film = |list: &str| bridge::Offer {
+            film: wasl::parts::Given {
+                manifest: Some(list.into()),
+                seconds: 44.5,
+                ..Default::default()
+            },
+            name: "She survived".into(),
+            ..offer(page)
+        };
+        let says = |d: &mut Desk, o: bridge::Offer| {
+            let (reply, answer) = Reply::new();
+            d.say(Msg::Bridge(Ask::Add(o), reply));
+            answer
+        };
+        drop(says(&mut d, film("<MPD one>")));
+        let id = d.app.list.items[0].id;
+        d.moves(id, Phase::Downloading, true);
+        d.say(Msg::Small(Do::Yes));
+        d.ends(id, Error::LinkExpired);
+        assert!(d.shows(t.page_again) && d.shows(t.open_in_browser) && !d.shows(t.continue_));
+        let mut answer = says(&mut d, film("<MPD two>"));
+        assert_eq!(d.app.list.items.len(), 1);
+        let i = d.item(id);
+        assert!(i.status == Status::Running);
+        assert_eq!(
+            i.film.as_ref().unwrap().manifest.as_deref(),
+            Some("<MPD two>")
+        );
+        d.moves(id, Phase::Downloading, true);
+        assert_eq!(answer.try_recv().unwrap(), Answer::Accepted);
+        d.finishes(id);
+        assert!(d.item(id).film.is_none());
+    });
+}
+
 // ------------------------------------------------ with the engine, for real
 
 #[path = "../../tests/common/mod.rs"]

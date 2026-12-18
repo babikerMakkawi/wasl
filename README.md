@@ -50,7 +50,13 @@ its own. Wasl fetches them side by side, goes on after a pause, and joins them
 into one ordinary MP4. Nothing is encoded again and no other program is needed.
 
 Not possible: copy-protected videos (DRM), live broadcasts before they end, and
-YouTube, whose rules forbid it. Streams of the kind DASH are still to come.
+YouTube, whose rules forbid it.
+
+Facebook, Instagram and others give their videos no link, and send picture and
+sound apart. Wasl reads the list that the open page carries, or finds the right
+picture and sound among the files its player has loaded, and joins them. If the
+best quality is in a format that many computers cannot play, it takes the one that
+plays everywhere; the other can be chosen by hand.
 
 ### Watching while it downloads
 
@@ -182,6 +188,7 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `src/play.rs` | Feeds players from unfinished files |
+| `src/dash.rs`, `src/parts.rs` | Lists written in pages; which picture and sound belong together |
 | `src/hls.rs`, `src/stream.rs` | Streamed films: their lists, and fetching the pieces |
 | `src/ts.rs`, `src/mp4.rs`, `src/join.rs` | Joining the pieces into one MP4 |
 | `gui/src/bar.rs` | The top bar of the windows |

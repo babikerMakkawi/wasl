@@ -114,6 +114,65 @@ const watch = (port, list) =>
     </script>`,
   );
 
+// ---- a large site for people's own videos: the player has no link, picture and
+// sound come apart and bit by bit, the list is text inside the page's data, and
+// the next film comes without a new page.
+const film = (port, n, seconds) => {
+  const file = (name, query) => `http://127.0.0.1:${port}/social/${name}.mp4?film=${n}&amp;q=${query}`;
+  const form = (id, kind, height, codecs, name, start, end) =>
+    `<Representation id="${n}${id}" bandwidth="${height * 900 + 64000}" codecs="${codecs}" mimeType="${kind}/mp4"` +
+    `${height ? ` height="${height}"` : ""}><BaseURL>${file(name, height)}</BaseURL>` +
+    `<SegmentBase indexRange="${start}-${end - 1}"><Initialization range="0-${start - 1}"/></SegmentBase></Representation>`;
+  const picture = (id, height) => form(id, "video", height, "avc1.42E01E", "only-picture", 751, 831);
+  return (
+    `<?xml version="1.0"?>\n<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT0H0M${seconds}S">` +
+    `<Period><AdaptationSet>${picture("a", 1080)}${picture("b", 360)}</AdaptationSet>` +
+    `<AdaptationSet>${form("c", "audio", 0, "mp4a.40.2", "only-sound", 667, 747)}</AdaptationSet></Period></MPD>`
+  );
+};
+const careful = (o) => JSON.stringify(o).replaceAll("<", "\\u003C").replaceAll("/", "\\/");
+const social = (port, list) =>
+  page(
+    "(3) Our holiday | Films",
+    `<video id="v" muted style="width:640px;height:360px;background:#222"></video>
+    <script type="application/json">${list ? careful({ require: [{ film: { dash_manifest_xml_string: film(port, 1, 3.31) } }] }) : "{}"}</script>
+    <script type="module">
+      const bits = async (name, n) => {
+        const u = "http://127.0.0.1:${port}/social/" + name + ".mp4?film=" + n + "&q=360";
+        const all = [];
+        for (let at = 0; ; at += 4000) {
+          const r = await fetch(u + "&bytestart=" + at + "&byteend=" + (at + 3999));
+          const b = await r.arrayBuffer();
+          if (b.byteLength) all.push(b);
+          if (b.byteLength < 4000) return new Blob(all).arrayBuffer();
+        }
+      };
+      window.play = async (n, seconds) => {
+        window.done = false;
+        const m = new MediaSource();
+        v.src = URL.createObjectURL(m);
+        await new Promise((r) => (m.onsourceopen = r));
+        const both = { "only-picture": 'video/mp4; codecs="avc1.42E01E"', "only-sound": 'audio/mp4; codecs="mp4a.40.2"' };
+        for (const name in both) both[name] = m.addSourceBuffer(both[name]);
+        for (const [name, s] of Object.entries(both)) {
+          s.appendBuffer(await bits(name, n));
+          await new Promise((r) => (s.onupdateend = r));
+        }
+        m.duration = seconds;
+        window.done = true;
+      };
+      window.next = () => {
+        history.pushState(null, "", "/social/2");
+        document.title = "The second one | Films";
+        const x = new XMLHttpRequest();
+        x.onload = () => play(2, 9.5);
+        x.open("GET", "/social-data");
+        x.send();
+      };
+      await play(1, 3.31);
+    </script>`,
+  );
+
 function answer(host, path, port) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
@@ -123,6 +182,15 @@ function answer(host, path, port) {
     if (LISTS[path]) return ok(LISTS[path], "application/vnd.apple.mpegurl", open);
     const media = new URL(`../../tests/media/${path.split("/").pop()}`, import.meta.url);
     return ok(readFileSync(media), "video/mp2t", open);
+  }
+  if (path === "/social/1") return ok(social(port, true));
+  if (path === "/social/loose") return ok(social(port, false));
+  if (path === "/social-data") return ok("for (;;);" + careful({ data: careful({ film: film(port, 2, 9.5) }) }), "text/javascript");
+  if (path.startsWith("/social/only-")) {
+    const u = new URL(path, "http://x");
+    const all = readFileSync(new URL(`../../tests/media${u.pathname.slice(7)}`, import.meta.url));
+    const [a, b] = ["bytestart", "byteend"].map((k) => u.searchParams.get(k));
+    return ok(a ? all.subarray(Number(a), Number(b) + 1) : all, "video/mp4", { "Access-Control-Allow-Origin": "*" });
   }
   if (path === "/watch") return ok(watch(port, "master.m3u8"));
   if (path === "/watch-drm") return ok(watch(port, "drm.m3u8"));
@@ -171,6 +239,14 @@ export function serve(port = 0) {
     const again = q.url.includes("once") && seen.filter((s) => s === `${host}${q.url}`).length > 1;
     if (again) return r.writeHead(403).end("used");
     const [code, head, body] = answer(host, q.url, server.address().port);
+    // Parts of files, as Wasl asks for them.
+    const part = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? "");
+    if (part && code === 200 && q.url.startsWith("/social/only-")) {
+      const from = Number(part[1]);
+      const to = Math.min(part[2] ? Number(part[2]) + 1 : body.length, body.length);
+      r.writeHead(206, { ...head, "Content-Range": `bytes ${from}-${to - 1}/${body.length}`, "Content-Length": to - from });
+      return r.end(body.subarray(from, to));
+    }
     r.writeHead(code, { ...head, "Content-Length": Buffer.byteLength(body) });
     if (q.method !== "HEAD" && q.url.startsWith("/slow/")) {
       // Half a megabyte at a time, so that there is a "while it downloads".

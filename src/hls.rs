@@ -122,7 +122,7 @@ fn protected(text: &str) -> bool {
 }
 
 /// Dolby sound and newer pictures need extra parts that many computers lack.
-fn is_common(codec: &str) -> bool {
+pub(crate) fn is_common(codec: &str) -> bool {
     let c = codec.trim().to_ascii_lowercase();
     ["avc1", "avc3", "mp4a"].iter().any(|k| c.starts_with(k))
 }
@@ -255,7 +255,10 @@ pub fn read(text: &str, at: &Url) -> Result<List> {
             master.variants.push(Variant {
                 url: link(line)?,
                 quality: Quality {
-                    height: size.and_then(|s| s.1.trim().parse().ok()).unwrap_or(0),
+                    height: size.map_or(0, |s| {
+                        let side = |s: &str| s.trim().parse().unwrap_or(0);
+                        crate::parts::lines(side(s.0), side(s.1))
+                    }),
                     rate: rate.and_then(|r| r.parse().ok()).unwrap_or(0),
                 },
                 fps: fps.unwrap_or(0.0),
@@ -428,13 +431,13 @@ mod tests {
             );
             for height in [432, 1080] {
                 t += &format!(
-                    "#EXT-X-STREAM-INF:BANDWIDTH={},CODECS=\"avc1.64001e,{codec}\",RESOLUTION=1x{height},AUDIO=\"{group}\"\n{height}{group}.m3u8\n",
+                    "#EXT-X-STREAM-INF:BANDWIDTH={},CODECS=\"avc1.64001e,{codec}\",RESOLUTION=4000x{height},AUDIO=\"{group}\"\n{height}{group}.m3u8\n",
                     rate * height
                 );
             }
         }
         // The largest size there is only in a newer format: size counts more.
-        t += "#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS=\"hvc1.2,mp4a.40.2\",RESOLUTION=1x2160\n2160.m3u8\n";
+        t += "#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS=\"hvc1.2,mp4a.40.2\",RESOLUTION=4000x2160\n2160.m3u8\n";
         let List::Master(m) = read(&t, &at()).unwrap() else {
             panic!()
         };

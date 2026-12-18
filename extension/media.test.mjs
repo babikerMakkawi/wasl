@@ -86,7 +86,40 @@ test("what the button on a video means", () => {
   assert.equal(meant(l, "blob:https://a.com/1", 3).kind, "stream");
   assert.equal(meant(l, "blob:https://a.com/1", 9).kind, "stream");
   assert.equal(meant([], "https://z.com/own.webm", 0).url, "https://z.com/own.webm");
-  assert.equal(meant([found("https://a.com/x.mpd", "dash")], "blob:x", 0), null);
+  assert.equal(meant([found("https://a.com/x.mpd", "dash")], "blob:x", 0).kind, "dash");
+});
+
+// As Facebook and Instagram do it.
+test("picture and sound in files of their own", () => {
+  const u = "https://video.fbcdn.net/v/one.mp4?oh=1&bytestart=800&byteend=939";
+  const one = judge(answer(u, "video/mp4", {}, { "Content-Length": "140" }));
+  assert.deepEqual([one.url, one.size, one.part], ["https://video.fbcdn.net/v/one.mp4?oh=1", -1, true]);
+  const l = [];
+  const at = { frame: 0, from: "https://facebook.com" };
+  for (const [n, p] of ["one", "two", "one", "three"].entries()) add(l, found(`https://f.net/${p}.mp4?oh=1`, "file", true), at, n);
+  const [row, ...more] = shown(l);
+  assert.deepEqual([row.kind, more.length], ["parts", 0]);
+  assert.deepEqual(row.files.map((f) => f.split("/").pop()), ["two.mp4?oh=1", "one.mp4?oh=1", "three.mp4?oh=1"]);
+  assert.equal(meant(l, "blob:https://facebook.com/1", 0).kind, "parts");
+  const page = { title: "(5) Facebook", url: "https://www.facebook.com/", now: 0 };
+  assert.equal(nameOf(row, page), "Facebook 1970-01-01 00.00");
+});
+
+test("lists inside other data", async () => {
+  await import("./lists.js");
+  const mpd = '<MPD type="static" mediaPresentationDuration="PT44.4S"><Period id="0"><BaseURL>https://a.com/v.mp4?a=1&amp;b=2</BaseURL></Period></MPD>';
+  const lists = (t) => globalThis.waslLists(t).map((x) => x.list);
+  assert.deepEqual(lists(`<?xml version="1.0"?>${mpd}`), [mpd]);
+  // As text in data, with and without the escapes that PHP and others write.
+  const json = JSON.stringify({ a: "x\"y", list: `<?xml version="1.0"?>${mpd}`, b: 2 });
+  const careful = json.replaceAll("<", "\\u003C").replaceAll("/", "\\/");
+  for (const text of [json, careful, JSON.stringify({ inner: json }), JSON.stringify({ inner: careful })])
+    assert.deepEqual(lists(`for(;;);${text}\n${text}`), [mpd], text.slice(0, 60));
+  // The ordinary file beside it, but not those of the list itself.
+  const beside = careful.replace("{", '{"hd_url":"https:\\/\\/a.com\\/hd.mp4?x=1\\u0026y=2","page":"https:\\/\\/a.com\\/w",');
+  for (const text of [beside, JSON.stringify({ inner: beside })])
+    assert.deepEqual(globalThis.waslLists(text)[0].files, ["https://a.com/hd.mp4?x=1&y=2"]);
+  for (const junk of ["", "no <MPD here", '"\\u003CMPD ', '{"a":"<MPD x', null, "<MPD ".repeat(3000)]) assert.deepEqual(lists(junk), []);
 });
 
 test("names", () => {
@@ -97,6 +130,7 @@ test("names", () => {
   const file = (u, name = "") => nameOf({ ...found(u, "file"), name }, page);
   assert.equal(nameOf(found("https://a.com/master.m3u8"), page), "Old Film");
   assert.equal(file("https://a.com/Trailer%20One.mp4"), "Trailer One.mp4");
+  assert.equal(file("https://a.com/Content%2Fbig_buck.mp4"), "big_buck.mp4");
   assert.equal(file("https://a.com/1080p.mp4"), "Old Film.mp4");
   assert.equal(file("https://a.com/9f86d081884c7d659a2feaa0c55ad015.mp4?x=1"), "Old Film.mp4");
   assert.equal(file("https://a.com/1.mp4", "given.mp4"), "given.mp4");

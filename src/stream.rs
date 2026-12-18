@@ -4,6 +4,7 @@
 //! name only when it is complete. So after a pause, a crash or a power cut the
 //! folder itself says what is there. At the end everything is joined.
 
+use crate::dash::{self, Source, Stretch};
 use crate::engine::{
     Finished, Lane, Limiter, Options, Phase, Progress, SourceInfo, knock, parse_link,
 };
@@ -11,7 +12,8 @@ use crate::error::{Error, Result};
 use crate::hls::{self, Key, List, Piece, Place, Quality};
 use crate::join::{self, Part, Strand};
 use crate::net::{self, Client, Session, Trouble};
-use crate::{filename, storage};
+use crate::parts::{self, Found, Given};
+use crate::{engine, filename, storage};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -42,6 +44,13 @@ struct Plan {
     site: Option<String>,
     /// Pieces and seconds of each strand, to notice another film.
     shape: Vec<(usize, u64)>,
+    /// What the browser knew, if the film has no link of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    given: Option<Given>,
+}
+
+pub(crate) fn is_list(text: &str) -> bool {
+    hls::is_list(text.as_bytes()) || dash::is_list(text)
 }
 
 /// Does this journal belong to a stream?
@@ -79,6 +88,7 @@ fn find_started(dir: &Path, link: &str) -> Option<PathBuf> {
 
 /// What is sent with a request. Cookies stay at their site. Other servers of the
 /// stream only hear from which site it is watched, as a browser tells them too.
+#[derive(Clone)]
 struct Who {
     home: String,
     at_home: Session,
@@ -128,6 +138,151 @@ fn site_of(s: &Session) -> Option<String> {
 // ----------------------------------------------------------------- beginning
 
 /// `text`: the list the link gave, `at`: where it came from in the end.
+/// A film of which only the page has a link.
+pub(crate) async fn begin_given(
+    link: Url,
+    opts: Options,
+    client: Client,
+    tx: watch::Sender<Progress>,
+    stop: CancellationToken,
+) -> Result<Finished> {
+    // It may be an ordinary file after all. Then it is fetched like one.
+    if let Some(f) = plain_file(&client, &link, &opts, &stop).await? {
+        tx.send_modify(|p| (p.qualities, p.quality) = (Arc::new(f.qualities), f.height));
+        let opts = Options {
+            given: None,
+            session: f.session,
+            ..opts
+        };
+        return engine::fresh(f.url, opts, client, tx, stop).await;
+    }
+    begin(link.clone(), link, String::new(), opts, client, tx, stop).await
+}
+
+pub(crate) struct Plain {
+    pub url: Url,
+    pub session: Session,
+    qualities: Vec<Quality>,
+    height: u32,
+}
+
+/// The ordinary file among what the page knows, if that is the better choice.
+/// Streams of large sites are often in a format that many computers lack; a file
+/// that plays everywhere is then worth more than a few lines. `link`: the page.
+pub(crate) async fn plain_file(
+    client: &Client,
+    link: &Url,
+    opts: &Options,
+    stop: &CancellationToken,
+) -> Result<Option<Plain>> {
+    let Some(g) = opts.given.as_ref().filter(|g| !g.files.is_empty()) else {
+        return Ok(None);
+    };
+    let who = Who::new(link, &opts.session, &site_of(&opts.session));
+    let plain = |f: Found, mut qualities: Vec<Quality>| {
+        let height = f.height();
+        if !qualities.is_empty() && qualities.iter().all(|q| q.height != height) {
+            qualities.push(Quality { height, rate: 0 });
+            qualities.sort_by_key(|q| std::cmp::Reverse(q.height));
+        }
+        Plain {
+            session: who.for_(&f.url).clone(),
+            url: f.url,
+            qualities,
+            height,
+        }
+    };
+    let Some(list) = &g.manifest else {
+        let (picture, _) = loose_ends(client, &who, link, g, opts, stop).await?;
+        let ready = picture.pieces.is_none().then(|| plain(picture, vec![]));
+        return Ok(ready);
+    };
+    let film = dash::read(list, link)?;
+    let Some(form) = dash::choose(&film[0].pictures, opts.quality) else {
+        return Ok(None);
+    };
+    if form.common {
+        return Ok(None);
+    }
+    let (all, _) = looks(client, &who, link, &g.files, opts, stop).await?;
+    let good = all.into_iter().filter(|f| f.is_ready(g.seconds));
+    let good = good.filter(|f| opts.quality.is_none_or(|h| f.height() <= h));
+    let Some(best) = good.max_by_key(|f| f.height()) else {
+        return Ok(None);
+    };
+    // Who asked for a size gets it.
+    let enough = match opts.quality {
+        Some(_) => best.height() >= form.height,
+        None => best.height() * 2 >= form.height,
+    };
+    Ok(enough.then(|| plain(best, heights(&film[0]))))
+}
+
+/// Look at files that the page knows. The second: why some could not be read.
+async fn looks(
+    client: &Client,
+    who: &Who,
+    link: &Url,
+    files: &[String],
+    opts: &Options,
+    stop: &CancellationToken,
+) -> Result<(Vec<Found>, Option<Error>)> {
+    const MOST: usize = 40;
+    let mut all = vec![];
+    let mut why = None;
+    let mut urls: Vec<Url> = vec![];
+    for f in files.iter().rev().take(MOST) {
+        let u = parse_link(f)?;
+        guard(link, &u)?;
+        if !urls.contains(&u) {
+            urls.push(u);
+        }
+    }
+    for few in urls.chunks(6) {
+        let looks = few.iter().map(|u| {
+            let (client, who, opts) = (client.clone(), who.clone(), opts.clone());
+            let (u, stop) = (u.clone(), stop.clone());
+            tokio::spawn(async move {
+                parts::look(&client, who.for_(&u), u.clone(), 0, &opts, &stop).await
+            })
+        });
+        let looks: Vec<_> = looks.collect();
+        for l in looks {
+            match l.await.map_err(|e| Error::Disk(e.to_string()))? {
+                Ok(f) => all.push(f),
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => why = why.or(Some(e)),
+            }
+        }
+    }
+    Ok((all, why))
+}
+
+/// Look at all files that the player has loaded, and take the right ones.
+async fn loose_ends(
+    client: &Client,
+    who: &Who,
+    link: &Url,
+    g: &Given,
+    opts: &Options,
+    stop: &CancellationToken,
+) -> Result<(Found, Option<Found>)> {
+    let (all, why) = looks(client, who, link, &g.files, opts, stop).await?;
+    if let Some(e) = why.filter(|_| all.is_empty()) {
+        return Err(e);
+    }
+    parts::pair(all, g.seconds, opts.quality)
+}
+
+/// A page on the web must not lead us to a router or to another program here.
+fn guard(link: &Url, u: &Url) -> Result<()> {
+    if net::is_public(link) && !net::is_public(u) {
+        let s = "it leads to a private network address";
+        return Err(Error::BadServer(s.into()));
+    }
+    Ok(())
+}
+
 pub(crate) async fn begin(
     link: Url,
     at: Url,
@@ -153,12 +308,14 @@ pub(crate) async fn begin(
         height: opts.quality,
         site,
         shape: vec![],
+        given: opts.given.clone(),
     };
     let target = match opts.overwrite {
         true => dir.join(&name),
         false => storage::free_name(&dir, &name),
     };
-    go(target, plan, Some((at, text)), opts, client, tx, stop).await
+    let first = Some((at, text)).filter(|f| !f.1.is_empty());
+    go(target, plan, first, opts, client, tx, stop).await
 }
 
 pub(crate) async fn resume(
@@ -174,6 +331,8 @@ pub(crate) async fn resume(
         plan.link = l.into();
     }
     plan.site = site_of(&opts.session).or(plan.site);
+    // The page was opened again, and has new addresses.
+    plan.given = opts.given.clone().or(plan.given);
     go(target, plan, None, opts, client, tx, stop).await
 }
 
@@ -245,6 +404,7 @@ struct Work {
     opts: Options,
     who: Who,
     link: Url,
+    given: Option<Given>,
     height: Option<u32>,
     limiter: Arc<Limiter>,
     items: Vec<Item>,
@@ -323,16 +483,40 @@ async fn lists(
     client: &Client,
     who: &Who,
     link: &Url,
+    given: &Option<Given>,
     first: Option<(Url, String)>,
     height: Option<u32>,
     opts: &Options,
     tx: &watch::Sender<Progress>,
     stop: &CancellationToken,
 ) -> Result<Lists> {
-    let (at, text) = match first {
-        Some(x) => x,
-        None => text_of(client, who, link, opts, tx, stop).await?,
+    let written = given.as_ref().and_then(|g| g.manifest.clone());
+    if let Some(g) = given.as_ref().filter(|_| written.is_none()) {
+        let (picture, sound) = loose_ends(client, who, link, g, opts, stop).await?;
+        let chosen = Quality {
+            height: picture.height(),
+            rate: 0,
+        };
+        let pieces = |f: Found| f.pieces.ok_or(Error::FileChanged);
+        let mut strands = vec![pieces(picture)?];
+        if let Some(s) = sound {
+            strands.push(pieces(s)?);
+        }
+        return Ok(Lists {
+            strands,
+            qualities: vec![],
+            chosen,
+        });
+    }
+    let (at, text) = match (written, first) {
+        (Some(t), _) => (link.clone(), t),
+        (_, Some(x)) => x,
+        _ => text_of(client, who, link, opts, tx, stop).await?,
     };
+    if dash::is_list(&text) {
+        let film = dash::read(&text, &at)?;
+        return from_dash(client, who, link, film, height, opts, stop).await;
+    }
     if !hls::is_list(text.as_bytes()) {
         return Err(Error::LinkExpired);
     }
@@ -361,6 +545,89 @@ async fn lists(
         strands,
         qualities: m.qualities(),
         chosen: variant.quality.clone(),
+    })
+}
+
+/// The sizes there are, best first.
+fn heights(film: &Stretch) -> Vec<Quality> {
+    let mut heights: Vec<Quality> = vec![];
+    for f in &film.pictures {
+        let same = heights.iter_mut().find(|q| q.height == f.height);
+        match same {
+            Some(q) => q.rate = q.rate.max(f.rate),
+            None => heights.push(Quality {
+                height: f.height,
+                rate: f.rate,
+            }),
+        }
+    }
+    heights.sort_by_key(|q| std::cmp::Reverse(q.height));
+    heights
+}
+
+async fn from_dash(
+    client: &Client,
+    who: &Who,
+    link: &Url,
+    film: Vec<Stretch>,
+    height: Option<u32>,
+    opts: &Options,
+    stop: &CancellationToken,
+) -> Result<Lists> {
+    let heights = heights(&film[0]);
+    let mut chosen = Quality::default();
+    let (mut pictures, mut sounds) = (vec![], vec![]);
+    let heard = film.iter().all(|s| !s.sounds.is_empty());
+    let seen = film.iter().all(|s| !s.pictures.is_empty());
+    for (i, s) in film.iter().enumerate() {
+        for (of, to, on, height) in [
+            (&s.pictures, &mut pictures, seen, height),
+            (&s.sounds, &mut sounds, heard, None),
+        ] {
+            let Some(f) = dash::choose(of, height).filter(|_| on) else {
+                continue;
+            };
+            if i == 0 && (f.height > 0 || !seen) {
+                chosen = Quality {
+                    height: f.height,
+                    rate: chosen.rate + f.rate,
+                };
+            } else if i == 0 {
+                chosen.rate += f.rate;
+            }
+            match &f.source {
+                Source::Pieces(p) => to.extend(p.iter().cloned()),
+                Source::Whole { url, start, index } => {
+                    guard(link, url)?;
+                    let by = who.for_(url);
+                    let ready = match (start, index) {
+                        (Some(start), Some(index)) => {
+                            let b = parts::bytes(client, by, url, *index, opts, stop).await?;
+                            parts::by_index(&b, index.0, url, *start, i as u32)?
+                        }
+                        _ => None,
+                    };
+                    to.extend(match ready {
+                        Some(p) => p,
+                        None => {
+                            let f = parts::look(client, by, url.clone(), i as u32, opts, stop);
+                            let no = "its file is not made for streaming";
+                            f.await?.pieces.ok_or(Error::BadStream(no.into()))?
+                        }
+                    });
+                }
+            }
+        }
+    }
+    let strands = [pictures, sounds].into_iter().filter(|s| !s.is_empty());
+    let strands: Vec<_> = strands.collect();
+    if strands.is_empty() {
+        return Err(Error::BadStream("its parts do not fit together".into()));
+    }
+    Ok(Lists {
+        strands,
+        qualities: if seen { heights } else { vec![] },
+        chosen,
     })
 }
 
@@ -435,7 +702,25 @@ async fn go(
 ) -> Result<Finished> {
     let link = parse_link(&plan.link)?;
     let who = Who::new(&link, &opts.session, &plan.site);
-    let l = lists(&client, &who, &link, first, plan.height, &opts, &tx, &stop).await?;
+    let l = lists(
+        &client,
+        &who,
+        &link,
+        &plan.given,
+        first,
+        plan.height,
+        &opts,
+        &tx,
+        &stop,
+    )
+    .await?;
+    for p in l.strands.iter().flatten() {
+        let start = p.start.as_ref().map(|s| &s.url);
+        let key = p.place.key.as_ref().map(|k| &k.url);
+        for u in [Some(&p.place.url), start, key].into_iter().flatten() {
+            guard(&link, u)?;
+        }
+    }
     let now = shape(&l);
     if !plan.shape.is_empty() && plan.shape != now {
         return Err(Error::FileChanged);
@@ -489,6 +774,7 @@ async fn go(
         opts,
         who,
         link,
+        given: plan.given.clone(),
         height: plan.height,
         items,
         places: RwLock::new((0, places)),
@@ -788,6 +1074,10 @@ impl Work {
         if self.places.read().unwrap().0 != age {
             return Ok(()); // somebody else did it already
         }
+        // What the page gave once, it does not give again by itself.
+        if self.given.is_some() && code != 401 {
+            return Err(Error::LinkExpired);
+        }
         if self.vain.fetch_add(1, Relaxed) >= 2 {
             return Err(match code {
                 401 | 407 => Error::LoginRequired,
@@ -799,6 +1089,7 @@ impl Work {
             &self.client,
             &self.who,
             &self.link,
+            &self.given,
             None,
             self.height,
             &self.opts,

@@ -2,6 +2,52 @@
 // lives in a closed box of its own, so the page cannot restyle or read it.
 (() => {
   const SMALL = [200, 110];
+
+  // ---- lists of films that the page has told us, see tap.js
+  const told = new Map(); // text -> { seconds, id, files }
+  function keep({ list: text, files }) {
+    if (typeof text !== "string" || text.length > 500_000 || told.has(text)) return;
+    const root = new DOMParser().parseFromString(text, "text/xml").documentElement;
+    if (root?.localName !== "MPD") return;
+    const t = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(root.getAttribute("mediaPresentationDuration") ?? "");
+    const seconds = t ? (t[1] ?? 0) * 3600 + (t[2] ?? 0) * 60 + Number(t[3] ?? 0) : 0;
+    const id = root.querySelector("Representation")?.getAttribute("id") ?? "";
+    told.set(text, { seconds, id, files });
+    if (told.size > 60) told.delete(told.keys().next().value);
+  }
+  document.addEventListener("wasl-list", (e) => globalThis.waslLists(e.detail).forEach(keep));
+  let read = 0;
+  /** What was written into the page from the beginning. */
+  function readPage() {
+    const all = [...document.scripts].filter((s) => !s.src);
+    for (const s of all.slice(read)) if (/u003[cC]MPD|<MPD/.test(s.textContent)) globalThis.waslLists(s.textContent).forEach(keep);
+    read = all.length;
+  }
+  /** Everything we know about this video. */
+  function film(v) {
+    readPage();
+    const seconds = Number.isFinite(v?.duration) ? v.duration : 0;
+    const fits = [...told].filter(([, m]) => seconds > 0 && Math.abs(m.seconds - seconds) < 0.8);
+    const [manifest, m] = fits.at(-1) ?? [];
+    return { seconds, manifest, files: m?.files ?? [], id: m?.id ?? "", src: v?.currentSrc ?? "" };
+  }
+  /** The one people are watching. */
+  function main() {
+    const area = (v) => {
+      const r = v.getBoundingClientRect();
+      const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+      const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      return w > 0 && h > 0 ? w * h * (v.paused ? 1 : 10) : 0;
+    };
+    const all = [...document.querySelectorAll("video")].filter((v) => area(v) > 0);
+    return all.sort((a, b) => area(b) - area(a))[0] ?? null;
+  }
+  chrome.runtime.onMessage.addListener((m, from, reply) => {
+    const v = m.do === "film" ? main() : null;
+    if (v) reply(film(v)); // other frames may have one
+  });
+
+  // ---- the button
   let box, button, video, hide, knows;
 
   function build() {
@@ -34,7 +80,7 @@
     e.stopPropagation();
     if (!e.isTrusted) return; // only a person presses it
     say("sending");
-    const a = await ask({ do: "grab", src: video?.currentSrc ?? "" });
+    const a = await ask({ do: "grab", ...film(video) });
     say(a?.say ?? "video_failed");
     clearTimeout(hide);
     hide = setTimeout(away, 3500);
@@ -64,7 +110,7 @@
       if (!v) return;
       if (v !== video || now - (knows?.at ?? 0) > 3000) {
         video = v;
-        knows = { at: now, yes: await ask({ do: "has", src: v.currentSrc }) };
+        knows = { at: now, yes: !!film(v).manifest || (await ask({ do: "has", src: v.currentSrc })) };
       }
       if (!knows.yes) return;
       if (!box) build();

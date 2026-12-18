@@ -139,6 +139,9 @@ pub struct Item {
     /// What the browser calls it. Links of films seldom say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// What a page knew about a film without a link. `link` is then the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<wasl::parts::Given>,
     /// A streamed film: it comes in pieces, and can be seen when it is whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stream: bool,
@@ -347,6 +350,7 @@ impl List {
             at: None,
             limit: None,
             title: None,
+            film: None,
             stream: false,
             quality: None,
             exact: false,
@@ -523,6 +527,7 @@ impl List {
                 i.verified = f.verified;
                 i.finished_at = Some(now());
                 i.new_link = None;
+                i.film = None;
                 i.status = Status::Finished;
             }
             (Err(_), Then::Delete) => {

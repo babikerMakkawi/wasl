@@ -90,6 +90,8 @@ pub struct Options {
     pub limiter: Option<Arc<Limiter>>,
     /// What all torrents share. None: no torrents.
     pub torrents: Option<Arc<Torrents>>,
+    /// A film that has no link of its own. The link is then that of its page.
+    pub given: Option<crate::parts::Given>,
     /// Streamed films: not higher than this many lines. None: the best.
     pub quality: Option<u32>,
     pub allow_html: bool,
@@ -119,6 +121,7 @@ impl Default for Options {
             limit: None,
             limiter: None,
             torrents: None,
+            given: None,
             quality: None,
             allow_html: false,
             overwrite: false,
@@ -382,11 +385,26 @@ async fn begin(
             if stream::is_stream(&storage::journal_path(&target)) {
                 return Box::pin(stream::resume(target, link, opts, client, tx, stop)).await;
             }
+            // The page was opened again, and knows a new address of the file.
+            if let Some(g) = &opts.given {
+                let page = opts.session.headers.iter().find(|h| h.0 == "Referer");
+                let page = page.map(|h| h.1.clone()).or(g.files.first().cloned());
+                if let Some(page) = page
+                    && let Some(f) =
+                        stream::plain_file(&client, &parse_link(&page)?, &opts, &stop).await?
+                {
+                    opts.session = f.session;
+                    return resume(target, Some(f.url), opts, client, tx, stop).await;
+                }
+            }
             resume(target, link, opts, client, tx, stop).await
         }
         Job::Get(link) => {
             let link = parse_link(&link)?;
             std::fs::create_dir_all(&opts.dir)?;
+            if opts.given.is_some() {
+                return Box::pin(stream::begin_given(link, opts, client, tx, stop)).await;
+            }
             if let Some(target) = find_started(&opts.dir, link.as_str()) {
                 if !opts.restart {
                     return resume(target, None, opts, client, tx, stop).await;
@@ -518,7 +536,7 @@ pub(crate) async fn knock(
     }
 }
 
-async fn fresh(
+pub(crate) async fn fresh(
     link: Url,
     mut opts: Options,
     client: Client,
@@ -555,9 +573,13 @@ async fn fresh(
         }
     };
     // A film in many pieces: what came is only the list of them.
-    if let Some(b) = first.as_ref().filter(|b| b.starts_with(b"#EXTM3U")) {
+    let listed = |b: &&Bytes| {
+        let head = String::from_utf8_lossy(&b[..b.len().min(4096)]);
+        b.starts_with(b"#EXTM3U") || crate::dash::is_list(&head)
+    };
+    if let Some(b) = first.as_ref().filter(listed) {
         let text = stream::rest_of(&mut o, b.to_vec(), &opts, &stop).await?;
-        if crate::hls::is_list(text.as_bytes()) {
+        if stream::is_list(&text) {
             let (link, at) = (links[index].0.clone(), o.url.clone());
             return Box::pin(stream::begin(link, at, text, opts, client, tx, stop)).await;
         }

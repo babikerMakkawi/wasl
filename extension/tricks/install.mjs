@@ -42,6 +42,8 @@ const film = `http://films.localhost:${web.port}/watch`;
 async function works(id) {
   const p = await popup(id);
   assert.equal(await p.run("chrome.runtime.getManifest().version"), version);
+  // A moment after the update; nobody opens a page in the same instant.
+  await until("its scripts", () => p.run("chrome.scripting.getRegisteredContentScripts().then((a) => a.length >= 2)"));
   const t = await b.Tab.at(film);
   await until("the player", () => t.run("window.done === true"));
   const ask = (m) => p.run(`chrome.runtime.sendMessage(${JSON.stringify(m)})`);

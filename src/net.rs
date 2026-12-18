@@ -355,7 +355,7 @@ fn acceptable_mirror(u: &Url, from: &Url) -> bool {
         && u != from
 }
 
-fn is_public(u: &Url) -> bool {
+pub(crate) fn is_public(u: &Url) -> bool {
     match u.host() {
         Some(url::Host::Domain(d)) => {
             let d = d.trim_end_matches('.');

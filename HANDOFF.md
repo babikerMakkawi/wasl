@@ -294,9 +294,22 @@ The research is in `docs/extension-research.md`; this is what came of it.
 **Brave** matters to the owner. All twelve checks pass there too, with the real
 Wasl (Brave 159). Edge was not tried.
 
+## Eleventh round: large sites, with our own code only
+The owner wants no other program (no yt-dlp), so each site was looked at in a real
+browser first (18 December 2026, signed out).
+- **Facebook, Instagram**: the page carries a DASH list with all sizes as text in
+  its data, often VP9 only, and beside it an ordinary H.264 file. The player loads
+  picture and sound apart, with `bytestart` and `byteend` in the address.
+- No rules for single sites were needed: find the list, or judge the files by their
+  own index, and match them by the length of the video on the page.
+- **YouTube** sends everything through one address with a protocol of its own
+  (SABR), tied to proofs that its own player runs in a real browser. There is no
+  file to fetch. The only way without breaking that is to keep what the player has
+  received while it plays.
+
 ## Next
-1. Videos, part two: DASH (the joiner is ready for it), subtitles of streams,
-   recording live ones, cookies for other servers of a stream.
+1. Videos, part three: subtitles of streams, recording live ones, cookies for other
+   servers of a stream, WebM.
 2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
 3. Installer and code signing, and a license file. Without one nobody may use

@@ -21,8 +21,9 @@ pub const EXTENSION: &str = "ickncnhnkemffnihekiehfaebpfoifjk";
 const HOST: &str = "com.wasl.host";
 /// Says to a start: come up in the background.
 pub const QUIET: &str = "--quiet";
-/// Longest message from a browser. Cookies can be long, files are not sent.
-const LONGEST: usize = 256 * 1024;
+/// Longest message from a browser. Cookies and lists of films can be long, files
+/// are not sent.
+const LONGEST: usize = 2 << 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -56,6 +57,10 @@ pub struct Offer {
     /// What to call it, if the browser knows better than the link.
     #[serde(default)]
     pub name: String,
+    /// A film that only its page has: a list that was written there, or the
+    /// files its player has loaded. The link is then that of the page.
+    #[serde(flatten)]
+    pub film: wasl::parts::Given,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -433,7 +438,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 16] = [
+const FILES: [(&str, &[u8]); 18] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -456,6 +461,8 @@ const FILES: [(&str, &[u8]); 16] = [
     ),
     ("media.js", include_bytes!("../../extension/media.js")),
     ("player.js", include_bytes!("../../extension/player.js")),
+    ("lists.js", include_bytes!("../../extension/lists.js")),
+    ("tap.js", include_bytes!("../../extension/tap.js")),
     ("finder.js", include_bytes!("../../extension/finder.js")),
     ("collect.js", include_bytes!("../../extension/collect.js")),
     ("links.html", include_bytes!("../../extension/links.html")),
@@ -572,6 +579,7 @@ mod tests {
     fn headers_cannot_be_smuggled_in() {
         let mut o = Offer {
             name: String::new(),
+            film: Default::default(),
             url: "https://a.com/x".into(),
             cookies: "a=1; b=2".into(),
             referrer: "https://a.com/\r\nX-Evil: 1".into(),
