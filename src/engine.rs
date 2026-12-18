@@ -7,6 +7,7 @@ use crate::net::{self, Client, Meta, Opened, Session, Trouble};
 use crate::pieces::{self, Job as Work, Pieces, RunId};
 use crate::sources::{Permit, Source, pick};
 use crate::storage::{self, PartFile};
+use crate::stream;
 use crate::torrent::{self, ShareJob, TorrentFile, TorrentJob, Torrents};
 use crate::tuner::Tuner;
 use bytes::{Bytes, BytesMut};
@@ -89,6 +90,8 @@ pub struct Options {
     pub limiter: Option<Arc<Limiter>>,
     /// What all torrents share. None: no torrents.
     pub torrents: Option<Arc<Torrents>>,
+    /// Streamed films: not higher than this many lines. None: the best.
+    pub quality: Option<u32>,
     pub allow_html: bool,
     pub overwrite: bool,
     pub restart: bool,
@@ -116,6 +119,7 @@ impl Default for Options {
             limit: None,
             limiter: None,
             torrents: None,
+            quality: None,
             allow_html: false,
             overwrite: false,
             restart: false,
@@ -189,6 +193,10 @@ pub struct Progress {
     /// What each open connection is doing.
     #[serde(skip)]
     pub lanes: Vec<Lane>,
+    /// Streamed films: the sizes there are, and the chosen one in lines.
+    #[serde(skip)]
+    pub qualities: Arc<Vec<crate::hls::Quality>>,
+    pub quality: u32,
     /// Torrents: given to others in this session, and how fast.
     pub uploaded: u64,
     pub up_speed: f64,
@@ -311,7 +319,7 @@ pub fn download(job: Job, opts: Options) -> Handle {
     }
 }
 
-fn parse_link(s: &str) -> Result<Url> {
+pub(crate) fn parse_link(s: &str) -> Result<Url> {
     let s = s.trim();
     let u = Url::parse(s).map_err(|_| Error::InvalidUrl(s.chars().take(80).collect()))?;
     match u.scheme() {
@@ -368,7 +376,11 @@ async fn begin(
     match job {
         Job::Resume { file, new_link } => {
             let link = new_link.map(|l| parse_link(&l)).transpose()?;
-            resume(target_of(&file), link, opts, client, tx, stop).await
+            let target = target_of(&file);
+            if stream::is_stream(&storage::journal_path(&target)) {
+                return Box::pin(stream::resume(target, link, opts, client, tx, stop)).await;
+            }
+            resume(target, link, opts, client, tx, stop).await
         }
         Job::Get(link) => {
             let link = parse_link(&link)?;
@@ -449,7 +461,7 @@ fn at_home<'a>(session: Option<&'a Session>, link: &Url, url: &Url) -> Option<&'
 /// Ask until somebody answers. A handful of tries when we have never reached
 /// the file; no limit when there is already progress worth waiting for.
 #[allow(clippy::too_many_arguments)]
-async fn knock(
+pub(crate) async fn knock(
     client: &Client,
     link: &Url,
     session: Option<&Session>,
@@ -533,13 +545,27 @@ async fn fresh(
     let Some((index, mut o)) = opened else {
         return Err(first_error.unwrap());
     };
-    let first = tokio::select! {
+    let mut first = tokio::select! {
         _ = stop.cancelled() => return Err(Error::Cancelled),
         r = tokio::time::timeout(opts.silence_timeout, o.resp.chunk()) => match r {
             Ok(Ok(c)) => c,
             _ => None,
         }
     };
+    // A film in many pieces: what came is only the list of them.
+    if let Some(b) = first.as_ref().filter(|b| b.starts_with(b"#EXTM3U")) {
+        let text = stream::rest_of(&mut o, b.to_vec(), &opts, &stop).await?;
+        if crate::hls::is_list(text.as_bytes()) {
+            let (link, at) = (links[index].0.clone(), o.url.clone());
+            return Box::pin(stream::begin(link, at, text, opts, client, tx, stop)).await;
+        }
+        // An honest list of songs: from the beginning, as any file.
+        let (l, s) = &links[index];
+        o = knock(&client, l, s.as_ref(), 0, false, &opts, &tx, &stop)
+            .await
+            .map_err(Trouble::into_error)?;
+        first = None;
+    }
     let name = opts
         .name
         .as_deref()
@@ -2416,7 +2442,7 @@ impl Limiter {
     }
 
     /// Pay for bytes already received; the pause slows the sender down.
-    async fn pay(&self, n: u64) {
+    pub(crate) async fn pay(&self, n: u64) {
         self.pay_here(n).await;
         if let Some(o) = &self.over {
             o.pay_here(n).await;

@@ -413,6 +413,14 @@ pub fn relocate(from: &Path, to: &Path) -> Result<PathBuf> {
     Ok(to)
 }
 
+/// Remove what an unfinished download has left: its parts, in a file or a
+/// folder, and its journal. Never the finished file.
+pub fn wipe_part(target: &Path) {
+    let part = part_path(target);
+    let _ = remove_all(&part);
+    let _ = std::fs::remove_file(journal_path(target));
+}
+
 /// Bytes free where this folder is, or will be.
 pub fn free_space(dir: &Path) -> Option<u64> {
     let there = dir.ancestors().find(|d| d.exists())?;

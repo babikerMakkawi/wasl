@@ -3,14 +3,19 @@
 pub mod engine;
 pub mod error;
 pub mod filename;
+pub mod hls;
+pub mod join;
 pub mod journal;
+pub mod mp4;
 pub mod net;
 pub mod pieces;
 pub mod play;
 pub mod search;
 pub mod sources;
 pub mod storage;
+mod stream;
 pub mod torrent;
+pub mod ts;
 pub mod tuner;
 mod webseed;
 

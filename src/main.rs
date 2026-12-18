@@ -40,6 +40,9 @@ enum Command {
         /// Throw away a started download and begin again
         #[arg(long)]
         restart: bool,
+        /// Streamed films: at most this many lines, for example 720
+        #[arg(long)]
+        quality: Option<u32>,
         /// Save the page even if the link leads to a web page
         #[arg(long)]
         allow_html: bool,
@@ -157,6 +160,7 @@ async fn main() -> std::process::ExitCode {
             out,
             overwrite,
             restart,
+            quality,
             allow_html,
         }) => {
             let o = Options {
@@ -164,6 +168,7 @@ async fn main() -> std::process::ExitCode {
                 name,
                 overwrite,
                 restart,
+                quality,
                 allow_html,
                 ..common.options()
             };

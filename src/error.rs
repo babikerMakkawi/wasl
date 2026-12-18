@@ -37,6 +37,12 @@ pub enum Error {
     IsMagnet(String),
     #[error("This torrent cannot be used: {0}")]
     BadTorrent(String),
+    #[error("This video is protected by its provider")]
+    Protected,
+    #[error("This is a live broadcast that has not ended yet")]
+    LiveStream,
+    #[error("This video cannot be saved: {0}")]
+    BadStream(String),
     #[error("Paused")]
     Cancelled,
 }
@@ -63,6 +69,9 @@ impl Error {
             NothingToResume(_) => "nothing_to_resume",
             IsMagnet(_) => "is_magnet",
             BadTorrent(_) => "bad_torrent",
+            Protected => "protected",
+            LiveStream => "live_stream",
+            BadStream(_) => "bad_stream",
             Cancelled => "cancelled",
         }
     }
@@ -100,6 +109,11 @@ impl Error {
             NothingToResume(_) => "Start the download again from its link.",
             IsMagnet(_) => "Open the link in your browser and copy the magnet link there.",
             BadTorrent(_) => "Look for another torrent of the same file.",
+            Protected => {
+                "Wasl does not download copy-protected videos (DRM). Watch it on its own site."
+            }
+            LiveStream => "Wait until the broadcast is over, then try again.",
+            BadStream(_) => "Choose another quality, or look for the video on another site.",
             Cancelled => "Resume whenever you like.",
         }
     }
