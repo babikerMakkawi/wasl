@@ -359,6 +359,24 @@ fn closing_warns_only_when_something_would_be_lost() {
     });
 }
 
+/// An update asks the open window to leave. It is not a reason to lose anything.
+#[test]
+fn an_update_waits_for_what_cannot_be_resumed() {
+    both(|mut d, _| {
+        let id = d.add("film.mkv");
+        d.moves(id, Phase::Downloading, false);
+        let (reply, mut answer) = Reply::new();
+        d.say(Msg::Bridge(Ask::Leave, reply));
+        assert_eq!(answer.try_recv().unwrap(), Answer::refused("busy"));
+        assert!(!d.app.closing && !d.app.ask_close);
+        d.moves(id, Phase::Downloading, true);
+        let (reply, mut answer) = Reply::new();
+        d.say(Msg::Bridge(Ask::Leave, reply));
+        assert_eq!(answer.try_recv().unwrap(), Answer::ok());
+        assert!(d.app.closing);
+    });
+}
+
 #[test]
 fn every_state_is_drawn() {
     both(|mut d, t| {
@@ -758,8 +776,35 @@ fn kinds_and_the_side_panel() {
 fn the_dots_mean_something() {
     let mut d = Desk::new(Lang::En);
     assert!(frame::dots(&d.app).shape == look::Shape::Galaxy);
+    d.look(|l| l.mode = look::Mode::Dark);
+    // In pixels from the middle to the last star. An empty page is all sky.
+    let reach = |d: &Desk| frame::dots(&d.app).spot.size * d.app.height * 1.78;
+    for (w, h) in [
+        (760.0, 520.0),
+        (1000.0, 737.0),
+        (1680.0, 865.0),
+        (2560.0, 1400.0),
+    ] {
+        (d.app.width, d.app.height) = (w, h);
+        let side = if w < 900.0 { 68.0 } else { 226.0 };
+        let share = reach(&d) / ((w - side) / 2.0);
+        assert!(share > 0.8, "{w}x{h}: only {share}");
+        d.picture(&format!("sky-{w}"));
+        if w == 1000.0 {
+            d.look(|l| l.template = Template::DeepField);
+            d.picture("sky-deep");
+            d.look(|l| l.template = Template::Strand);
+        }
+    }
     let id = d.add("film.mkv");
     d.moves(id, Phase::Downloading, true);
+    let large = reach(&d);
+    d.picture("ring-2560");
+    (d.app.width, d.app.height) = (1000.0, 737.0);
+    assert!(
+        large > reach(&d) * 1.5,
+        "the ring grows with the window too"
+    );
     let dots = frame::dots(&d.app);
     assert!(dots.shape == look::Shape::Ring && dots.energy > 0.5 && !dots.problem);
     d.ends(id, Error::LinkExpired);

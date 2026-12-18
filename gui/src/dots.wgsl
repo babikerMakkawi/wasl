@@ -65,10 +65,24 @@ fn shape(id: f32, d: vec4f) -> vec3f {
         return p * (1. + .1 * n);
     }
     if id < 4.5 { // galaxy
-        let far = pow(m, .6) * 1.75 + .03;
+        // Two chances together: many stars in the middle of an arm, few at its edges.
+        // (Not `r` itself, see the arrow: what sparkles would be one thin line.)
+        let n = vec2f(fract(r * 13.7 + q * 5.1), fract(q * 17.3 + v * 9.1));
+        if fract(q * 31.7 + r * 3.3) < .15 { // the core, round and dense
+            let c = .46 * n.x * n.x + .02;
+            let g = n.y * TAU - t * .16;
+            return vec3f(cos(g) * c, (v - .5) * .26 * (.5 - c), sin(g) * c);
+        }
+        let aside = n.x + n.y - 1.;
+        let far = pow(m, .6) * 1.75 + .03 + (n.x - .5) * .07;
         let arm = floor(v * 3.) * 2.094;
-        let an = arm + far * 2.7 - t * (.1 + .12 / (far + .3)) + (r - .5) * .75 / (far + .45);
-        return vec3f(cos(an) * far, (q - .5) * .16 / (far + .5), sin(an) * far);
+        // It turns as a whole. If the middle were faster, the arms would wind up into
+        // thin lines within minutes.
+        // On a small window the arms are wide, or they would look like lines; on a large
+        // one they are slim. 560: there they are as wide as written here.
+        let wide = clamp(560. / (u.c.y * u.size.y / u.b.w), .55, 1.6);
+        let an = arm + far * 2.55 - t * .16 + aside * (.24 + .2 / (far + .5)) * wide;
+        return vec3f(cos(an) * far, (q - .5) * .2 / (far + .5), sin(an) * far);
     }
     if id < 5.5 { // dust
         return vec3f((r - .5) * 5., (q - .5) * 2.9, (v - .5) * 2.6)
@@ -168,6 +182,8 @@ fn vs(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
     let cell = floor(d.xy * u.size.zw);
     let keep = step(cell.x % 2., .5) * step(cell.y % 2., .5);
     var size = (1.5 + .5 * d.w + spark * 1.7 * (.7 + .3 * sin(t * 2. + d.w * 60.)) + ring * .6) * per;
+    // Spread over a large window, they would become dust.
+    size *= clamp(sqrt(u.c.y * u.size.y / u.b.w / 260.), 1., 2.2);
     size = mix(size, (1.7 + 1.5 * max(0., wave) + 2.6 * exp(-l * l * 6.) * strong + 2. * ring) * keep, screen);
 
     let bright = mix(vec3f(1.), vec3f(.02, .07, .04), light);

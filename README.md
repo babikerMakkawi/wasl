@@ -4,11 +4,17 @@ A download program that does not lose your progress. Written in Rust, made for
 Windows first, and the same code runs on Linux and macOS.
 
 **Status: early.** The window app, the browser extension, the download engine
-and a command-line program work. An installer comes next.
+and a command-line program work. It is not signed and has no license yet.
 
 ## Try it
 
-Open `thrust-gui.exe` and paste a link. One window, no pop-ups, in English and
+On Windows, `Thrust-Setup.exe` installs it for you alone, without administrator
+rights: a double-click, and it is in the Start menu and open. A newer setup file
+updates it. Remove it under Settings, Apps, like any other. The setup file is the
+program itself; under any other name (`thrust-gui.exe`) it runs from where it lies and
+installs nothing. It is not signed yet, so Windows warns at the first start.
+
+Paste a link. One window, no pop-ups, in English and
 Arabic. Ctrl+V works anywhere in it, and a link you copied elsewhere is offered
 when you come back. Closing it is safe: unfinished downloads continue next time.
 

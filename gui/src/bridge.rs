@@ -30,6 +30,8 @@ const LONGEST: usize = 2 << 20;
 pub enum Ask {
     /// A second start: come forward.
     Show,
+    /// An update or a removal: close, unless a download would be lost.
+    Leave,
     /// Is anybody there?
     Hello,
     Add(Offer),
@@ -350,7 +352,7 @@ pub fn host(home: &Path, input: &mut impl Read, output: &mut impl Write) -> io::
         input.read_exact(&mut body)?;
         let answer = match serde_json::from_slice::<Ask>(&body) {
             // Files on this computer are nothing for a browser.
-            Ok(Ask::Open { .. }) => Answer::refused("unclear"),
+            Ok(Ask::Open { .. } | Ask::Leave) => Answer::refused("unclear"),
             Ok(Ask::Keep { id, part, data }) => keep::put(home, &id, &part, &data),
             Ok(Ask::Check { kept, seconds }) => keep::check(home, kept, seconds),
             Ok(Ask::Forget { id }) => keep::forget(home, &id),
@@ -530,6 +532,28 @@ pub fn refresh(home: &Path) {
         }
     } else if connected(home) {
         let _ = write_files(home);
+    }
+}
+
+/// Before this copy of Thrust is removed: take back what it told others.
+#[cfg(windows)]
+pub fn disconnect(home: &Path) {
+    let ours = || -> Option<bool> {
+        let m = std::fs::read(manifest_path(home)).ok()?;
+        let m: serde_json::Value = serde_json::from_slice(&m).ok()?;
+        Some(Path::new(m["path"].as_str()?) == std::env::current_exe().ok()?)
+    };
+    let user = windows_registry::CURRENT_USER;
+    if ours() == Some(true) {
+        let _ = std::fs::remove_file(manifest_path(home));
+        for browser in BROWSERS {
+            let key = format!(r"Software\{browser}\NativeMessagingHosts\{HOST}");
+            let _ = user.remove_tree(key);
+        }
+    }
+    if has_magnets() {
+        let _ = user.remove_tree(r"Software\Classes\magnet");
+        let _ = user.remove_tree(r"Software\Classes\Thrust.torrent");
     }
 }
 

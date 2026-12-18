@@ -336,13 +336,27 @@ browser first (18 December 2026, signed out).
   thrust.dev are taken. Trademarks were not looked up. That comes before a release.
 - Idea, not built: the flame in the window burns with the speed of the downloads.
 
+## Fourteenth round: an installer, and a larger sky
+- **Looked at**: Velopack, Inno Setup, NSIS and MSIX. For one person without
+  administrator rights they all copy files, write a shortcut and one registry key. Our
+  program is one file, so it does that itself, in Rust, and the setup file is the app.
+- One double-click, no questions. Removing asks one thing: keep the list and settings?
+- An update replaces the file in one step, so a power cut never leaves half a program.
+- **Not signed.** Microsoft says (2026) that new files are warned about until enough
+  people have them, signed or not. The choices: SignPath Foundation (free for open source,
+  needs a license), Azure Artifact Signing (about 10 dollars a month), or none.
+- **The galaxy** fills the page while the list is empty (`dots` and `hero` in
+  `frame.rs`); the strip with the ring grows with the window. Dots grow with their shape.
+  Its arms are wide in a small window and slim in a large one, and it turns as a whole: when the middle was faster, the arms wound
+  up into thin lines within minutes.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
 2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
-3. Installer and code signing, and a license file. Without one nobody may use
-   the code.
+3. A license file, without one nobody may use the code. Then code signing. The setup
+   does not look for updates by itself yet.
 4. Last: reorganize files and folders, split the biggest files, README with
    pictures, contributing guide, changelog, releases. The owner wants to discuss
    the structure with ChatGPT first.

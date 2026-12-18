@@ -9,6 +9,8 @@ mod cinema;
 mod dots;
 mod frame;
 mod i18n;
+#[cfg(windows)]
+mod install;
 mod keep;
 mod list;
 mod look;
@@ -298,6 +300,10 @@ fn main() -> iced::Result {
     let home = store::home();
     if bridge::started_by_browser() {
         let _ = bridge::host(&home, &mut std::io::stdin(), &mut std::io::stdout());
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if install::at_start(&home) {
         return Ok(());
     }
     match store::only_one(&home) {
@@ -1859,6 +1865,13 @@ impl App {
                 // The messenger does these itself.
                 Ask::Keep { .. } | Ask::Check { .. } | Ask::Forget { .. } => {
                     reply.send(Answer::refused("unclear"))
+                }
+                Ask::Leave if self.list.items.iter().any(|i| i.loses_everything()) => {
+                    reply.send(Answer::refused("busy"))
+                }
+                Ask::Leave => {
+                    reply.send(Answer::ok());
+                    return self.close();
                 }
                 Ask::Show => {
                     reply.send(Answer::ok());

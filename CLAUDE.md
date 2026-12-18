@@ -81,6 +81,10 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   its sizes or pieces.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
+- `gui/src/install.rs`: Windows only. The program installs, updates and removes
+  itself; no other installer is involved. It asks an open window to leave
+  (`Ask::Leave`), which refuses if a download would be lost. Test it with
+  `node gui/setup.mjs <thrust-gui.exe>`; `THRUST_PLACE` keeps it away from the real one.
 - `design/logo.py` draws the logo and writes every icon file. Never edit those by hand.
   The name is written "Th" + bold "rust", also in Arabic.
 - `HANDOFF.md` has the design decisions and what comes next.

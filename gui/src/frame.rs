@@ -27,6 +27,7 @@ pub enum Page {
 const SIDE: f32 = 226.0;
 const RAIL: f32 = 68.0;
 const PANEL: f32 = 322.0;
+/// The strip with the speed, in a small window. See `hero`.
 const HERO: f32 = 236.0;
 
 /// Kinds of files, for the sidebar. The icon is the key.
@@ -140,11 +141,22 @@ pub fn dots(app: &App) -> Dots {
     let (shape, mut at) = match looks.template {
         Template::Strand if list => {
             let side = side_width(app);
-            let x = (side + (w - side) * 0.8) / w;
-            let shape = if busy { Shape::Ring } else { Shape::Galaxy };
-            // Small enough to stay above the tabs.
-            let size = if busy { 0.33 } else { 0.28 };
-            (shape, spot(x, HERO * 0.5 / h, HERO * size / h, 1.0))
+            let (room, hero) = (w - side, hero(app));
+            if app.list.items.is_empty() {
+                // The page is free: a galaxy from edge to edge, around the words.
+                let size = (room * 0.3).min(h * 0.42);
+                // Its middle is between the paste box and the words, or behind them.
+                let words = if view::sky(app) { 290.0 } else { 30.0 };
+                let y = (hero + h - words) * 0.5;
+                let x = (side + room * 0.5) / w;
+                (Shape::Galaxy, spot(x, y / h, size / h, 1.0))
+            } else {
+                let x = (side + room * 0.8) / w;
+                let shape = if busy { Shape::Ring } else { Shape::Galaxy };
+                // Small enough to stay above the tabs.
+                let size = if busy { 0.33 } else { 0.28 };
+                (shape, spot(x, hero * 0.5 / h, hero * size / h, 1.0))
+            }
         }
         Template::Strand => (Shape::Ribbons, spot(0.6, 0.5, 0.21, 0.4)),
         Template::Cockpit if has_panel(app) => (
@@ -197,6 +209,16 @@ fn side_width(app: &App) -> f32 {
     if app.width < 900.0 { RAIL } else { SIDE }
 }
 
+/// The strip with the speed and the ring of dots grows with the window, but not when
+/// there is nothing below it yet.
+fn hero(app: &App) -> f32 {
+    if app.list.items.is_empty() {
+        return HERO;
+    }
+    let room = app.width - side_width(app);
+    (app.height * 0.32).min(room * 0.34).clamp(HERO, 420.0)
+}
+
 fn has_panel(app: &App) -> bool {
     app.page == Page::Downloads && app.width >= 980.0 && !app.list.items.is_empty()
 }
@@ -218,16 +240,17 @@ fn strand<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
     let mut main = column![].spacing(14);
     if app.page == Page::Downloads {
         // As wide as the ring of dots allows.
-        let free = (app.width - side) * 0.8 - HERO * 0.53 - 44.0;
-        let add = container(view::paste_row(app, k)).max_width(free.clamp(340.0, 600.0));
+        let hero = hero(app);
+        let free = (app.width - side) * 0.8 - hero * 0.53 - 44.0;
+        let add = container(view::paste_row(app, k)).max_width(free.clamp(340.0, 760.0));
         let words = column![speed(app, k), status(app, k)]
             .spacing(6)
             .align_x(start(k.rtl));
-        let hero = column![words, space::vertical(), add]
+        let top = column![words, space::vertical(), add]
             .align_x(start(k.rtl))
             .width(Fill)
-            .height(HERO - 22.0);
-        main = main.push(hero);
+            .height(hero - 22.0);
+        main = main.push(top);
     }
     main = with_page(app, k, main);
     let content = column![
@@ -351,7 +374,11 @@ fn deep_field<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
     if app.page == Page::Downloads {
         main = main
             .push(container(view::paste_row(app, k)).max_width(720))
-            .push(status(app, k));
+            .push(
+                container(status(app, k))
+                    .padding([4, 12])
+                    .style(style::boxed(k.p.back.scale_alpha(0.82), k.p.back, 12.0)),
+            );
     }
     main = with_page(app, k, main);
     let dock = container(line(k.rtl, vec![logo(app, k), nav(app, k, false)]).spacing(14))

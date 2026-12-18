@@ -3,6 +3,7 @@
 
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
+use crate::look::{Motion, Template};
 use crate::small::Do;
 use crate::style::{self, Bar, Kind, MEDIUM, Palette, SEMIBOLD, glyph, icon, line, start};
 use crate::system::After;
@@ -345,9 +346,16 @@ fn name_room(k: Kit, taken: f32) -> usize {
     ((k.room - taken) / 8.2).max(12.0) as usize
 }
 
+/// Is the window high enough to show the middle of the galaxy above the words?
+pub fn sky(app: &App) -> bool {
+    app.height >= 780.0
+}
+
 pub fn cards(app: &App, k: Kit) -> El<'_> {
     let empty = |title, body: Option<&'static str>, hint: Option<&'static str>| -> El<'_> {
-        let mut c: Column<'_, Msg> = column![image(app.logo.clone()).width(64).height(64)]
+        let logo = image(app.logo.clone()).width(64).height(64);
+        let mut c: Column<'_, Msg> = column![]
+            .push((app.height >= 640.0).then_some(logo))
             .push(text(title).size(19).font(SEMIBOLD))
             .spacing(12)
             .align_x(Center);
@@ -361,7 +369,23 @@ pub fn cards(app: &App, k: Kit) -> El<'_> {
                     .style(style::boxed(k.p.raised, k.p.border, 8.0)),
             );
         }
-        container(c).center(Fill).into()
+        // In the middle of a galaxy, words need a ground of their own.
+        let looks = &app.settings.looks;
+        let over = matches!(looks.template, Template::Strand | Template::DeepField);
+        if !over || looks.motion == Motion::Off || !app.list.items.is_empty() {
+            return container(c).center(Fill).into();
+        }
+        let ground = style::boxed(k.p.back.scale_alpha(0.82), k.p.border, k.p.round + 8.0);
+        let words = container(c).padding([18, 34]).style(ground);
+        // The bright middle of the galaxy stays free, if there is room.
+        match sky(app) {
+            true => container(words)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(iced::Padding::ZERO.bottom(26))
+                .into(),
+            false => container(words).center(Fill).into(),
+        }
     };
     if app.list.items.is_empty() {
         return empty(k.t.empty_title, Some(k.t.empty_body), Some(k.t.empty_hint));

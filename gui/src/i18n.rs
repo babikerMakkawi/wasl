@@ -855,6 +855,39 @@ pub fn of(l: Lang) -> &'static str {
     }
 }
 
+/// What the installer may have to say, see `install.rs`.
+#[cfg(windows)]
+pub enum Says {
+    Failed(String),
+    Remove,
+    Busy,
+    Removed,
+}
+
+#[cfg(windows)]
+pub fn says(l: Lang, s: &Says) -> String {
+    match (l, s) {
+        (Lang::En, Says::Failed(why)) => format!("Thrust could not be installed.\n\n{why}"),
+        (Lang::Ar, Says::Failed(why)) => format!("لم يتم تثبيت Thrust.\n\n{why}"),
+        (Lang::En, Says::Remove) => "Thrust will be removed. The files you downloaded stay.\n\n\
+            Keep the list, the history and the settings, in case you come back?\n\n\
+            Yes: keep them\nNo: delete them too\nCancel: do not remove Thrust"
+            .into(),
+        (Lang::Ar, Says::Remove) => "ستتم إزالة Thrust، وتبقى الملفات التي نزّلتها.\n\n\
+            هل تريد الاحتفاظ بالقائمة والسجل والإعدادات لاستخدامها لاحقاً؟\n\n\
+            نعم: الاحتفاظ بها\nلا: حذفها أيضاً\nإلغاء الأمر: عدم إزالة Thrust"
+            .into(),
+        (Lang::En, Says::Busy) => "Thrust is still open, with a download that could not be \
+            continued later. Wait for it or close Thrust yourself, then try again."
+            .into(),
+        (Lang::Ar, Says::Busy) => "ما زال Thrust مفتوحاً، وفيه تنزيل لا يمكن متابعته لاحقاً. \
+            انتظر اكتماله أو أغلق Thrust بنفسك، ثم حاول من جديد."
+            .into(),
+        (Lang::En, Says::Removed) => "Thrust was removed.".into(),
+        (Lang::Ar, Says::Removed) => "تمت إزالة Thrust.".into(),
+    }
+}
+
 pub fn added(l: Lang, n: usize) -> String {
     match (l, n) {
         (Lang::En, n) => format!("{n} downloads added"),
