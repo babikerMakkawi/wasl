@@ -327,9 +327,9 @@ browser first (18 December 2026, signed out).
 ## Thirteenth round: the name Thrust
 - Until 18 December 2026 the working name was Wasl, which many delivery apps share.
   The owner wanted one English word about speed and Rust: th**rust**.
-- **The logo** is a rocket's flame that is also the arrow of a download. Large it is
-  made of dots, up to 48 pixels it is one shape. `design/logo.py` draws both and
-  writes all icon files.
+- **The logo** is a rocket's flame that is also the arrow of a download. The owner
+  chose the one made of dots, the same drawing at every size. `design/logo.py` draws
+  it and writes all icon files.
 - **What was there comes along**: `store.rs` renames the folder `%APPDATA%\Wasl`,
   `bridge.rs` tells the browsers the new name. The extension keeps its id.
 - **Known about the name**: NVIDIA has a C++ library called Thrust; thrust.app and

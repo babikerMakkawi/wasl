@@ -1,6 +1,6 @@
 """Draws the logo: a rocket's flame, made of dots, that is also the arrow of a
-download. `python design/logo.py` writes logo.svg (large) and logo-small.svg (up
-to 48 pixels) beside this file, and all icon files with the help of Chrome.
+download. `python design/logo.py` writes logo.svg beside this file, and all icon
+files with the help of Chrome. The owner chose this one drawing for every size.
 """
 import base64, json, math, os, re, struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -22,11 +22,7 @@ def shape(points, soft):
     path = "M" + "L".join(f"{x} {y}" for x, y in points) + "Z"
     return f'<path d="{path}" fill="{GREEN}" stroke="{GREEN}" stroke-width="{soft}" stroke-linejoin="round"/>'
 
-def small():
-    nozzle = shape([(104, 34), (152, 34), (170, 68), (86, 68)], 12)
-    return tile(nozzle + shape([(94, 104), (162, 104), (188, 130), (128, 222), (68, 130)], 16))
-
-def large():
+def logo():
     out = shape([(108, 32), (148, 32), (166, 68), (90, 68)], 8)
     step, rows = 15.2, 11
     for j in range(rows):
@@ -69,14 +65,13 @@ def icon(pngs):
     return struct.pack("<HHH", 0, 1, len(pngs)) + head + data
 
 if __name__ == "__main__":
-    big, little = large(), small()
-    (HERE / "logo.svg").write_text(big, encoding="utf-8")
-    (HERE / "logo-small.svg").write_text(little, encoding="utf-8")
+    drawing = logo()
+    (HERE / "logo.svg").write_text(drawing, encoding="utf-8")
     sizes = [16, 24, 32, 48, 64, 128, 256]
-    all_ = pictures([(little if n <= 48 else big, n) for n in sizes] + [(little, 64)])
+    all_ = pictures([(drawing, n) for n in sizes])
     assets = ROOT / "gui/assets"
     (assets / "app.ico").write_bytes(icon([(n, p) for n, (p, _) in zip(sizes, all_)]))
     (assets / "logo.png").write_bytes(all_[6][0])
-    (assets / "logo64.rgba").write_bytes(all_[7][1])
+    (assets / "logo64.rgba").write_bytes(all_[4][1])
     (ROOT / "extension/icon.png").write_bytes(all_[6][0])
     print("drawn:", ", ".join(f"{n}" for n in sizes))
