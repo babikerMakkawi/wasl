@@ -1,22 +1,19 @@
-//! How the window looks.
+//! The parts of the window that every template uses: the cards, the paste
+//! box, strips, tabs and the footer.
 
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
-use crate::store::{Look, Settings};
 use crate::style::{self, Bar, Kind, MEDIUM, Palette, SEMIBOLD, glyph, icon, line, start};
-use crate::system::{self, After};
+use crate::system::After;
 use crate::{App, Filter, Msg, PASTE_BOX, SEARCH_BOX};
 use iced::widget::{
-    Column, button, column, container, image, keyed_column, mouse_area, opaque, row, scrollable,
-    space, stack, text, text_input, toggler, tooltip,
+    Column, button, column, container, image, scrollable, space, text, text_input, tooltip,
 };
 use iced::{Center, Color, Element, Fill};
 use wasl::Phase;
 
 pub const CARDS: &str = "cards";
-/// Lines longer than this are hard to follow, so a huge window keeps margins.
-const WIDEST: f32 = 1180.0;
-type El<'a> = Element<'a, Msg>;
+pub type El<'a> = Element<'a, Msg>;
 
 /// Like Windows Explorer: 1 KB is 1024 bytes.
 pub fn size(bytes: u64) -> String {
@@ -50,21 +47,38 @@ pub fn shorten(s: &str, max: usize) -> String {
 
 /// What every part needs to know.
 #[derive(Clone, Copy)]
-struct Kit {
-    p: Palette,
-    t: &'static T,
-    l: Lang,
-    rtl: bool,
+pub struct Kit {
+    pub p: Palette,
+    pub t: &'static T,
+    pub l: Lang,
+    pub rtl: bool,
+    /// Width of a card, to know how much of a name fits.
+    pub room: f32,
+    /// Buttons below each other instead of side by side.
+    pub narrow: bool,
+    pub dotted: bool,
+    /// Space inside a card.
+    pub air: u16,
 }
 
-pub fn window(app: &App) -> El<'_> {
-    let k = Kit {
-        p: app.palette(),
-        t: i18n::t(app.settings.lang),
-        l: app.settings.lang,
-        rtl: app.rtl(),
-    };
-    let mut page = column![header(app, k), paste_row(app, k)].spacing(14);
+impl Kit {
+    /// Side by side, or below each other where it is narrow.
+    fn flow<'a>(self, v: Vec<El<'a>>) -> El<'a> {
+        if self.narrow {
+            let mut c = column![].spacing(6).width(Fill).align_x(start(self.rtl));
+            for e in v {
+                c = c.push(e);
+            }
+            c.into()
+        } else {
+            line(self.rtl, v).spacing(6).into()
+        }
+    }
+}
+
+/// Everything that wants an answer, above the list.
+pub fn strips<'a>(app: &'a App, k: Kit, page: Column<'a, Msg>) -> Column<'a, Msg> {
+    let mut page = page;
     if app.ask_close {
         page = page.push(close_question(k));
     }
@@ -79,28 +93,49 @@ pub fn window(app: &App) -> El<'_> {
     if !app.offer.is_empty() {
         page = page.push(offer(app, k));
     }
-    if !app.list.items.is_empty() {
-        page = page.push(tabs(app, k));
-    }
-    page = page.push(cards(app, k));
-    let page = column![
-        container(page)
-            .padding(iced::Padding::from([18, 24]).bottom(0))
-            .max_width(WIDEST)
-            .height(Fill),
-        footer(app, k)
-    ]
-    .align_x(Center);
-    let mut layers = stack![page];
-    if app.settings_open {
-        layers = layers.push(settings(app, k));
-    }
-    layers.into()
+    page
+}
+
+/// The downloads to show: what runs now comes first, then the newest.
+pub fn shown(app: &App) -> Vec<&Item> {
+    let want = app.search.trim().to_lowercase();
+    let (now, rest): (Vec<&Item>, Vec<&Item>) = app
+        .list
+        .items
+        .iter()
+        .rev()
+        .filter(|i| app.filter.fits(&i.status))
+        .filter(|i| {
+            app.kind
+                .is_none_or(|k| style::file_type(&i.name, true).0 == k)
+        })
+        .filter(|i| i.name.to_lowercase().contains(&want) || i.link.contains(&want))
+        .partition(|i| i.live.is_some());
+    now.into_iter().chain(rest).collect()
+}
+
+/// A page that scrolls. The bar is on the right in both languages.
+pub fn scroll<'a>(k: Kit, e: impl Into<El<'a>>) -> El<'a> {
+    let room = iced::Padding::ZERO.bottom(14).right(14);
+    let bar = scrollable::Scrollbar::default().width(8).scroller_width(8);
+    scrollable(container(e).padding(room))
+        .id(CARDS)
+        .height(Fill)
+        .width(Fill)
+        .direction(scrollable::Direction::Vertical(bar))
+        .style(style::scroll_style(k.p))
+        .into()
 }
 
 // ------------------------------------------------------------- small parts
 
-fn act<'a>(k: Kit, kind: Kind, icon: char, label: &'a str, msg: Msg) -> button::Button<'a, Msg> {
+pub fn act<'a>(
+    k: Kit,
+    kind: Kind,
+    icon: char,
+    label: &'a str,
+    msg: Msg,
+) -> button::Button<'a, Msg> {
     let inner = line(
         k.rtl,
         vec![
@@ -115,7 +150,7 @@ fn act<'a>(k: Kit, kind: Kind, icon: char, label: &'a str, msg: Msg) -> button::
         .on_press(msg)
 }
 
-fn tip<'a>(k: Kit, what: impl Into<El<'a>>, words: &'a str) -> El<'a> {
+pub fn tip<'a>(k: Kit, what: impl Into<El<'a>>, words: &'a str) -> El<'a> {
     tooltip(
         what,
         container(text(words).size(12).color(k.p.text))
@@ -128,14 +163,14 @@ fn tip<'a>(k: Kit, what: impl Into<El<'a>>, words: &'a str) -> El<'a> {
     .into()
 }
 
-fn muted<'a>(k: Kit, s: impl text::IntoFragment<'a>) -> El<'a> {
+pub fn muted<'a>(k: Kit, s: impl text::IntoFragment<'a>) -> El<'a> {
     text(s).size(13).color(k.p.muted).into()
 }
 
 /// A text that takes the whole width and starts on the right side in Arabic.
 /// The box does the aligning: iced 0.14 misplaces Arabic text that is itself
 /// aligned or centred in a wider space.
-fn wide<'a>(k: Kit, t: text::Text<'a>) -> El<'a> {
+pub fn wide<'a>(k: Kit, t: text::Text<'a>) -> El<'a> {
     container(t).width(Fill).align_x(start(k.rtl)).into()
 }
 
@@ -153,32 +188,7 @@ fn facts<'a>(k: Kit, parts: Vec<El<'a>>) -> El<'a> {
 
 // -------------------------------------------------------------------- top
 
-fn header(app: &App, k: Kit) -> El<'_> {
-    let icon_button = |c, tip_text, msg| {
-        let b = button(glyph(c, 17.0))
-            .padding(9)
-            .style(style::button_style(k.p, Kind::Quiet))
-            .on_press(msg);
-        tip(k, b, tip_text)
-    };
-    let look = if k.p.dark { icon::SUN } else { icon::MOON };
-    let name = if k.rtl { "وصل" } else { "Wasl" };
-    line(
-        k.rtl,
-        vec![
-            image(app.logo.clone()).width(28).height(28).into(),
-            text(name).size(19).font(SEMIBOLD).into(),
-            space::horizontal().into(),
-            icon_button(look, k.t.theme_tip, Msg::SwitchLook),
-            icon_button(icon::LANGUAGES, k.t.lang_tip, Msg::SwitchLang),
-            icon_button(icon::SETTINGS, k.t.settings, Msg::ToggleSettings),
-        ],
-    )
-    .spacing(8)
-    .into()
-}
-
-fn paste_row(app: &App, k: Kit) -> El<'_> {
+pub fn paste_row(app: &App, k: Kit) -> El<'_> {
     // A link itself always reads from the left.
     let right = k.rtl && app.paste.is_empty();
     let input = text_input(k.t.paste, &app.paste)
@@ -210,7 +220,7 @@ fn paste_row(app: &App, k: Kit) -> El<'_> {
 
 fn offer(app: &App, k: Kit) -> El<'_> {
     let first = app.offer.first().map_or("", |s| s);
-    let mut name = shorten(&crate::list::name_of(first), name_room(app, 420.0));
+    let mut name = shorten(&crate::list::name_of(first), name_room(k, 420.0));
     if app.offer.len() > 1 {
         name += &format!("  +{}", app.offer.len() - 1);
     }
@@ -237,7 +247,11 @@ fn offer(app: &App, k: Kit) -> El<'_> {
         .spacing(9),
     )
     .padding([7, 12])
-    .style(style::boxed(k.p.accent_soft, k.p.accent_soft, 10.0))
+    .style(style::boxed(
+        k.p.accent_soft,
+        k.p.accent_soft,
+        k.p.round.min(14.0),
+    ))
     .into()
 }
 
@@ -258,11 +272,11 @@ fn strip<'a>(k: Kit, words: String, buttons: Vec<El<'a>>) -> El<'a> {
     v.extend(buttons);
     container(line(k.rtl, v).spacing(10))
         .padding([10, 14])
-        .style(style::boxed(k.p.warn_soft, k.p.warn, 10.0))
+        .style(style::boxed(k.p.warn_soft, k.p.warn, k.p.round.min(14.0)))
         .into()
 }
 
-fn tabs(app: &App, k: Kit) -> El<'_> {
+pub fn tabs(app: &App, k: Kit) -> El<'_> {
     let tab = |f: Filter, name: &'static str| -> El<'_> {
         let n = app.list.items.iter().filter(|i| f.fits(&i.status)).count();
         let kind = if app.filter == f {
@@ -299,7 +313,9 @@ fn tabs(app: &App, k: Kit) -> El<'_> {
     if has(|i| i.status == Status::Paused) {
         v.push(act(k, Kind::Quiet, icon::PLAY, k.t.resume_all, Msg::ResumeAll).into());
     }
-    if has(Item::finished) && app.width > 860.0 {
+    // As many as fit beside the five tabs and the search box.
+    let others = (v.len() - 5) as f32;
+    if has(Item::finished) && k.room > 600.0 + 110.0 * others {
         let b = act(
             k,
             Kind::Quiet,
@@ -314,7 +330,7 @@ fn tabs(app: &App, k: Kit) -> El<'_> {
         .on_input(Msg::Search)
         .size(13)
         .padding([7, 12])
-        .width(if app.width > 920.0 { 180 } else { 120 })
+        .width(if k.room > 860.0 { 180 } else { 110 })
         .align_x(start(k.rtl))
         .style(style::input_style(k.p));
     v.push(search.into());
@@ -324,11 +340,11 @@ fn tabs(app: &App, k: Kit) -> El<'_> {
 // ------------------------------------------------------------------ cards
 
 /// How many letters of a name fit, when `taken` pixels are used by others.
-fn name_room(app: &App, taken: f32) -> usize {
-    ((app.width.min(WIDEST) - taken) / 8.2).max(12.0) as usize
+fn name_room(k: Kit, taken: f32) -> usize {
+    ((k.room - taken) / 8.2).max(12.0) as usize
 }
 
-fn cards(app: &App, k: Kit) -> El<'_> {
+pub fn cards(app: &App, k: Kit) -> El<'_> {
     let empty = |title, body: Option<&'static str>, hint: Option<&'static str>| -> El<'_> {
         let mut c: Column<'_, Msg> = column![image(app.logo.clone()).width(64).height(64)]
             .push(text(title).size(19).font(SEMIBOLD))
@@ -349,48 +365,29 @@ fn cards(app: &App, k: Kit) -> El<'_> {
     if app.list.items.is_empty() {
         return empty(k.t.empty_title, Some(k.t.empty_body), Some(k.t.empty_hint));
     }
-    let want = app.search.trim().to_lowercase();
-    // What runs now comes first, then the newest.
-    let (now, rest): (Vec<&Item>, Vec<&Item>) = app
-        .list
-        .items
-        .iter()
-        .rev()
-        .filter(|i| app.filter.fits(&i.status))
-        .filter(|i| i.name.to_lowercase().contains(&want) || i.link.contains(&want))
-        .partition(|i| i.live.is_some());
-    let mut shown = now.into_iter().chain(rest).peekable();
-    if shown.peek().is_none() {
-        let title = if want.is_empty() {
+    let shown = shown(app);
+    if shown.is_empty() {
+        let title = if app.search.trim().is_empty() {
             k.t.nothing_here
         } else {
             k.t.nothing_found
         };
         return empty(title, None, None);
     }
-    let all = keyed_column(shown.map(|i| (i.id, card(app, k, i)))).spacing(10);
-    // The scroll bar is on the right in both languages.
-    let room = iced::Padding::ZERO.bottom(14).right(14);
-    let bar = scrollable::Scrollbar::default().width(8).scroller_width(8);
-    scrollable(container(all).padding(room))
-        .id(CARDS)
-        .height(Fill)
-        .width(Fill)
-        .direction(scrollable::Direction::Vertical(bar))
-        .style(style::scroll_style(k.p))
-        .into()
+    let all = iced::widget::keyed_column(shown.into_iter().map(|i| (i.id, card(app, k, i))));
+    scroll(k, all.spacing(if k.air < 10 { 6 } else { 10 }))
 }
 
-fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
+pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     let (symbol, tint) = style::file_type(&i.name, k.p.dark);
     let badge = container(glyph(symbol, 20.0).color(tint))
         .center(44)
         .style(style::boxed(
             tint.scale_alpha(0.13),
             Color::TRANSPARENT,
-            10.0,
+            k.p.round.min(12.0),
         ));
-    let short = shorten(&i.name, name_room(app, 420.0));
+    let short = shorten(&i.name, name_room(k, 420.0));
     let cut = short != i.name;
     let name = text(short).size(15).font(MEDIUM);
     let name: El<'_> = if cut {
@@ -422,13 +419,13 @@ fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         all = all.push(more_row(app, k, i));
     }
     container(all)
-        .padding(14)
+        .padding([k.air, 14])
         .width(Fill)
-        .style(style::boxed(k.p.card, k.p.border, 12.0))
+        .style(style::boxed(k.p.card, k.p.border, k.p.round))
         .into()
 }
 
-fn progress_bar<'a>(k: Kit, i: &Item) -> El<'a> {
+pub fn progress_bar<'a>(k: Kit, i: &Item) -> El<'a> {
     let waiting = i
         .live
         .as_ref()
@@ -437,13 +434,15 @@ fn progress_bar<'a>(k: Kit, i: &Item) -> El<'a> {
         Status::Running if waiting => k.p.warn,
         Status::Running => k.p.accent,
         Status::Problem { .. } => k.p.bad,
+        Status::Finished => k.p.good,
         _ => k.p.muted,
     };
     let share = i
         .size
         .filter(|s| *s > 0)
         .map(|s| i.received as f32 / s as f32);
-    Bar::new(&i.map, share, color, k.p.raised, k.rtl).into()
+    let track = if k.dotted { k.p.border } else { k.p.raised };
+    Bar::new(&i.map, share, color, track, k.rtl, k.dotted).into()
 }
 
 /// "1.2 GB of 6.0 GB"
@@ -463,7 +462,7 @@ fn amount<'a>(k: Kit, i: &Item) -> El<'a> {
     }
 }
 
-fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
+pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     let t = k.t;
     let word = |icon: char, s: &'a str, c: Color| -> El<'a> {
         line(
@@ -495,10 +494,15 @@ fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
             if app.checking.contains(&i.id) {
                 v.push(muted(k, t.comparing));
             } else if i.verified {
-                v.push(word(icon::SHIELD, t.verified, k.p.good));
+                // In a narrow card the shield has to say it alone.
+                v.push(if k.room > 640.0 || k.narrow {
+                    word(icon::SHIELD, t.verified, k.p.good)
+                } else {
+                    tip(k, glyph(icon::SHIELD, 14.0).color(k.p.good), t.verified)
+                });
             }
             v.push(amount(k, i));
-            if let Some(at) = i.finished_at {
+            if let Some(at) = i.finished_at.filter(|_| k.room > 640.0) {
                 let secs = crate::list::now().saturating_sub(at);
                 v.push(muted(k, i18n::ago(k.l, secs)));
             }
@@ -536,7 +540,9 @@ fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                     if let Some(s) = p.seconds_left {
                         v.push(muted(k, i18n::left(k.l, s)));
                     }
-                    v.push(muted(k, i18n::conns(k.l, p.connections)));
+                    if k.room > 640.0 {
+                        v.push(muted(k, i18n::conns(k.l, p.connections)));
+                    }
                     let f = facts(k, v);
                     if p.can_resume {
                         return f;
@@ -582,19 +588,34 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     } else {
         Kind::Quiet
     };
-    v.push(act(k, kind, icon::MORE, t.more, Msg::More(id)).into());
-    line(k.rtl, v).spacing(6).into()
+    if !k.narrow {
+        v.push(act(k, kind, icon::MORE, t.more, Msg::More(id)).into());
+    }
+    k.flow(v)
+}
+
+/// Every button of one download, for the side panel.
+pub fn buttons_of<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
+    column![main_buttons(app, k, i), more_row(app, k, i)]
+        .spacing(8)
+        .align_x(start(k.rtl))
+        .into()
 }
 
 fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
     let t = k.t;
     let id = i.id;
     let quiet = |c, s, m| -> El<'a> { act(k, Kind::Quiet, c, s, m).into() };
+    let gap: El<'a> = if k.narrow {
+        space().into()
+    } else {
+        space::horizontal().into()
+    };
     let v = vec![
         quiet(icon::COPY, t.copy_link, Msg::CopyLink(id)),
         quiet(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id)),
         quiet(icon::RESTART, t.start_over, Msg::Restart(id)),
-        space::horizontal().into(),
+        gap,
         if i.finished() {
             quiet(icon::X, t.remove, Msg::Remove(id))
         } else {
@@ -608,7 +629,7 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
             .into()
         },
     ];
-    let mut rows = column![line(k.rtl, v).spacing(4)].spacing(4);
+    let mut rows = column![k.flow(v)].spacing(4);
     if !i.verified && i.sha256.is_none() {
         let typed = app.prints.get(&id).map_or("", |s| s);
         let input = text_input(t.fingerprint, typed)
@@ -620,11 +641,11 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
             .align_x(start(k.rtl && typed.is_empty()))
             .style(style::input_style(k.p));
         let check = act(k, Kind::Plain, icon::SHIELD, t.check, Msg::CheckPrint(id));
-        rows = rows.push(line(k.rtl, vec![input.into(), check.into()]).spacing(6));
+        rows = rows.push(k.flow(vec![input.into(), check.into()]));
     }
     container(rows)
         .padding(4)
-        .style(style::boxed(k.p.raised, k.p.raised, 10.0))
+        .style(style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0)))
         .into()
 }
 
@@ -637,7 +658,7 @@ pub fn new_link_box(id: u64) -> String {
 }
 
 /// The plain-words fix, and the button that does it.
-fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str) -> El<'a> {
+pub fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str) -> El<'a> {
     let t = k.t;
     let id = i.id;
     let (title, fix) = i18n::problem(k.l, code, english);
@@ -674,20 +695,20 @@ fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str) -> 
         "login_required" | "refused" => vec![browser(), again()],
         _ => vec![again()],
     };
-    container(
-        column![head, fix, line(k.rtl, buttons).spacing(8)]
-            .spacing(9)
-            .align_x(side),
-    )
-    .padding(12)
-    .width(Fill)
-    .style(style::boxed(k.p.bad_soft, k.p.bad_soft, 10.0))
-    .into()
+    container(column![head, fix, k.flow(buttons)].spacing(9).align_x(side))
+        .padding(12)
+        .width(Fill)
+        .style(style::boxed(
+            k.p.bad_soft,
+            k.p.bad_soft,
+            k.p.round.min(12.0),
+        ))
+        .into()
 }
 
 // ----------------------------------------------------------------- bottom
 
-fn footer(app: &App, k: Kit) -> El<'_> {
+pub fn footer(app: &App, k: Kit) -> El<'_> {
     let (run, wait) = (app.list.running(), app.list.waiting());
     let first: El<'_> = if app.closing {
         muted(k, k.t.closing)
@@ -715,7 +736,7 @@ fn footer(app: &App, k: Kit) -> El<'_> {
             first,
             space::horizontal().into(),
             muted(k, k.t.saving_to),
-            text(shorten(&dir, name_room(app, 620.0).min(48)))
+            text(shorten(&dir, name_room(k, 620.0).min(48)))
                 .size(13)
                 .into(),
             change.into(),
@@ -736,233 +757,6 @@ fn footer(app: &App, k: Kit) -> El<'_> {
             .style(style::boxed(back, back, 0.0))
     ]
     .into()
-}
-
-// --------------------------------------------------------------- settings
-
-fn choice<'a, V: PartialEq + Copy>(
-    k: Kit,
-    now: V,
-    all: &[(V, &str)],
-    set: impl Fn(V) -> Settings,
-) -> El<'a> {
-    pills(k, now, all, |v| Msg::Set(set(v)))
-}
-
-/// A few options side by side, one of them chosen.
-fn pills<'a, V: PartialEq + Copy>(
-    k: Kit,
-    now: V,
-    all: &[(V, &str)],
-    msg: impl Fn(V) -> Msg,
-) -> El<'a> {
-    let v = all
-        .iter()
-        .map(|(v, name)| {
-            let kind = if *v == now { Kind::Chosen } else { Kind::Quiet };
-            button(container(text(name.to_string()).size(13).font(MEDIUM)).center_x(Fill))
-                .padding([7, 4])
-                .width(Fill)
-                .style(style::button_style(k.p, kind))
-                .on_press(msg(*v))
-                .into()
-        })
-        .collect();
-    container(line(k.rtl, v).spacing(3))
-        .padding(3)
-        .style(style::boxed(k.p.card, k.p.border, 10.0))
-        .into()
-}
-
-/// Only for this session: nobody wants a computer that always shuts down.
-fn after_choice<'a>(app: &App, k: Kit) -> El<'a> {
-    let t = k.t;
-    let all = [
-        (After::Nothing, t.nothing),
-        (After::Sleep, t.sleep),
-        (After::ShutDown, t.shut_down),
-    ];
-    pills(k, app.after, &all, Msg::SetAfter)
-}
-
-fn browsers<'a>(app: &App, k: Kit) -> El<'a> {
-    let t = k.t;
-    let (words, button) = if app.connected {
-        let b = act(
-            k,
-            Kind::Plain,
-            icon::FOLDER_OPEN,
-            t.show_folder,
-            Msg::ShowExtension,
-        );
-        (t.connect_steps, b)
-    } else {
-        (
-            t.connect_about,
-            act(k, Kind::Plain, icon::LINK, t.connect, Msg::Connect),
-        )
-    };
-    column![text(words).size(13), button]
-        .spacing(8)
-        .align_x(start(k.rtl))
-        .into()
-}
-
-fn settings(app: &App, k: Kit) -> El<'_> {
-    let t = k.t;
-    let s = &app.settings;
-    let with = |f: &dyn Fn(&mut Settings)| {
-        let mut n = s.clone();
-        f(&mut n);
-        n
-    };
-    let block = |name: &'static str, what: El<'static>| -> El<'static> {
-        column![text(name).size(13).font(MEDIUM).color(k.p.muted), what]
-            .spacing(7)
-            .align_x(start(k.rtl))
-            .width(Fill)
-            .into()
-    };
-    let switch = |name: &'static str, on: bool, set: fn(&mut Settings, bool)| -> El<'static> {
-        let n = s.clone();
-        let knob = toggler(on).size(20).on_toggle(move |v| {
-            let mut n = n.clone();
-            set(&mut n, v);
-            Msg::Set(n)
-        });
-        line(k.rtl, vec![wide(k, text(name).size(14)), knob.into()])
-            .spacing(12)
-            .into()
-    };
-    let close = button(glyph(icon::X, 16.0))
-        .padding(8)
-        .style(style::button_style(k.p, Kind::Quiet))
-        .on_press(Msg::ToggleSettings);
-    let title = line(
-        k.rtl,
-        vec![
-            text(t.settings).size(18).font(SEMIBOLD).into(),
-            space::horizontal().into(),
-            close.into(),
-        ],
-    );
-    let folder = line(
-        k.rtl,
-        vec![
-            container(text(shorten(&s.dir.display().to_string(), 34)).size(13))
-                .width(Fill)
-                .align_x(start(k.rtl))
-                .into(),
-            act(k, Kind::Plain, icon::FOLDER_OPEN, t.change, Msg::PickFolder).into(),
-        ],
-    )
-    .spacing(8);
-    let body = column![
-        block(t.folder, folder.into()),
-        block(
-            t.at_once,
-            choice(
-                k,
-                s.at_once,
-                &[(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5")],
-                |v| with(&|n| n.at_once = v),
-            ),
-        ),
-        block(
-            t.connections,
-            choice(
-                k,
-                s.connections,
-                &[
-                    (None, t.auto),
-                    (Some(4), "4"),
-                    (Some(8), "8"),
-                    (Some(16), "16"),
-                ],
-                |v| with(&|n| n.connections = v),
-            ),
-        ),
-        block(
-            t.speed_limit,
-            choice(
-                k,
-                s.limit,
-                &[
-                    (None, t.off),
-                    (Some(1), "1 MB/s"),
-                    (Some(5), "5 MB/s"),
-                    (Some(10), "10 MB/s"),
-                ],
-                |v| with(&|n| n.limit = v),
-            ),
-        ),
-        block(
-            t.appearance,
-            choice(
-                k,
-                s.look,
-                &[
-                    (Look::System, t.system),
-                    (Look::Light, t.light),
-                    (Look::Dark, t.dark),
-                ],
-                |v| with(&|n| n.look = v),
-            ),
-        ),
-        block(
-            t.language,
-            choice(
-                k,
-                s.lang,
-                &[(Lang::En, "English"), (Lang::Ar, "العربية")],
-                |v| with(&|n| n.lang = v),
-            ),
-        ),
-        block(
-            t.hours,
-            choice(
-                k,
-                s.hours,
-                &[
-                    (None, t.any_time),
-                    (Some((0, 6)), "00 - 06"),
-                    (Some((22, 7)), "22 - 07"),
-                    (Some((17, 8)), "17 - 08"),
-                ],
-                |v: Option<system::Hours>| with(&|n| n.hours = v),
-            ),
-        ),
-        block(t.after, after_choice(app, k)),
-        block(t.browsers, browsers(app, k)),
-        switch(t.sort, s.sort, |n, v| n.sort = v),
-        switch(t.keep_awake, s.keep_awake, |n, v| n.keep_awake = v),
-        switch(t.resume_on_start, s.resume_on_start, |n, v| n
-            .resume_on_start =
-            v),
-        switch(t.watch_clipboard, s.watch_clipboard, |n, v| n
-            .watch_clipboard =
-            v),
-    ]
-    .spacing(18);
-    let scroll_room = iced::Padding::from([0, 22]).bottom(22);
-    let panel = container(column![
-        container(title).padding([16, 22]),
-        scrollable(container(body).padding(scroll_room)).style(style::scroll_style(k.p)),
-    ])
-    .width(390)
-    .height(Fill)
-    .style(style::boxed(k.p.back, k.p.border, 0.0));
-    // A click beside the panel closes it.
-    let shade = mouse_area(
-        container(space().width(Fill).height(Fill))
-            .style(|_| container::background(Color::BLACK.scale_alpha(0.35))),
-    )
-    .on_press(Msg::ToggleSettings);
-    opaque(row(if k.rtl {
-        vec![opaque(panel), shade.into()]
-    } else {
-        vec![shade.into(), opaque(panel)]
-    }))
 }
 
 #[cfg(test)]

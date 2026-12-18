@@ -1,19 +1,12 @@
 //! What Wasl remembers between two runs: the settings and the list.
 
 use crate::i18n::Lang;
-use crate::list::List;
+use crate::list::{List, Past};
+use crate::look::Looks;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
-pub enum Look {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,7 +18,7 @@ pub struct Settings {
     pub connections: Option<usize>,
     /// MB per second for everything together.
     pub limit: Option<u64>,
-    pub look: Look,
+    pub looks: Looks,
     pub lang: Lang,
     pub resume_on_start: bool,
     pub watch_clipboard: bool,
@@ -46,7 +39,7 @@ impl Default for Settings {
             at_once: 3,
             connections: None,
             limit: None,
-            look: Look::System,
+            looks: Looks::default(),
             lang: if arabic { Lang::Ar } else { Lang::En },
             resume_on_start: true,
             watch_clipboard: true,
@@ -90,7 +83,10 @@ pub fn load(home: &Path) -> (Settings, List) {
         return Default::default();
     };
     match serde_json::from_slice::<In>(&text) {
-        Ok(s) => (s.settings, s.list),
+        Ok(mut s) => {
+            s.settings.looks = s.settings.looks.sane();
+            (s.settings, s.list)
+        }
         Err(_) => {
             let _ = std::fs::rename(&path, home.join("state.unreadable.json"));
             Default::default()
@@ -100,17 +96,39 @@ pub fn load(home: &Path) -> (Settings, List) {
 
 /// Complete or not at all: a crash here leaves the old file.
 pub fn save(home: &Path, settings: &Settings, list: &List) -> std::io::Result<()> {
-    std::fs::create_dir_all(home)?;
-    let tmp = home.join("state.json.new");
-    let mut f = File::create(&tmp)?;
-    f.write_all(&serde_json::to_vec_pretty(&Out {
+    let out = Out {
         version: 1,
         settings,
         list,
-    })?)?;
+    };
+    write(home, "state.json", &serde_json::to_vec_pretty(&out)?)
+}
+
+fn write(home: &Path, name: &str, data: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(home)?;
+    let tmp = home.join(format!("{name}.new"));
+    let mut f = File::create(&tmp)?;
+    f.write_all(data)?;
     f.sync_all()?;
     drop(f);
-    std::fs::rename(tmp, state(home))
+    std::fs::rename(tmp, home.join(name))
+}
+
+/// The history has a file of its own: it grows, and changes rarely.
+const LONGEST_HISTORY: usize = 5000;
+
+pub fn load_history(home: &Path) -> Vec<Past> {
+    std::fs::read(home.join("history.json"))
+        .ok()
+        .and_then(|t| serde_json::from_slice(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Oldest first; the oldest go when it gets too long.
+pub fn save_history(home: &Path, all: &mut Vec<Past>) -> std::io::Result<()> {
+    let extra = all.len().saturating_sub(LONGEST_HISTORY);
+    all.drain(..extra);
+    write(home, "history.json", &serde_json::to_vec(all)?)
 }
 
 /// Only one window may use the list. A second start gets None and should ask
@@ -139,6 +157,23 @@ mod tests {
         save(d.path(), &s, &l).unwrap();
         let (s2, l2) = load(d.path());
         assert!(s2 == s && l2.items[0].link == l.items[0].link);
+    }
+
+    #[test]
+    fn the_history_has_its_own_file_and_an_end() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(load_history(d.path()).is_empty());
+        let one = |at| Past {
+            name: "a".into(),
+            size: 1,
+            link: "https://a.com/a".into(),
+            path: "a".into(),
+            at,
+        };
+        let mut all: Vec<Past> = (0..LONGEST_HISTORY as u64 + 3).map(one).collect();
+        save_history(d.path(), &mut all).unwrap();
+        let back = load_history(d.path());
+        assert_eq!((back.len(), back[0].at), (LONGEST_HISTORY, 3));
     }
 
     #[test]

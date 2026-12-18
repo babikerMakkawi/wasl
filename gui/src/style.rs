@@ -18,68 +18,36 @@ pub const SEMIBOLD: Font = Font {
     ..FONT
 };
 
-const fn hex(c: u32) -> Color {
-    Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
-
-#[derive(Clone, Copy)]
+/// The colours in use, worked out in `look.rs`.
+#[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub back: Color,
+    /// Panels. May be see-through, so the dots shine through.
     pub card: Color,
     pub raised: Color,
     pub border: Color,
     pub text: Color,
     pub muted: Color,
+    /// The main colour as words and icons: always readable.
     pub accent: Color,
     pub accent_soft: Color,
-    /// Text on the accent colour.
-    pub on_accent: Color,
+    /// The main colour as it was chosen, for areas.
+    pub fill: Color,
+    /// Words on `fill`.
+    pub on_fill: Color,
+    pub second: Color,
+    /// Brightness of the dots.
+    pub glow: f32,
     pub good: Color,
-    pub good_soft: Color,
     pub warn: Color,
     pub warn_soft: Color,
     pub bad: Color,
     pub bad_soft: Color,
+    pub problem: Color,
     pub dark: bool,
+    /// Corner radius of a card.
+    pub round: f32,
 }
-
-pub const LIGHT: Palette = Palette {
-    back: hex(0xF6F7F9),
-    card: hex(0xFFFFFF),
-    raised: hex(0xF1F2F5),
-    border: hex(0xE4E6EB),
-    text: hex(0x16181D),
-    muted: hex(0x5F6675),
-    accent: hex(0x4F5BD5),
-    accent_soft: hex(0xEEF0FF),
-    on_accent: hex(0xFFFFFF),
-    good: hex(0x0B7A3B),
-    good_soft: hex(0xE7F7EE),
-    warn: hex(0x965900),
-    warn_soft: hex(0xFFF4E0),
-    bad: hex(0xC9252B),
-    bad_soft: hex(0xFDECEC),
-    dark: false,
-};
-
-pub const DARK: Palette = Palette {
-    back: hex(0x0F1115),
-    card: hex(0x171A21),
-    raised: hex(0x1E222B),
-    border: hex(0x2A2F3A),
-    text: hex(0xECEEF2),
-    muted: hex(0xA3AAB8),
-    accent: hex(0x7C86FF),
-    accent_soft: hex(0x23274A),
-    on_accent: hex(0x0F1115),
-    good: hex(0x3DD68C),
-    good_soft: hex(0x12291D),
-    warn: hex(0xF5B14C),
-    warn_soft: hex(0x2E2412),
-    bad: hex(0xFF6B6B),
-    bad_soft: hex(0x33181A),
-    dark: true,
-};
 
 impl Palette {
     pub fn theme(&self) -> Theme {
@@ -88,7 +56,7 @@ impl Palette {
             iced::theme::Palette {
                 background: self.back,
                 text: self.text,
-                primary: self.accent,
+                primary: self.fill,
                 success: self.good,
                 warning: self.warn,
                 danger: self.bad,
@@ -112,12 +80,12 @@ pub mod icon {
     pub const APP: char = '\u{E129}';
     pub const DISC: char = '\u{E0AF}';
     pub const CODE: char = '\u{E0C3}';
+    pub const CLOCK: char = '\u{E087}';
+    pub const CLIPBOARD: char = '\u{E085}';
     pub const X: char = '\u{E1B2}';
     pub const TRASH: char = '\u{E18E}';
     pub const SETTINGS: char = '\u{E154}';
     pub const SUN: char = '\u{E178}';
-    pub const MOON: char = '\u{E11E}';
-    pub const LANGUAGES: char = '\u{E0FE}';
     pub const LINK: char = '\u{E102}';
     pub const RESTART: char = '\u{E149}';
     pub const CHECK: char = '\u{E226}';
@@ -179,7 +147,7 @@ pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -
     move |_, status| {
         let clear = Color::TRANSPARENT;
         let (mut back, text, edge) = match kind {
-            Kind::Main => (p.accent, p.on_accent, p.accent),
+            Kind::Main => (p.fill, p.on_fill, p.fill),
             Kind::Plain => (p.card, p.text, p.border),
             Kind::Quiet => (clear, p.muted, clear),
             Kind::Danger => (clear, p.bad, clear),
@@ -188,7 +156,7 @@ pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -
         let touched = matches!(status, button::Status::Hovered | button::Status::Pressed);
         if touched {
             back = match kind {
-                Kind::Main => mix(p.accent, p.text, 0.12),
+                Kind::Main => crate::look::mix(p.fill, p.text, 0.18),
                 Kind::Plain | Kind::Quiet => p.raised,
                 Kind::Danger => p.bad_soft,
                 Kind::Chosen => p.accent_soft,
@@ -206,15 +174,66 @@ pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -
             } else {
                 text.scale_alpha(fade)
             },
-            border: border::rounded(8).color(edge.scale_alpha(fade)).width(1),
+            border: border::rounded(p.round.min(10.0))
+                .color(edge.scale_alpha(fade))
+                .width(1),
             ..Default::default()
         }
     }
 }
 
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    let m = |a: f32, b: f32| a + (b - a) * t;
-    Color::from_rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b))
+/// A tile that can be chosen: a template, a colour.
+pub fn tile_style(p: Palette, on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let touched = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (back, edge) = match (on, touched) {
+            (true, _) => (p.accent_soft, p.accent),
+            (_, true) => (p.raised, p.muted),
+            _ => (Color::TRANSPARENT, p.border),
+        };
+        button::Style {
+            background: Some(back.into()),
+            text_color: if on { p.accent } else { p.text },
+            border: border::rounded(p.round.min(14.0)).color(edge).width(1),
+            ..Default::default()
+        }
+    }
+}
+
+/// A row of the table.
+pub fn row_style(p: Palette, on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let touched = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let back = match (on, touched) {
+            (true, _) => p.accent_soft,
+            (_, true) => p.raised,
+            _ => p.card,
+        };
+        button::Style {
+            background: Some(back.into()),
+            text_color: p.text,
+            border: border::rounded(p.round.min(8.0)),
+            ..Default::default()
+        }
+    }
+}
+
+/// The side panel: open at the top, where the dots are, solid below.
+pub fn edge_style(p: Palette) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let solid = Color { a: 1.0, ..p.back };
+        let clear = Color { a: 0.0, ..solid };
+        let down = iced::gradient::Linear::new(iced::Degrees(180.0))
+            .add_stop(0.0, clear)
+            .add_stop(0.28, clear)
+            .add_stop(0.42, solid)
+            .add_stop(1.0, solid);
+        container::Style {
+            background: Some(Background::Gradient(down.into())),
+            border: border::color(p.border).width(1),
+            ..Default::default()
+        }
+    }
 }
 
 pub fn input_style(p: Palette) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
@@ -226,7 +245,7 @@ pub fn input_style(p: Palette) -> impl Fn(&Theme, text_input::Status) -> text_in
         };
         text_input::Style {
             background: p.card.into(),
-            border: border::rounded(10).color(edge).width(1),
+            border: border::rounded(p.round.min(14.0)).color(edge).width(1),
             icon: p.muted,
             placeholder: p.muted,
             value: p.text,
@@ -279,7 +298,7 @@ pub fn file_type(name: &str, dark: bool) -> (char, Color) {
             | "css" | "crate" => (icon::CODE, 0x4B5568, 0xB3BCCB),
             _ => (icon::FILE, 0x5F6675, 0xA3AAB8),
         };
-    (c, hex(if dark { night } else { light }))
+    (c, crate::look::num(if dark { night } else { light }))
 }
 
 // --------------------------------------------------------- the progress bar
@@ -291,6 +310,7 @@ pub struct Bar {
     fill: Color,
     track: Color,
     rtl: bool,
+    dotted: bool,
 }
 
 const BAR: f32 = 8.0;
@@ -298,7 +318,14 @@ const BAR: f32 = 8.0;
 impl Bar {
     /// `map`: digits 0 to 9, as the engine reports them. Without a map (one
     /// plain stream) the bar simply fills up.
-    pub fn new(map: &str, share: Option<f32>, fill: Color, track: Color, rtl: bool) -> Self {
+    pub fn new(
+        map: &str,
+        share: Option<f32>,
+        fill: Color,
+        track: Color,
+        rtl: bool,
+        dotted: bool,
+    ) -> Self {
         let digits: Vec<u8> = map.bytes().map(|b| b.saturating_sub(b'0').min(9)).collect();
         let parts = if digits.is_empty() {
             let s = share.unwrap_or(0.0).clamp(0.0, 1.0);
@@ -315,6 +342,46 @@ impl Bar {
             fill,
             track,
             rtl,
+            dotted,
+        }
+    }
+}
+
+impl Bar {
+    /// One dot every eight pixels, lit as far as its part of the file is here.
+    fn draw_dots<R: iced::advanced::Renderer>(&self, renderer: &mut R, b: Rectangle) {
+        let n = (b.width / BAR) as usize;
+        for i in 0..n {
+            let at = (i as f32 + 0.5) / n as f32;
+            let mut end = 0.0;
+            let full = self
+                .parts
+                .iter()
+                .find(|(_, share)| {
+                    end += share;
+                    at < end
+                })
+                .map_or(0.0, |p| p.0);
+            let x = if self.rtl { 1.0 - at } else { at };
+            let size = if full > 0.0 { 3.6 + 2.0 * full } else { 3.0 };
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle {
+                        x: b.x + x * b.width - size / 2.0,
+                        y: b.center_y() - size / 2.0,
+                        width: size,
+                        height: size,
+                    },
+                    border: border::rounded(size / 2.0),
+                    snap: false,
+                    ..Default::default()
+                },
+                if full > 0.0 {
+                    self.fill.scale_alpha(0.35 + 0.65 * full)
+                } else {
+                    self.track
+                },
+            );
         }
     }
 }
@@ -339,6 +406,9 @@ impl<M, R: iced::advanced::Renderer> Widget<M, Theme, R> for Bar {
         _: &Rectangle,
     ) {
         let b = layout.bounds();
+        if self.dotted {
+            return self.draw_dots(renderer, b);
+        }
         let mut quad = |bounds: Rectangle, radius: Radius, color: Color| {
             renderer.fill_quad(
                 renderer::Quad {

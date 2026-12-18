@@ -71,6 +71,16 @@ pub struct Item {
     pub live: Option<Live>,
 }
 
+/// A download that was finished at some time. Stays when the list is cleared.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Past {
+    pub name: String,
+    pub size: u64,
+    pub link: String,
+    pub path: PathBuf,
+    pub at: u64,
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -154,6 +164,9 @@ pub struct List {
     /// Oldest first.
     pub items: Vec<Item>,
     next_id: u64,
+    /// Finished just now, waiting to go into the history.
+    #[serde(skip)]
+    pub fresh: Vec<Past>,
 }
 
 impl List {
@@ -298,6 +311,13 @@ impl List {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
+                self.fresh.push(Past {
+                    name: i.name.clone(),
+                    size: f.size,
+                    link: i.link.clone(),
+                    path: f.path.clone(),
+                    at: now(),
+                });
                 i.path = Some(f.path);
                 i.size = Some(f.size);
                 i.received = f.size;

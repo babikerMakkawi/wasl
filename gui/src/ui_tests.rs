@@ -7,8 +7,6 @@ use iced::keyboard::key::Named;
 use iced_test::Simulator;
 use wasl::Phase;
 
-const SIZE: (f32, f32) = (1000.0, 900.0);
-
 struct Desk {
     app: App,
     dir: tempfile::TempDir,
@@ -20,10 +18,15 @@ impl Desk {
         let mut app = App::open(dir.path().join("home")).0;
         app.settings = Settings {
             dir: dir.path().to_path_buf(),
-            look: Look::Light,
+            looks: Looks {
+                mode: look::Mode::Light,
+                ..Default::default()
+            },
             lang,
             ..Default::default()
         };
+        app.restyle();
+        app.height = 900.0;
         Desk { app, dir }
     }
 
@@ -43,7 +46,11 @@ impl Desk {
             default_font: style::FONT,
             ..Default::default()
         };
-        Simulator::with_size(settings, SIZE, view::window(&self.app))
+        Simulator::with_size(
+            settings,
+            (self.app.width, self.app.height),
+            frame::window(&self.app),
+        )
     }
 
     fn shows(&self, text: &str) -> bool {
@@ -299,15 +306,15 @@ fn tabs_search_and_order() {
 #[test]
 fn settings_work_at_once() {
     both(|mut d, t| {
-        d.say(Msg::ToggleSettings);
-        d.picture("settings");
+        d.say(Msg::Go(Page::Settings));
+        d.click(t.connection);
         d.click("5 MB/s");
         assert_eq!(d.app.settings.limit, Some(5));
         d.click("16");
         assert_eq!(d.app.settings.connections, Some(16));
+        d.click(t.appearance);
         d.click(t.dark);
-        assert!(d.app.palette().dark);
-        d.picture("settings-dark");
+        assert!(d.app.pal.dark);
         let saved = store::load(&d.app.home).0;
         assert!(saved == d.app.settings);
         let other = if d.app.rtl() {
@@ -316,10 +323,11 @@ fn settings_work_at_once() {
             "العربية"
         };
         let before = d.app.rtl();
+        d.click(t.general);
         d.click(other);
         assert!(d.app.rtl() != before);
         d.say(Msg::Escape);
-        assert!(!d.app.settings_open);
+        assert!(d.app.page == Page::Downloads);
     });
 }
 
@@ -363,8 +371,8 @@ fn every_state_is_drawn() {
         assert!(d.shows(t.checking) && d.shows(t.verified) && d.shows(t.paused));
         assert!(d.app.title().contains("MB/s"), "{}", d.app.title());
         d.picture("states");
-        d.say(Msg::SwitchLook);
-        d.app.width = 740.0;
+        d.app.settings.looks.mode = look::Mode::Dark;
+        d.app.restyle();
         d.picture("states-dark");
     });
 }
@@ -499,9 +507,10 @@ fn a_fingerprint_can_be_given_before_or_after() {
 #[test]
 fn sleeping_afterwards_can_be_stopped() {
     both(|mut d, t| {
-        d.say(Msg::ToggleSettings);
+        d.say(Msg::Go(Page::Settings));
+        d.say(Msg::Pref(Pref::Schedule));
         d.click(t.shut_down);
-        d.say(Msg::ToggleSettings);
+        d.say(Msg::Go(Page::Downloads));
         let id = d.add("film.mkv");
         let other = d.add("other.mkv");
         d.finishes(id);
@@ -529,7 +538,8 @@ fn sleeping_afterwards_can_be_stopped() {
 #[test]
 fn new_settings_are_kept() {
     both(|mut d, t| {
-        d.say(Msg::ToggleSettings);
+        d.say(Msg::Go(Page::Settings));
+        d.click(t.schedule);
         d.click("22 - 07");
         assert_eq!(d.app.settings.hours, Some((22, 7)));
         d.picture("settings-hours");
@@ -537,6 +547,7 @@ fn new_settings_are_kept() {
         s.sort = true;
         d.say(Msg::Set(s.clone()));
         assert!(store::load(&d.app.home).0 == s);
+        d.click(t.browsers);
         assert!(d.screen().find(t.connect).is_ok());
         d.app.connected = true;
         assert!(d.screen().find(t.show_folder).is_ok());
@@ -559,4 +570,198 @@ fn links_can_be_dropped_as_files() {
     assert_eq!(d.app.list.items.len(), 3);
     d.say(Msg::Dropped(d.dir.path().join("gone.txt")));
     assert_eq!(d.app.list.items.len(), 3);
+}
+
+use look::{Mode, Template};
+
+impl Desk {
+    /// A list with every kind of card.
+    fn fill(&mut self) -> Vec<u64> {
+        self.app.settings.at_once = 5;
+        let ids: Vec<u64> = [
+            "ubuntu-26.04-desktop.iso",
+            "Sintel.2160p.mkv",
+            "blender-5.1.zip",
+            "notes.pdf",
+            "song.flac",
+            "setup.exe",
+        ]
+        .iter()
+        .map(|n| self.add(n))
+        .collect();
+        self.moves(ids[0], Phase::Downloading, true);
+        self.moves(ids[1], Phase::Downloading, true);
+        self.finishes(ids[3]);
+        self.say(Msg::Pause(ids[4]));
+        ids
+    }
+
+    fn look(&mut self, f: impl Fn(&mut Looks)) {
+        let mut s = self.app.settings.clone();
+        f(&mut s.looks);
+        self.say(Msg::Set(s));
+    }
+}
+
+/// Four templates, three pages, light and dark, two languages, two widths.
+#[test]
+fn every_template_shows_everything() {
+    both(|mut d, t| {
+        let ids = d.fill();
+        d.ends(ids[2], Error::LinkExpired);
+        for (template, name) in Template::ALL {
+            for mode in [Mode::Dark, Mode::Light] {
+                d.look(|l| (l.template, l.mode) = (template, mode));
+                for wide in [true, false] {
+                    d.app.width = if wide { 1280.0 } else { 760.0 };
+                    let at = format!("{name} {mode:?} wide: {wide}");
+                    d.say(Msg::Go(Page::Downloads));
+                    for s in ["notes.pdf", "Sintel.2160p.mkv", t.paused_short, t.all] {
+                        let found = d.shows(s) || s == t.paused_short && d.shows(t.paused);
+                        assert!(found, "{at}: {s}");
+                    }
+                    let mut s = d.screen();
+                    assert!(s.find(iced::widget::Id::new(PASTE_BOX)).is_ok(), "{at}");
+                    drop(s);
+                    if wide {
+                        d.picture(&format!("{name}-{mode:?}"));
+                    }
+                    d.say(Msg::Go(Page::History));
+                    assert!(d.shows(t.again) && d.shows(t.clear_history), "{at}");
+                    d.say(Msg::Go(Page::Settings));
+                    assert!(d.shows(t.template) || d.shows(t.general), "{at}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn choosing_looks() {
+    both(|mut d, t| {
+        d.fill();
+        d.app.width = 1280.0;
+        d.say(Msg::Go(Page::Settings));
+        d.picture("looks");
+        for (template, name) in Template::ALL {
+            d.click(name);
+            assert_eq!(d.app.settings.looks.template, template);
+        }
+        d.click(t.light);
+        assert!(!d.app.pal.dark);
+        // Typing a colour changes the window at once, in any notation.
+        d.click(t.c_main);
+        d.picture("picker");
+        d.say(Msg::TypedColor("rgb(255 99 71 / 50%)".into()));
+        assert_eq!(d.app.settings.looks.own.len(), 1);
+        assert_eq!(d.app.typed_color, "rgb(255 99 71 / 50%)", "stays as typed");
+        let before = d.app.pal.fill;
+        d.say(Msg::TypedColor("rgb(255 99".into()));
+        assert!(d.shows(t.color_wrong) && d.app.pal.fill == before);
+        d.say(Msg::PickedColor(Hsva {
+            h: 0.6,
+            s: 1.0,
+            v: 1.0,
+            a: 0.5,
+        }));
+        assert!(d.app.typed_color.starts_with('#') && d.app.typed_color.len() == 9);
+        d.say(Msg::Save);
+        assert!(store::load(&d.app.home).0 == d.app.settings);
+        d.click(t.color_reset);
+        assert!(d.app.settings.looks.own.is_empty() && d.app.editing.is_some());
+        d.say(Msg::Escape);
+        assert!(d.app.editing.is_none() && d.app.page == Page::Settings);
+    });
+}
+
+#[test]
+fn looks_can_be_shared() {
+    let mut d = Desk::new(Lang::En);
+    d.look(|l| (l.round, l.template) = (3, Template::Phosphor));
+    let mine = d.app.settings.looks.clone();
+    let text = serde_json::to_string(&mine).unwrap();
+    d.say(Msg::ResetLook);
+    assert!(d.app.settings.looks == Looks::default());
+    d.say(Msg::PastedLook(Some("{\"a\":1}".into())));
+    assert!(d.shows(d.t().no_look) && d.app.settings.looks == Looks::default());
+    d.say(Msg::PastedLook(Some(text)));
+    assert!(d.app.settings.looks == mine);
+    // Numbers from a stranger cannot make the window unusable.
+    d.say(Msg::PastedLook(Some(
+        r#"{"template":"Cockpit","zoom":255,"solid":0}"#.into(),
+    )));
+    assert_eq!(
+        (d.app.settings.looks.zoom, d.app.settings.looks.solid),
+        (140, 30)
+    );
+}
+
+impl Desk {
+    fn t(&self) -> &'static i18n::T {
+        i18n::t(self.app.settings.lang)
+    }
+}
+
+#[test]
+fn history_outlives_the_list() {
+    both(|mut d, t| {
+        let a = d.add("a.zip");
+        d.finishes(a);
+        let b = d.add("b.mp4");
+        d.finishes(b);
+        d.say(Msg::ClearFinished);
+        assert!(d.app.list.items.is_empty());
+        d.say(Msg::Go(Page::History));
+        assert!(d.shows("a.zip") && d.shows("b.mp4"));
+        d.say(Msg::HistorySearch("B.MP".into()));
+        assert!(!d.shows("a.zip") && d.shows("b.mp4"));
+        assert_eq!(store::load_history(&d.app.home).len(), 2);
+        d.click(t.again);
+        assert!(d.app.page == Page::Downloads && d.app.list.items.len() == 1);
+        d.say(Msg::Go(Page::History));
+        d.click(t.clear_history);
+        assert!(d.shows(t.history_empty));
+        assert!(store::load_history(&d.app.home).is_empty());
+    });
+}
+
+#[test]
+fn kinds_and_the_side_panel() {
+    both(|mut d, t| {
+        d.app.width = 1280.0;
+        d.fill();
+        d.click(t.video);
+        assert!(d.shows("Sintel.2160p.mkv") && !d.shows("notes.pdf"));
+        d.click(t.video);
+        assert!(d.shows("notes.pdf"));
+        d.look(|l| l.template = Template::Cockpit);
+        d.click("notes.pdf");
+        assert_eq!(
+            d.app.chosen,
+            d.app
+                .list
+                .items
+                .iter()
+                .find(|i| i.name == "notes.pdf")
+                .map(|i| i.id)
+        );
+        assert!(d.shows(t.show_in_folder) && d.shows(t.source));
+        assert_eq!(frame::dots(&d.app).here, 1.0);
+    });
+}
+
+#[test]
+fn the_dots_mean_something() {
+    let mut d = Desk::new(Lang::En);
+    assert!(frame::dots(&d.app).shape == look::Shape::Galaxy);
+    let id = d.add("film.mkv");
+    d.moves(id, Phase::Downloading, true);
+    let dots = frame::dots(&d.app);
+    assert!(dots.shape == look::Shape::Ring && dots.energy > 0.5 && !dots.problem);
+    d.ends(id, Error::LinkExpired);
+    assert!(frame::dots(&d.app).problem);
+    d.say(Msg::Unfocused);
+    assert!(!frame::dots(&d.app).awake, "they rest in the background");
+    d.look(|l| l.shape = look::Shape::Blob);
+    assert!(frame::dots(&d.app).shape == look::Shape::Blob);
 }

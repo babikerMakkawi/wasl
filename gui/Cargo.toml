@@ -27,6 +27,8 @@ rfd = "0.18"
 # Opens files the way Windows Explorer does, not through a command line.
 open = { version = "5", features = ["shellexecute-on-windows"] }
 dirs = "6"
+# Reads every way people write colours.
+csscolorparser = "0.9"
 # Only to know the hour on the wall.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"

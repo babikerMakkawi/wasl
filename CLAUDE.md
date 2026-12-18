@@ -20,7 +20,14 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   purpose (`tests/common/mod.rs`). Keep every test passing.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
-  `view.rs` and `style.rs` the looks, `i18n.rs` every word in both languages.
+  `i18n.rs` every word in both languages.
+- `gui/src/frame.rs` holds the four templates (where things sit), `view.rs` the
+  parts they share, `prefs.rs` the settings pages, `history()` in `frame.rs`.
+- `gui/src/look.rs` turns a few chosen colours into a readable theme and reads
+  any colour notation. Never use a fixed colour elsewhere; take it from `Palette`:
+  `accent` for words and icons, `fill` with `on_fill` for areas.
+- `gui/src/dots.rs` and `dots.wgsl` draw the dots. `design/templates.html` is the
+  page the templates were chosen from; its shader is the same one in GLSL.
 - `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
   `extension/` is the browser side; its decisions are in `rules.js`, which has
   no browser calls and is tested with Node.
@@ -57,4 +64,9 @@ cargo run --release --example testserver  # local misbehaving server on :8099
 - A browser hears "accepted" only when the site has really given Wasl the file.
   Until then its own download is paused, not cancelled. Keep it that way.
 - Cookies from the browser live in memory only (`#[serde(skip)]`).
+- The dots mean something (speed, a problem, how much of a file is here) and
+  rest while the window is not in front. Keep both.
+- A change must work in all four templates, light and dark, both languages:
+  `every_template_shows_everything` checks that. For pictures with the dots:
+  `WASL_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p wasl-gui`.
 - No pop-ups and no sounds. Nothing starts without the person asking for it.

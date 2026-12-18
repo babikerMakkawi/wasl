@@ -169,10 +169,29 @@ shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
 - https links work (the Windows certificate check could not be tested in the
   cloud workspace).
 
+## Third round: the look
+The owner wanted black and phosphor green, futuristic, with living dots like two
+Dribbble shots (a ring of ribbons; a cloud that becomes a galaxy or a bird). Four
+templates were tried in one HTML file first (`design/templates.html`). All four
+went into the app, because people differ. Strand is the default.
+
+- The dots are 36,000 small squares drawn by one wgpu pipeline inside iced's
+  shader widget. With three downloads running, the whole app takes 9 to 24% of
+  one core and about 6% of the graphics card on the owner's PC.
+- The mouse is a soft lens: the push grows with the distance and fades again. The
+  first version pushed by a fixed amount, so dots piled up in a hard white rim.
+- The software renderer (no graphics card) shows no dots; everything else works.
+
 ## Next
-1. Put the extension in the Chrome Web Store. It gets another id there: add it to
-   `EXTENSION` in `gui/src/bridge.rs`. Firefox needs its own manifest and
-   `allowed_extensions` instead of `allowed_origins`.
-2. Installer and code signing. Without a signature Windows warns about it.
-3. A license file. Without one nobody may use the code.
-4. HLS video (no copy-protected streams), then a tray icon.
+1. Torrents with `librqbit` (pure Rust, Apache-2.0, 9.1), then search: legal
+   sources built in (Internet Archive, Linux releases, Academic Torrents) and any
+   Torznab address people add themselves. Then playing while it downloads.
+2. Links and videos from web pages. The research, with sources and traps, is in
+   `docs/extension-research.md`. In short: Firefox and "links of this page"
+   first, then a detector for plain media files, then HLS in the engine, then
+   DASH. No copy-protected streams. The store version must leave YouTube alone.
+3. Small things the research found in today's code: `started_by_browser()` knows
+   only Chrome's way of starting us; the memory of sent forms in `background.js`
+   is lost when the browser puts the worker to sleep.
+4. Installer and code signing, and a license file. Without one nobody may use
+   the code.

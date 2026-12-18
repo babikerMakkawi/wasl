@@ -1,11 +1,16 @@
 //! Wasl's window: what it knows, what can happen, and how it drives the engine.
-//! How it looks is in `view.rs`, the rules of the list in `list.rs`.
+//! Where things sit is in `frame.rs`, the rules of the list in `list.rs`.
 
 #![windows_subsystem = "windows"]
 
 mod bridge;
+mod dots;
+mod frame;
 mod i18n;
 mod list;
+mod look;
+mod picker;
+mod prefs;
 mod store;
 mod style;
 mod system;
@@ -14,16 +19,19 @@ mod ui_tests;
 mod view;
 
 use bridge::{Answer, Ask, Reply};
+use frame::Page;
 use futures::{SinkExt, StreamExt};
 use i18n::Lang;
 use iced::widget::scrollable;
 use iced::{Event, Subscription, Task, Theme, event, keyboard, window};
 use list::{List, Status};
+use look::{Field, Hsva, Looks};
+use prefs::Pref;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use store::{Look, Settings};
+use store::Settings;
 use system::After;
 use tokio_util::sync::CancellationToken;
 use wasl::{Error, Finished, Job, Limiter, Options, Progress};
@@ -94,10 +102,29 @@ pub enum Msg {
     ResumeAll,
     ClearFinished,
     // Settings
-    ToggleSettings,
-    SwitchLang,
-    SwitchLook,
+    Go(Page),
+    /// Only this kind of file; again: all of them.
+    Kind(char),
+    /// The download the side panel is about.
+    Choose(u64),
+    Pref(Pref),
     Set(Settings),
+    /// Show a change while a slider moves; `Save` follows.
+    Try(Settings),
+    Save,
+    EditColor(Option<Field>),
+    TypedColor(String),
+    PickedColor(Hsva),
+    ResetColor(Field),
+    CopyText(String),
+    CopyLook,
+    PasteLook,
+    PastedLook(Option<String>),
+    ResetLook,
+    HistorySearch(String),
+    OpenPast(PathBuf),
+    Again(String),
+    ClearHistory,
     PickFolder,
     FolderPicked(Option<PathBuf>),
     SystemLook(iced::theme::Mode),
@@ -117,7 +144,7 @@ pub enum Msg {
     Focused,
     Unfocused,
     Dropped(PathBuf),
-    Resized(f32),
+    Resized(iced::Size),
     Escape,
     FindKey,
     Tick,
@@ -132,8 +159,9 @@ pub struct App {
     pub list: List,
     pub settings: Settings,
     home: PathBuf,
-    system_dark: bool,
+    pub system_dark: bool,
     pub width: f32,
+    pub height: f32,
     pub paste: String,
     pub search: String,
     pub filter: Filter,
@@ -144,7 +172,17 @@ pub struct App {
     /// Links found in the clipboard, offered but never started by themselves.
     pub offer: Vec<String>,
     last_clip: String,
-    pub settings_open: bool,
+    pub page: Page,
+    pub pref: Pref,
+    pub kind: Option<char>,
+    pub chosen: Option<u64>,
+    /// The colour being changed, and what is typed for it.
+    pub editing: Option<(Field, Hsva)>,
+    pub typed_color: String,
+    pub history: Vec<list::Past>,
+    pub history_search: String,
+    /// Worked out from the settings whenever they change.
+    pub pal: style::Palette,
     /// One short line about what just happened.
     pub notice: Option<(u64, String)>,
     pub ask_close: bool,
@@ -152,7 +190,7 @@ pub struct App {
     window: Option<window::Id>,
     /// The window as Windows knows it, for the taskbar.
     raw_window: Option<u64>,
-    focused: bool,
+    pub focused: bool,
     awake: bool,
     bar: system::Bar,
     /// Fingerprints being typed, and files being compared right now.
@@ -166,8 +204,7 @@ pub struct App {
     pub countdown: Option<u8>,
     limiter: Arc<Limiter>,
     pub logo: iced::widget::image::Handle,
-    light: Theme,
-    dark: Theme,
+    theme: Theme,
 }
 
 /// Held until the program ends, so that only one window uses the list.
@@ -190,9 +227,10 @@ fn main() -> iced::Result {
         }
         Err(_) => {} // no lock, but still better than no window
     }
-    iced::application(App::new, App::update, view::window)
+    iced::application(App::new, App::update, frame::window)
         .title(App::title)
         .theme(App::theme)
+        .scale_factor(|a: &App| a.settings.looks.zoom as f32 / 100.0)
         .subscription(App::subscription)
         .font(include_bytes!("../assets/IBMPlexSansArabic-Regular.ttf").as_slice())
         .font(include_bytes!("../assets/IBMPlexSansArabic-Medium.ttf").as_slice())
@@ -247,7 +285,7 @@ fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
         Event::Window(window::Event::Focused) => Some(Msg::Focused),
         Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),
         Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
-        Event::Window(window::Event::Resized(s)) => Some(Msg::Resized(s.width)),
+        Event::Window(window::Event::Resized(s)) => Some(Msg::Resized(s)),
         Event::Window(window::Event::CloseRequested) => Some(Msg::AskClose),
         Event::Keyboard(keyboard::Event::KeyPressed {
             key,
@@ -296,6 +334,7 @@ impl App {
             home,
             system_dark: false,
             width: 1000.0,
+            height: 700.0,
             paste: String::new(),
             search: String::new(),
             filter: Filter::All,
@@ -303,7 +342,15 @@ impl App {
             new_links: HashMap::new(),
             offer: vec![],
             last_clip: String::new(),
-            settings_open: false,
+            page: Page::Downloads,
+            pref: Pref::Looks,
+            kind: None,
+            chosen: None,
+            editing: None,
+            typed_color: String::new(),
+            history: vec![],
+            history_search: String::new(),
+            pal: Looks::default().palette(true),
             notice: None,
             ask_close: false,
             closing: false,
@@ -319,10 +366,11 @@ impl App {
             after: After::Nothing,
             countdown: None,
             logo: iced::widget::image::Handle::from_rgba(64, 64, LOGO),
-            light: style::LIGHT.theme(),
-            dark: style::DARK.theme(),
+            theme: Theme::Dark,
         };
         app.connected = bridge::connected(&app.home);
+        app.history = store::load_history(&app.home);
+        app.restyle();
         app.apply_limit();
         let start = app.start_ready();
         let boot = Task::batch([
@@ -333,21 +381,14 @@ impl App {
         (app, boot)
     }
 
-    pub fn palette(&self) -> style::Palette {
-        let dark = match self.settings.look {
-            Look::System => self.system_dark,
-            Look::Light => false,
-            Look::Dark => true,
-        };
-        if dark { style::DARK } else { style::LIGHT }
+    /// Work the colours out again after a change.
+    fn restyle(&mut self) {
+        self.pal = self.settings.looks.palette(self.system_dark);
+        self.theme = self.pal.theme();
     }
 
     fn theme(&self) -> Theme {
-        if self.palette().dark {
-            self.dark.clone()
-        } else {
-            self.light.clone()
-        }
+        self.theme.clone()
     }
 
     pub fn rtl(&self) -> bool {
@@ -431,6 +472,10 @@ impl App {
 
     /// After anything that changed the list.
     fn changed(&mut self) -> Task<Msg> {
+        if !self.list.fresh.is_empty() {
+            self.history.append(&mut self.list.fresh);
+            let _ = store::save_history(&self.home, &mut self.history);
+        }
         let start = self.start_ready();
         Task::batch([start, self.save()])
     }
@@ -460,6 +505,8 @@ impl App {
             n => self.say(i18n::added(self.settings.lang, n)),
         };
         // Show what was just added.
+        self.page = Page::Downloads;
+        self.kind = None;
         self.filter = Filter::All;
         self.search.clear();
         Task::batch([
@@ -683,6 +730,8 @@ impl App {
                 }
                 self.list.ended(id, r);
                 if self.closing {
+                    self.history.append(&mut self.list.fresh);
+                    let _ = store::save_history(&self.home, &mut self.history);
                     if self.list.running() == 0 {
                         return Task::done(Msg::Quit);
                     }
@@ -817,26 +866,105 @@ impl App {
                 return self.changed();
             }
 
-            Msg::ToggleSettings => self.settings_open = !self.settings_open,
-            Msg::SwitchLang => {
-                self.settings.lang = match self.settings.lang {
-                    Lang::En => Lang::Ar,
-                    Lang::Ar => Lang::En,
-                };
-                return self.save();
+            Msg::Go(p) => {
+                self.page = p;
+                self.editing = None;
             }
-            Msg::SwitchLook => {
-                self.settings.look = if self.palette().dark {
-                    Look::Light
-                } else {
-                    Look::Dark
-                };
-                return self.save();
+            Msg::Kind(k) => {
+                let same = self.kind == Some(k) && self.page == Page::Downloads;
+                self.kind = (!same).then_some(k);
+                self.page = Page::Downloads;
+            }
+            Msg::Choose(id) => self.chosen = Some(id),
+            Msg::Pref(p) => {
+                self.pref = p;
+                self.editing = None;
+            }
+            Msg::Try(s) => {
+                self.settings = s;
+                self.settings.looks = self.settings.looks.clone().sane();
+                self.apply_limit();
+                self.restyle();
             }
             Msg::Set(s) => {
-                self.settings = s;
-                self.apply_limit();
+                let _ = self.handle(Msg::Try(s));
                 return self.changed();
+            }
+            Msg::Save => return self.save(),
+            Msg::EditColor(f) => {
+                self.editing = f.map(|f| {
+                    let c = self.settings.looks.color(f, self.system_dark);
+                    self.typed_color = look::hex(c);
+                    (f, c.into())
+                });
+            }
+            Msg::TypedColor(s) => {
+                if let Some((f, _)) = self.editing
+                    && let Some(c) = look::parse(&s)
+                {
+                    self.editing = Some((f, c.into()));
+                    self.settings.looks.set_own(f, Some(c));
+                    self.restyle();
+                }
+                self.typed_color = s;
+            }
+            Msg::PickedColor(c) => {
+                if let Some((f, _)) = self.editing {
+                    self.editing = Some((f, c));
+                    self.typed_color = look::hex(c.into());
+                    self.settings.looks.set_own(f, Some(c.into()));
+                    self.restyle();
+                }
+            }
+            Msg::ResetColor(f) => {
+                self.settings.looks.set_own(f, None);
+                self.restyle();
+                let _ = self.handle(Msg::EditColor(Some(f)));
+                return self.save();
+            }
+            Msg::CopyText(s) => {
+                self.last_clip = s.clone();
+                return Task::batch([iced::clipboard::write(s), self.say(t.copied)]);
+            }
+            Msg::CopyLook => {
+                let text = serde_json::to_string(&self.settings.looks).unwrap_or_default();
+                return Task::batch([iced::clipboard::write(text), self.say(t.look_copied)]);
+            }
+            Msg::PasteLook => return iced::clipboard::read().map(Msg::PastedLook),
+            Msg::PastedLook(text) => {
+                let text = text.unwrap_or_default();
+                // Any JSON object would do for serde; a look names its template.
+                let looks = text
+                    .contains("\"template\"")
+                    .then(|| serde_json::from_str(&text));
+                let Some(Ok(looks)) = looks else {
+                    return self.say(t.no_look);
+                };
+                let looks: Looks = looks;
+                self.settings.looks = looks.sane();
+                self.editing = None;
+                self.restyle();
+                return self.save();
+            }
+            Msg::ResetLook => {
+                self.settings.looks = Looks::default();
+                self.editing = None;
+                self.restyle();
+                return self.save();
+            }
+            Msg::HistorySearch(s) => self.history_search = s,
+            Msg::OpenPast(p) => {
+                if !(p.exists() && open::that_detached(&p).is_ok()) {
+                    return self.say(t.file_missing);
+                }
+            }
+            Msg::Again(link) => {
+                self.page = Page::Downloads;
+                return self.add(&[link]);
+            }
+            Msg::ClearHistory => {
+                self.history.clear();
+                let _ = store::save_history(&self.home, &mut self.history);
             }
             Msg::PickFolder => {
                 let from = self.settings.dir.clone();
@@ -853,7 +981,10 @@ impl App {
                 return self.save();
             }
             Msg::FolderPicked(None) => {}
-            Msg::SystemLook(m) => self.system_dark = m == iced::theme::Mode::Dark,
+            Msg::SystemLook(m) => {
+                self.system_dark = m == iced::theme::Mode::Dark;
+                self.restyle();
+            }
 
             Msg::Connect => match bridge::connect(&self.home) {
                 Ok(()) => self.connected = true,
@@ -925,14 +1056,16 @@ impl App {
                     return iced::clipboard::read().map(Msg::ClipSeen);
                 }
             }
-            Msg::Resized(w) => self.width = w,
+            Msg::Resized(s) => (self.width, self.height) = (s.width, s.height),
             Msg::Escape => {
-                if self.settings_open {
-                    self.settings_open = false;
+                if self.editing.is_some() {
+                    self.editing = None;
                 } else if self.ask_close {
                     self.ask_close = false;
                 } else if self.more.is_some() {
                     self.more = None;
+                } else if self.page != Page::Downloads {
+                    self.page = Page::Downloads;
                 } else {
                     self.offer.clear();
                 }

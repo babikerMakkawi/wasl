@@ -204,7 +204,7 @@ document.addEventListener("input",e=>{if(e.target.id==="limit")$("lim").textCont
 
 // ------------------------------------------------------------------- dots
 const N=matchMedia("(max-width:900px)").matches?14000:42000,cv=$("gl"),gl=cv.getContext("webgl",{antialias:false,alpha:false});
-let now=0,burst={x:-1,y:-1,t:-9},mouse={x:-9,y:-9,k:0},want=0,from=0,to=0,mix=1,cen={x:.5,y:.3,s:.3},aim={...cen};
+let now=0,burst={x:-1,y:-1,t:-9},mouse={x:0,y:0,k:0,tx:0,ty:0,at:-9e9},want=0,from=0,to=0,mix=1,cen={x:.5,y:.3,s:.3},aim={...cen};
 const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
 const VS=`attribute vec4 a;uniform float T,M,F,G,E,H,P,Z,Q;uniform vec2 R,C,O,B;uniform float S,K,BT;uniform vec2 W;varying vec4 c;uniform vec3 ca,cb,ch;
 #define PI 6.28318
@@ -214,7 +214,7 @@ vec3 sh(float id){float u=fract(a.x+a.z*.731),v=fract(a.y+a.w*.617),r=a.z,q=a.w;
  if(id<2.5){float z=2.*v-1.,l=u*PI,k=sqrt(1.-z*z);vec3 d=vec3(k*cos(l),z,k*sin(l));float n=sin(d.x*3.+T*.8)+sin(d.y*4.-T*.6)+sin(d.z*3.5+T*.5);return d*(1.+.1*n);}
  if(id<3.5){float d=pow(u,.6)*1.75+.03,arm=floor(v*3.)*2.094;float an=arm+d*2.7-T*(.1+.12/(d+.3))+(r-.5)*.75/(d+.45);return vec3(cos(an)*d,(q-.5)*.16/(d+.5),sin(an)*d);}
  if(id<4.5){return vec3((r-.5)*5.,(q-.5)*2.9,(v-.5)*2.6)+.12*vec3(sin(T*.3+q*40.),cos(T*.25+v*40.),sin(T*.2+r*30.));}
- if(id<5.5){vec2 g;if(u<.3)g=vec2((v-.5)*.42,.95-r*1.05);else if(u<.72){float h=sqrt(r);g=vec2((v-.5)*1.5*h,-.62+h*.68);}else g=vec2((v-.5)*1.9,-.86-r*.2);g=floor(g*27.)/27.;return vec3(g,(q-.5)*.22);}
+ if(id<5.5){float n=fract(r*13.7+q*5.1);vec2 g;if(u<.3)g=vec2((v-.5)*.42,.95-n*1.05);else if(u<.72){float h=sqrt(n);g=vec2((v-.5)*1.5*h,-.62+h*.68);}else g=vec2((v-.5)*1.9,-.86-n*.2);return vec3(g,(q-.5)*.22);}
  return vec3((u-.5),(v-.5),0.);}
 mat3 ry(float t){float s=sin(t),k=cos(t);return mat3(k,0,s,0,1,0,-s,0,k);}mat3 rx(float t){float s=sin(t),k=cos(t);return mat3(1,0,0,0,k,-s,0,s,k);}
 vec3 turn(vec3 p,float id){if(id<.5)return rx(.35)*ry(.3*sin(T*.2)+C.x*.15)*p;if(id<1.5)return p;if(id<2.5)return ry(T*.15)*p;if(id<3.5)return rx(-.95+C.y*.1)*p;if(id<4.5)return p;return ry(.45*sin(T*.5)+C.x*.25)*p;}
@@ -223,15 +223,15 @@ void main(){float as=R.x/R.y;float m=clamp(M*1.6-a.z*.6,0.,1.);m=m*m*(3.-2.*m);
  float loose=step(P,a.w)*step(4.5,G)*step(G,5.5)*m;vec3 rn=fract(sin(vec3(dot(a.xyz,vec3(12.9,78.2,37.7)),dot(a.yzw,vec3(39.3,11.1,83.1)),dot(a.zwx,vec3(73.1,52.2,9.1))))*43758.5);p=mix(p,(rn-.5)*vec3(3.1,2.5,1.)+.12*vec3(sin(T+rn.y*30.),cos(T*.8+rn.z*30.),0.),loose);
  float flat6=mix(step(5.5,F),step(5.5,G),m);float per=1./(2.6-p.z*.55)*2.6;
  vec2 s=O+p.xy*S*per*vec2(1./as,1.);s=mix(s,p.xy*vec2(2.06),flat6);
- vec2 d=(s-C)*vec2(as,1.);float l=length(d);float push=exp(-l*l*14.)*K;s+=(d/(l+.02)*push*.2+vec2(-d.y,d.x)*push*.7)*vec2(1./as,1.)*(1.-flat6*.75);
- vec2 e=(s-B)*vec2(as,1.);float le=length(e),age=T-BT,ring=exp(-pow((le-age*1.1)*7.,2.))*max(0.,1.-age*.7);s+=e/(le+.02)*ring*.07*vec2(1./as,1.);
+ vec2 d=(s-C)*vec2(as,1.);float l=length(d);float push=exp(-l*l*7.)*K,rip=sin(l*15.-T*2.2)*.02*exp(-l*l*4.)*K;s+=(d*push*.62+d/(l+.12)*rip+vec2(-d.y,d.x)*push*.22)*vec2(1./as,1.)*(1.-flat6*.5);
+ vec2 e=(s-B)*vec2(as,1.);float le=length(e),age=T-BT,fr=(le-age*.9)*4.5,ring=exp(-fr*fr)*max(0.,1.-age*.6)*step(0.,age);s+=e/(le+.15)*ring*.05*vec2(1./as,1.);
  gl_Position=vec4(s,0.,1.);
- float sp=step(.988,a.z),wave=.5+.5*sin(l*9.-T*1.6)*.6+.5*sin(p.x*9.+T*.5)*sin(p.y*7.-T*.4)*.8;
+ float sp=step(.99,a.z)*(1.-loose),wave=.5+.5*sin(l*9.-T*1.6)*.6+.5*sin(p.x*9.+T*.5)*sin(p.y*7.-T*.4)*.8;
  float tu=fract(fract(a.x+a.z*.731)*6.);float hot=H*smoothstep(.13,.07,abs(fract(tu+.46)-.5))*(1.-flat6);
- float size=(1.75+.9*a.w+sp*4.2*(.6+.4*sin(T*2.+a.w*60.))+push*2.6+ring*3.)*per;vec2 cell=floor(a.xy*W);float keep=step(mod(cell.x,2.),.5)*step(mod(cell.y,2.),.5);size=mix(size,(1.6+3.2*max(0.,wave)*.6+8.*exp(-l*l*10.)*K+6.*ring)*keep,flat6);
- gl_PointSize=size*Z;vec3 k=mix(cb,ca,clamp(.5+.6*p.y+.35*sin(a.x*PI*2.+T*.3),0.,1.));k=mix(k,ch,hot);k=mix(k,vec3(1.),sp*.65+push*.25+ring*.5);
- float al=(.24+.34*a.w+.16*E+sp*.6+push*.35)*(.5+.5*per)*(1.-loose*.72);al=mix(al,(.22+.6*exp(-l*l*6.)*K+.3*max(0.,wave)+ring*.7)*keep,flat6);c=vec4(k,al*Q);}`;
-const FS=`precision mediump float;varying vec4 c;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.12,d);if(a<.02)discard;gl_FragColor=vec4(c.rgb,c.a*a);}`;
+ float size=(1.5+.5*a.w+sp*1.7*(.7+.3*sin(T*2.+a.w*60.))+ring*.6)*per;vec2 cell=floor(a.xy*W);float keep=step(mod(cell.x,2.),.5)*step(mod(cell.y,2.),.5);size=mix(size,(1.7+1.5*max(0.,wave)+2.6*exp(-l*l*6.)*K+2.*ring)*keep,flat6);
+ gl_PointSize=size*Z;vec3 k=mix(cb,ca,clamp(.5+.6*p.y+.35*sin(a.x*PI*2.+T*.3),0.,1.));k=mix(k,ch,hot);k=mix(k,vec3(1.),sp*.6+push*.06+ring*.2);
+ float al=(.2+.34*a.w+.14*E+sp*.45+push*.06)*(.5+.5*per)*(1.-loose*.55)*(1.-.35*step(4.5,G)*step(G,5.5)*m*(1.-loose));al=mix(al,(.22+.4*exp(-l*l*5.)*K+.28*max(0.,wave)+ring*.4)*keep,flat6);c=vec4(k,al*Q);}`;
+const FS=`precision mediump float;varying vec4 c;void main(){float d=length(gl_PointCoord-.5);float a=1.-smoothstep(.31,.5,d);if(a<.02)discard;gl_FragColor=vec4(c.rgb,c.a*a);}`;
 if(gl){
  const mk=(y,s)=>{const o=gl.createShader(y);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
  gl.attachShader(pr,mk(gl.VERTEX_SHADER,VS));gl.attachShader(pr,mk(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
@@ -246,7 +246,7 @@ if(gl){
  const frame=ms=>{requestAnimationFrame(frame);if(document.hidden)return;const step=Math.min(.4,(ms-last)/1e3),dt=Math.min(.05,step),near=v=>1-Math.exp(-step*v);last=ms;const en=state==="idle"?.15:Math.min(1,total()/50);e+=(en-e)*near(1.8);now+=dt*(calm?.15:.35+1.25*e);
   const r=Math.min(2,devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==(w*r|0)||cv.height!==(h*r|0)){cv.width=w*r;cv.height=h*r;place()}gl.viewport(0,0,cv.width,cv.height);
   if(want!==to&&mix>=1){from=to;to=want;mix=0}mix=Math.min(1,mix+step*.75);
-  for(const k of["x","y","s"])cen[k]+=(aim[k]-cen[k])*near(3.8);hot+=((state==="bad"?1:0)-hot)*near(3);mouse.k*=Math.exp(-step*.9);q+=((aim.q??1)-q)*near(3.8);
+  for(const k of["x","y","s"])cen[k]+=(aim[k]-cen[k])*near(3.8);hot+=((state==="bad"?1:0)-hot)*near(3);if(mouse.k<.02){mouse.x=mouse.tx;mouse.y=mouse.ty}mouse.x+=(mouse.tx-mouse.x)*near(6.5);mouse.y+=(mouse.ty-mouse.y)*near(6.5);{const on=ms-mouse.at<1200;mouse.k+=((on?1:0)-mouse.k)*near(on?3:1.1)}q+=((aim.q??1)-q)*near(3.8);
   const tc=PAL[pal].slice(1).map(rgb);cs=cs.map((c,i)=>c.map((v,j)=>v+(tc[i][j]-v)*near(5)));
   const cl=(x,y)=>[x/w*2-1,1-y/h*2];
   gl.clearColor(.0157,.0275,.0235,1);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -262,7 +262,7 @@ function place(){const w=innerWidth,h=innerHeight,f=(sx,e,x,y,s,q=1)=>{const b=$
  else if(t===2){if(small)aim={x:.6,y:.5,s:.5,q:.4};else{const b=$("insp").getBoundingClientRect();aim={x:(b.left+b.width/2)/w,y:(b.top+128)/h,s:.185*Math.min(1,900/h)+.02,q:1}}}
  else if(t===3)aim={x:.72,y:.4,s:.6,q:want===6?1:.6};
  else aim={x:.5,y:.5,s:want===3?.72:.6,q:.95}}
-addEventListener("pointermove",e=>{mouse.x=e.clientX;mouse.y=e.clientY;mouse.k=Math.min(1,mouse.k+.16)});
+addEventListener("pointermove",e=>{mouse.tx=e.clientX;mouse.ty=e.clientY;mouse.at=performance.now()});
 addEventListener("pointerdown",e=>{if(!e.target.closest("#bar"))burst={x:e.clientX,y:e.clientY,t:now}});
 addEventListener("resize",place);
 const h=/^#([1-4])(?:-(\w+))?$/.exec(location.hash);if(h){t=+h[1];const v=NAV.find(n=>n[0].toLowerCase()===h[2]);if(v)view=v[0]}

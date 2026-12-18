@@ -20,6 +20,18 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   (what you start by hand does not wait), folders by type, keeping the computer
   awake, and sleeping or shutting down when all is finished.
 
+- **History** keeps what you downloaded after the list is cleared.
+
+### Make it yours
+
+Settings > Appearance: four templates (Strand, Cockpit, Phosphor, Deep field),
+light and dark, eight colour pairs, and six colours of your own. Type them as
+`#39FF88`, `#39F8`, `rgb()`, `hsl()`, `hsv()`, `cmyk()`, `oklch()`, `57 255 136`
+or a name, or use the picker with transparency. Words stay readable whatever you
+choose. The dots show what is going on: they flow with the speed, and a warm
+patch is a download that needs you. Set their shape, brightness and motion, the
+size of everything, corners and panels, then copy your look and share it.
+
 ### Chrome, Edge and Brave
 
 Settings > Connect browsers, then load the folder it shows as an unpacked
@@ -76,7 +88,10 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | File | Job |
 |---|---|
 | `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
-| `gui/src/main.rs`, `gui/src/view.rs` | What the window does and how it looks |
+| `gui/src/main.rs` | What the window does |
+| `gui/src/frame.rs`, `gui/src/view.rs` | The four templates, and the parts they share |
+| `gui/src/prefs.rs`, `gui/src/look.rs` | Settings pages; colours and everything else to choose |
+| `gui/src/dots.rs`, `gui/src/dots.wgsl` | The living dots, on the graphics card |
 | `gui/src/bridge.rs`, `extension/` | Browsers hand over their downloads |
 | `gui/src/system.rs` | Taskbar, staying awake, sleeping afterwards |
 | `src/engine.rs` | Connections, retries, resume, mirrors, final check |
