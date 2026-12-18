@@ -11,7 +11,7 @@ use crate::store::AskFirst;
 use crate::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
 use crate::system::{self, After};
 use crate::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
-use crate::{App, LOGO, Msg, frame, prefs};
+use crate::{App, Msg, any_window, bar, frame, prefs};
 use iced::widget::{Column, button, checkbox, column, container, scrollable, space, text};
 use iced::{Fill, Size, Task, window};
 use std::path::{Path, PathBuf};
@@ -106,7 +106,7 @@ impl Question {
     }
 
     fn height(&self, i: &Item) -> f32 {
-        let mut h = 298.0;
+        let mut h = 286.0;
         h += if self.later { 90.0 } else { 0.0 };
         h += if self.had.is_some() { 52.0 } else { 0.0 };
         h + if i.torrent.is_some() { -44.0 } else { 0.0 }
@@ -152,9 +152,7 @@ impl Frame {
                         window::Level::Normal
                     },
                     position: window::Position::Centered,
-                    icon: window::icon::from_rgba(LOGO.to_vec(), 64, 64).ok(),
-                    exit_on_close_request: false,
-                    ..Default::default()
+                    ..any_window()
                 });
                 (self.id, self.size) = (Some(id), size);
                 open.discard()
@@ -211,9 +209,10 @@ impl App {
         let zoom = self.settings.looks.zoom as f32 / 100.0;
         let item = |id| self.list.get(id);
         let ask = self.small.question.as_ref().filter(|_| !self.closing);
-        let ask = ask.and_then(|q| Some(Size::new(ASK_WIDTH, q.height(item(q.id)?)) * zoom));
+        let ask = ask
+            .and_then(|q| Some(Size::new(ASK_WIDTH, q.height(item(q.id)?) + bar::HEIGHT) * zoom));
         let mini = self.small.watch.filter(|_| !self.closing).and_then(item);
-        let mini = mini.map(|i| Size::new(MINI_WIDTH, mini_height(self, i)) * zoom);
+        let mini = mini.map(|i| Size::new(MINI_WIDTH, mini_height(self, i) + bar::HEIGHT) * zoom);
         let s = &mut self.small;
         Task::batch([s.ask.tend(ask, true), s.mini.tend(mini, false)])
     }
@@ -390,10 +389,9 @@ pub fn window(app: &App, id: window::Id) -> Option<El<'_>> {
 fn page<'a>(k: Kit, c: Column<'a, Msg>) -> El<'a> {
     let c = c.spacing(14).width(Fill).align_x(start(k.rtl));
     container(c)
-        .padding(20)
+        .padding(iced::Padding::new(20.0).top(if bar::OURS { 8.0 } else { 20.0 }))
         .width(Fill)
         .height(Fill)
-        .style(style::boxed(k.p.back, k.p.back, 0.0))
         .into()
 }
 
@@ -422,6 +420,17 @@ fn share(i: &Item) -> Option<f64> {
 
 pub fn ask(app: &App) -> El<'_> {
     let k = kit(app, ASK_WIDTH);
+    bar::under(
+        app,
+        k,
+        bar::Of::Ask,
+        k.t.ask_title,
+        space().into(),
+        question(app, k),
+    )
+}
+
+fn question(app: &App, k: Kit) -> El<'_> {
     let t = k.t;
     let Some((q, i)) = app
         .small
@@ -630,16 +639,27 @@ fn has_lanes(i: &Item) -> bool {
 
 fn mini_height(app: &App, i: &Item) -> f32 {
     match &i.status {
-        Status::Problem { .. } => 290.0,
-        Status::Finished => 178.0,
-        _ if !app.settings.details => 298.0,
-        _ if i.torrent.is_some() => 350.0,
-        _ => 570.0,
+        Status::Problem { .. } => 278.0,
+        Status::Finished => 166.0,
+        _ if !app.settings.details => 286.0,
+        _ if i.torrent.is_some() => 338.0,
+        _ => 558.0,
     }
 }
 
 pub fn mini(app: &App) -> El<'_> {
     let k = kit(app, MINI_WIDTH);
+    bar::under(
+        app,
+        k,
+        bar::Of::Mini,
+        k.t.app,
+        space().into(),
+        progress(app, k),
+    )
+}
+
+fn progress(app: &App, k: Kit) -> El<'_> {
     let t = k.t;
     let Some(i) = app.small.watch.and_then(|id| app.list.get(id)) else {
         return page(k, column![]);

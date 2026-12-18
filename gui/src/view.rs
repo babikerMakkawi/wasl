@@ -562,9 +562,10 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                     if let Some(s) = p.seconds_left {
                         v.push(muted(k, i18n::left(k.l, s)));
                     }
+                    let mut more = vec![];
                     if k.room > 640.0 {
                         let n = p.connections;
-                        v.push(muted(
+                        more.push(muted(
                             k,
                             match &i.torrent {
                                 Some(_) if p.web && n == 0 => t.from_web.to_string(),
@@ -576,10 +577,22 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                             && s.shown().count() > 1
                         {
                             let n = i18n::files_of(k.l, s.chosen().len(), s.shown().count());
-                            v.push(muted(k, n));
+                            more.push(muted(k, n));
                         }
                     }
-                    let f = facts(k, v);
+                    // "Play" takes some of the room.
+                    let tight = k.room < 760.0 && crate::player::can_play(i);
+                    let f = if tight && i.torrent.is_some() && !more.is_empty() {
+                        column![facts(k, v), facts(k, more)]
+                            .spacing(4)
+                            .align_x(start(k.rtl))
+                            .into()
+                    } else {
+                        if !tight {
+                            v.append(&mut more);
+                        }
+                        facts(k, v)
+                    };
                     if p.can_resume {
                         return f;
                     }

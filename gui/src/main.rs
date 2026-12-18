@@ -3,6 +3,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod bar;
 mod bridge;
 mod cinema;
 mod dots;
@@ -193,6 +194,10 @@ pub enum Msg {
     Bridge(Ask, Reply),
     /// A browser has waited long enough for an answer.
     HoldOver(u64),
+    /// Something on the top bar of a window.
+    Bar(bar::Of, bar::Press),
+    Maximized(bool),
+    Settled,
     // The small windows
     Small(Do),
     /// A download is where it should be. None: it stayed where it was.
@@ -254,6 +259,9 @@ pub struct App {
     /// The window as Windows knows it, for the taskbar.
     raw_window: Option<u64>,
     pub focused: bool,
+    pub maximized: bool,
+    /// The dots have come together since the start.
+    pub settled: bool,
     awake: bool,
     bar: system::Bar,
     /// Fingerprints being typed, and files being compared right now.
@@ -317,10 +325,24 @@ fn main() -> iced::Result {
 
 fn main_window() -> window::Settings {
     window::Settings {
-        size: iced::Size::new(1000.0, 700.0),
-        min_size: Some(iced::Size::new(740.0, 480.0)),
+        size: iced::Size::new(1000.0, 700.0 + bar::HEIGHT),
+        min_size: Some(iced::Size::new(740.0, 480.0 + bar::HEIGHT)),
+        ..any_window()
+    }
+}
+
+/// What all our windows have in common.
+fn any_window() -> window::Settings {
+    window::Settings {
         icon: window::icon::from_rgba(LOGO.to_vec(), 64, 64).ok(),
         exit_on_close_request: false,
+        decorations: !bar::OURS,
+        #[cfg(windows)]
+        platform_specific: window::settings::PlatformSpecific {
+            undecorated_shadow: true,
+            corner_preference: window::settings::platform::CornerPreference::Round,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -460,7 +482,11 @@ impl App {
             g if g.is_empty() => Task::none(),
             g => Task::done(Msg::OpenThese(g)),
         };
-        (app, Task::batch([window, boot, open]))
+        let settled = Task::future(async {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            Msg::Settled
+        });
+        (app, Task::batch([window, boot, open, settled]))
     }
 
     fn open(home: PathBuf) -> (Self, Task<Msg>) {
@@ -505,6 +531,8 @@ impl App {
             window: None,
             raw_window: None,
             focused: true,
+            maximized: false,
+            settled: false,
             awake: false,
             bar: system::Bar::Off,
             prints: HashMap::new(),
@@ -1233,6 +1261,9 @@ impl App {
             }
 
             Msg::Small(what) => return self.small(what),
+            Msg::Bar(of, press) => return self.pressed(of, press),
+            Msg::Maximized(on) => self.maximized = on,
+            Msg::Settled => self.settled = true,
             Msg::Moved(id, to) => {
                 let told = match &to {
                     Some(_) => Task::none(),
@@ -1833,7 +1864,12 @@ impl App {
                     return iced::clipboard::read().map(Msg::ClipSeen);
                 }
             }
-            Msg::Resized(s) => (self.width, self.height) = (s.width, s.height),
+            Msg::Resized(s) => {
+                (self.width, self.height) = (s.width, s.height);
+                if let Some(w) = self.window {
+                    return window::is_maximized(w).map(Msg::Maximized);
+                }
+            }
             Msg::Escape => {
                 if self.page == Page::Player {
                     if self.player.as_ref().is_some_and(|p| p.full) {

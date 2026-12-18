@@ -7,7 +7,7 @@ use crate::look::{Motion, Shape, Template};
 use crate::picker::Matrix;
 use crate::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
 use crate::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
-use crate::{App, Msg, SEARCH_BOX, i18n, prefs};
+use crate::{App, Msg, SEARCH_BOX, bar, i18n, prefs};
 use iced::widget::{
     Shader, button, column, container, row, scrollable, slider, space, stack, text, text_input,
 };
@@ -75,6 +75,7 @@ pub fn window(app: &App) -> El<'_> {
         Template::Phosphor => phosphor(app, &mut k),
         Template::DeepField => deep_field(app, &mut k),
     };
+    let body = bar::under(app, k, bar::Of::Main, "", behind_bar(app, k), body);
     let picture = app.player.as_ref().is_some_and(|p| p.now.picture.is_some());
     if app.settings.looks.motion == Motion::Off || (film && picture) {
         return body;
@@ -83,13 +84,55 @@ pub fn window(app: &App) -> El<'_> {
     stack![dots, body].into()
 }
 
+/// The top bar continues what is below it: a sidebar or a panel goes up to the
+/// edge of the window.
+fn behind_bar<'a>(app: &App, k: Kit) -> El<'a> {
+    let strip = |w: iced::Length| -> El<'a> {
+        container(space())
+            .width(w)
+            .height(Fill)
+            .style(style::boxed(k.p.card, k.p.card, 0.0))
+            .into()
+    };
+    let side = |w: f32| strip(w.into());
+    match app.settings.looks.template {
+        Template::Strand => line(
+            k.rtl,
+            vec![side(side_width(app)), space::horizontal().into()],
+        ),
+        Template::Cockpit => {
+            let mut v = vec![side(RAIL), space::horizontal().into()];
+            if has_panel(app) {
+                v.push(hair(k));
+                v.push(space().width(PANEL).into());
+            }
+            line(k.rtl, v)
+        }
+        Template::Phosphor => row![strip(Fill)],
+        Template::DeepField => row![],
+    }
+    .height(Fill)
+    .into()
+}
+
+/// A line of one pixel, from top to bottom.
+fn hair<'a>(k: Kit) -> El<'a> {
+    container(space())
+        .width(1)
+        .height(Fill)
+        .style(style::boxed(k.p.border, k.p.border, 0.0))
+        .into()
+}
+
 // ------------------------------------------------------------------- dots
 
 /// What the dots show, and where. They mean something: how fast it flows is
 /// how fast it downloads, the warm patch is a download that needs somebody.
 pub fn dots(app: &App) -> Dots {
     let looks = &app.settings.looks;
-    let (w, h) = (app.width.max(1.0), app.height.max(1.0));
+    // The places are in the page; the dots also fill the bar above it.
+    let (w, full) = (app.width.max(1.0), app.height.max(1.0));
+    let h = (full - bar::HEIGHT).max(1.0);
     let chosen = chosen(app);
     let busy = app.list.running() > 0;
     let list = app.page == Page::Downloads;
@@ -115,6 +158,7 @@ pub fn dots(app: &App) -> Dots {
     if app.rtl() {
         at.x = 1.0 - at.x;
     }
+    (at.y, at.size) = ((at.y * h + bar::HEIGHT) / full, at.size * h / full);
     let speed = app.list.total().1;
     let problem = |i: &Item| matches!(i.status, Status::Problem { .. });
     let here = chosen.map_or(1.0, |i| match i.size {
@@ -130,7 +174,8 @@ pub fn dots(app: &App) -> Dots {
         spot: at,
         motion: looks.motion,
         follow: looks.follow,
-        awake: app.focused,
+        // They may finish coming together before they rest.
+        awake: app.focused || !app.settled,
         // 100 KB/s is a trickle, 100 MB/s a flood; people feel the steps
         // between them evenly.
         energy: if busy {
@@ -504,7 +549,7 @@ fn sidebar<'a>(app: &'a App, k: Kit) -> El<'a> {
         .width(Fill)
         .style(style::boxed(k.p.card, k.p.border, k.p.round));
     let mut all = column![scrollable(c).height(Fill).style(style::scroll_style(k.p))];
-    if app.height > 560.0 {
+    if app.height > 560.0 + bar::HEIGHT {
         all = all.push(quick);
     }
     container(all.spacing(10))
@@ -728,12 +773,13 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         c = c.push(e);
     }
     c = c.push(view::buttons_of(app, k, i));
-    container(scrollable(container(c).padding([0, 18])).style(style::scroll_style(k.p)))
+    let c = scrollable(container(c).padding([0, 18])).style(style::scroll_style(k.p));
+    let c = container(c)
         .padding(iced::Padding::ZERO.bottom(12))
         .width(PANEL)
         .height(Fill)
-        .style(style::edge_style(k.p))
-        .into()
+        .style(style::edge_style(k.p));
+    line(k.rtl, vec![hair(k), c.into()]).into()
 }
 
 // ---------------------------------------------------------------- history

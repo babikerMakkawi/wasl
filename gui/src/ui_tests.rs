@@ -761,6 +761,7 @@ fn the_dots_mean_something() {
     assert!(dots.shape == look::Shape::Ring && dots.energy > 0.5 && !dots.problem);
     d.ends(id, Error::LinkExpired);
     assert!(frame::dots(&d.app).problem);
+    d.say(Msg::Settled);
     d.say(Msg::Unfocused);
     assert!(!frame::dots(&d.app).awake, "they rest in the background");
     d.look(|l| l.shape = look::Shape::Blob);
@@ -1643,6 +1644,41 @@ fn keys_belong_to_the_window_in_front() {
     // Too late: the window is gone already.
     d.say(Msg::In(mini, Box::new(Msg::AskClose)));
     assert!(!d.app.closing);
+}
+
+/// Our own top bar: the buttons do what they should, and the rest moves the
+/// window. Nothing on the page below is in its way.
+#[test]
+#[cfg(windows)]
+fn the_top_bar() {
+    both(|mut d, _| {
+        d.fill();
+        // The buttons are on the right, like everywhere else on this computer.
+        let hit = |d: &Desk, x: f32, y: f32| -> Vec<Msg> {
+            let mut s = d.screen();
+            s.point_at(iced::Point::new(x, y));
+            let _ = s.simulate(iced_test::simulator::click());
+            s.into_messages().collect()
+        };
+        let w = d.app.width;
+        let one = |x: f32, y: f32, d: &Desk| format!("{:?}", hit(d, x, y));
+        for (template, _) in look::Template::ALL {
+            d.app.settings.looks.template = template;
+            assert_eq!(one(w - 25.0, 19.0, &d), "[Bar(Main, Close)]");
+        }
+        d.app.settings.looks.template = look::Template::Strand;
+        assert_eq!(one(w - 65.0, 19.0, &d), "[Bar(Main, Max)]");
+        assert_eq!(one(w - 105.0, 19.0, &d), "[Bar(Main, Min)]");
+        assert_eq!(one(300.0, 19.0, &d), "[Bar(Main, Drag)]");
+        assert_eq!(one(2.0, 400.0, &d), "[Bar(Main, Edge(West))]");
+        assert_eq!(one(w - 2.0, 2.0, &d), "[Bar(Main, Edge(NorthEast))]");
+        // A maximized window has no edges to hold.
+        d.say(Msg::Maximized(true));
+        assert_eq!(one(w - 2.0, 2.0, &d), "[Bar(Main, Drag)]");
+        d.comes("film.mkv");
+        d.say(Msg::Bar(bar::Of::Ask, bar::Press::Close));
+        assert!(!d.asks());
+    });
 }
 
 // ------------------------------------------------ with the engine, for real

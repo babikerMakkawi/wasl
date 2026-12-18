@@ -36,6 +36,10 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   what is true in the list; nothing else touches them. The download already runs
   while the question is open (`Item::asking`); another folder or name is a `wish`
   that `List::move_next` carries out.
+- `gui/src/bar.rs` is the top bar of all our windows on Windows (the system's own
+  stays on Linux and macOS). Its buttons stay on the right in Arabic too, like in
+  every other window of the computer. `behind_bar` in `frame.rs` lets sidebars
+  reach the top.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `i18n.rs` every word in both languages.

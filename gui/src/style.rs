@@ -232,7 +232,6 @@ pub fn edge_style(p: Palette) -> impl Fn(&Theme) -> container::Style {
             .add_stop(1.0, solid);
         container::Style {
             background: Some(Background::Gradient(down.into())),
-            border: border::color(p.border).width(1),
             ..Default::default()
         }
     }

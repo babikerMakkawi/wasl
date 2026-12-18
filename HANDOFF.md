@@ -264,6 +264,13 @@ The owner asked for IDM's "Download File Info" and progress windows.
 - **Chrome's own "Save as"** waits (`onDeterminingFilename`) until Wasl answered.
 - A start at a time needs Wasl and the computer to be on; nothing wakes it yet.
 
+## Ninth round: a top bar of our own
+The grey bar of Windows did not fit. Ours is part of the page, shows how far
+everything is, and moves, maximizes and resizes the window. winit keeps the
+window's style bits, so snapping, shadow and animations stay. Missing: the snap
+menu that appears when the mouse rests on "maximize"; Windows+Z and dragging to
+an edge do the same. The bar stands on quiet ground because the dots are bright.
+
 ## Next
 1. Videos from web pages. The research, with sources and traps, is in
    `docs/extension-research.md`. In short: a detector for

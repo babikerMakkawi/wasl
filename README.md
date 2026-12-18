@@ -169,6 +169,7 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `src/play.rs` | Feeds players from unfinished files |
+| `gui/src/bar.rs` | The top bar of the windows |
 | `gui/src/small.rs` | The question before a download, and the small progress window |
 | `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
 | `src/webseed.rs` | Torrent pieces from web servers |
