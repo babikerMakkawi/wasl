@@ -518,7 +518,8 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                 v.push(muted(k, i18n::gave(k.l, &size(given))));
                 return facts(k, v);
             }
-            if let Some(at) = i.finished_at.filter(|_| k.room > 640.0) {
+            // Beside the fingerprint and two buttons it needs a wide card.
+            if let Some(at) = i.finished_at.filter(|_| k.room > 800.0) {
                 let secs = crate::list::now().saturating_sub(at);
                 v.push(muted(k, i18n::ago(k.l, secs)));
             }

@@ -6,14 +6,14 @@
 //! compares it with the fingerprint and passes it on.
 
 use crate::net::{self, Client, Trouble};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, tcp::OwnedReadHalf};
-use tokio::sync::{OnceCell, Semaphore, mpsc};
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use url::Url;
 
@@ -21,11 +21,15 @@ use url::Url;
 const HELPERS: usize = 4;
 /// Connections to the web server, never more than for a normal download.
 const CONNECTIONS: usize = 6;
+/// Neighbouring pieces are asked for together, up to this much. Many torrents
+/// have tiny pieces, and every question costs a moment of waiting.
+const RUN: u64 = 1 << 20;
 /// Servers that only give whole files are fine for small files.
 const SMALL: u64 = 32 << 20;
 const ANSWER: Duration = Duration::from_secs(30);
-/// Pieces one helper keeps ready.
-const READY: usize = 6;
+/// Bytes one helper keeps ready, and at least this many pieces.
+const READY: u64 = 4 << 20;
+const READY_PIECES: usize = 3;
 
 #[derive(Clone, Debug)]
 pub(crate) struct WebFile {
@@ -76,6 +80,9 @@ impl Webseed {
             peers.push(l.local_addr().ok()?);
             tasks.push(tokio::spawn(listen(l, shared.clone())));
         }
+        for _ in 0..CONNECTIONS {
+            tasks.push(tokio::spawn(shared.clone().work()));
+        }
         Some(Webseed {
             peers,
             shared,
@@ -115,7 +122,40 @@ async fn listen(l: TcpListener, shared: Arc<Shared>) {
     }
 }
 
-type Piece = Arc<OnceCell<Option<Arc<Vec<u8>>>>>;
+/// A piece on its way to whoever asked for it.
+#[derive(Default)]
+struct Slot {
+    /// None: it cannot be had here.
+    data: OnceLock<Option<Arc<Vec<u8>>>>,
+    done: Notify,
+}
+
+impl Slot {
+    fn set(&self, data: Option<Arc<Vec<u8>>>) {
+        let _ = self.data.set(data);
+        self.done.notify_waiters();
+    }
+
+    async fn get(&self) -> Option<Arc<Vec<u8>>> {
+        loop {
+            let done = self.done.notified(); // first listen, then look
+            if let Some(d) = self.data.get() {
+                return d.clone();
+            }
+            done.await;
+        }
+    }
+}
+
+type Piece = Arc<Slot>;
+
+#[derive(Default)]
+struct Wanted {
+    /// Not begun yet, in order.
+    queue: BTreeMap<u32, Weak<Slot>>,
+    /// Everything somebody still holds, so nothing is fetched twice.
+    all: HashMap<u32, Weak<Slot>>,
+}
 
 struct Shared {
     s: Arc<Source>,
@@ -123,7 +163,8 @@ struct Shared {
     starts: Vec<u64>,
     total: u64,
     client: Client,
-    connections: Semaphore,
+    wanted: Mutex<Wanted>,
+    more: Notify,
     connected: AtomicUsize,
     /// Pieces nobody should ask for again.
     bad: Mutex<HashSet<u32>>,
@@ -156,7 +197,8 @@ impl Shared {
             starts,
             total,
             client: Client::new(Duration::from_secs(15)).ok()?,
-            connections: Semaphore::new(CONNECTIONS),
+            wanted: Default::default(),
+            more: Notify::new(),
             connected: AtomicUsize::new(0),
             bad: Default::default(),
             found: Default::default(),
@@ -169,10 +211,10 @@ impl Shared {
         (self.s.sums.len() / 20) as u32
     }
 
-    /// The parts of files that a piece is made of: file, from, length.
-    fn parts(&self, piece: u32) -> Vec<(usize, u64, u64)> {
-        let from = piece as u64 * self.s.piece;
-        let to = (from + self.s.piece).min(self.total);
+    /// The parts of files that some pieces are made of: file, from, length.
+    fn parts(&self, first: u32, count: u32) -> Vec<(usize, u64, u64)> {
+        let from = first as u64 * self.s.piece;
+        let to = (from + count as u64 * self.s.piece).min(self.total);
         let mut out = vec![];
         // The first file that ends after `from`.
         let first = self.starts.partition_point(|s| *s <= from).max(1) - 1;
@@ -206,10 +248,97 @@ impl Shared {
         self.bad.lock().unwrap().contains(&piece)
     }
 
+    fn want(&self, piece: u32) -> Piece {
+        let mut w = self.wanted.lock().unwrap();
+        if let Some(p) = w.all.get(&piece).and_then(Weak::upgrade) {
+            return p;
+        }
+        let p = Piece::default();
+        w.all.retain(|_, p| p.strong_count() > 0);
+        w.all.insert(piece, Arc::downgrade(&p));
+        w.queue.insert(piece, Arc::downgrade(&p));
+        drop(w);
+        self.more.notify_one();
+        p
+    }
+
+    /// The next pieces in a row that somebody still waits for.
+    fn take(&self) -> Vec<(u32, Weak<Slot>)> {
+        let mut w = self.wanted.lock().unwrap();
+        w.queue.retain(|_, p| p.strong_count() > 0);
+        let most = (RUN / self.s.piece).max(1) as usize;
+        let mut run: Vec<(u32, Weak<Slot>)> = vec![];
+        while run.len() < most
+            && let Some((&n, _)) = w.queue.first_key_value()
+            && run.last().is_none_or(|(last, _)| last + 1 == n)
+        {
+            run.extend(w.queue.pop_first());
+        }
+        if !w.queue.is_empty() {
+            self.more.notify_one(); // for a colleague
+        }
+        run
+    }
+
+    /// One connection to the web server.
+    async fn work(self: Arc<Self>) {
+        loop {
+            self.more.notified().await;
+            // Questions arrive in a burst; a moment later they are neighbours.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            loop {
+                let run = self.take();
+                if run.is_empty() {
+                    break;
+                }
+                self.deliver(run).await;
+            }
+        }
+    }
+
+    async fn deliver(&self, run: Vec<(u32, Weak<Slot>)>) {
+        let together = match run.len() {
+            1 => None,
+            n => self.together(run[0].0, n as u32).await,
+        };
+        for (n, (piece, slot)) in run.into_iter().enumerate() {
+            let size = self.s.piece as usize;
+            let part = together
+                .as_ref()
+                .map(|d| &d[n * size..d.len().min((n + 1) * size)]);
+            let good = part.filter(|p| sha1(p) == *self.sum(piece));
+            let data = match good {
+                Some(p) => Some(Arc::new(p.to_vec())),
+                // Something is wrong here: look closer, one by one.
+                None if slot.strong_count() == 0 => continue,
+                None => self.fetch(piece).await,
+            };
+            if let Some(s) = slot.upgrade() {
+                s.set(data);
+            }
+        }
+    }
+
+    async fn together(&self, first: u32, count: u32) -> Option<Vec<u8>> {
+        let mut data = Vec::with_capacity(count as usize * self.s.piece as usize);
+        for (file, from, len) in self.parts(first, count) {
+            if self.s.files[file].pad {
+                data.resize(data.len() + len as usize, 0);
+            } else {
+                data.extend(self.part(file, from, len, 0).await.ok()?);
+            }
+        }
+        Some(data)
+    }
+
+    fn sum(&self, piece: u32) -> &[u8] {
+        &self.s.sums[piece as usize * 20..][..20]
+    }
+
     /// None: this piece cannot be had here.
     async fn fetch(&self, piece: u32) -> Option<Arc<Vec<u8>>> {
-        let want = &self.s.sums[piece as usize * 20..][..20];
-        let parts = self.parts(piece);
+        let want = self.sum(piece);
+        let parts = self.parts(piece, 1);
         let mut wrong = 0;
         let mut nap = 1;
         loop {
@@ -220,7 +349,6 @@ impl Shared {
                     data.resize(data.len() + len as usize, 0);
                     continue;
                 }
-                let _turn = self.connections.acquire().await.ok()?;
                 match self.part(file, from, len, wrong).await {
                     Ok(d) => data.extend_from_slice(&d),
                     Err(Miss::Gone) => {
@@ -412,7 +540,7 @@ async fn talk(c: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
             // A slow web server is no reason to hang up.
             let data = loop {
                 tokio::select! {
-                    d = piece.get_or_init(|| shared.fetch(index)) => break d.clone(),
+                    d = piece.get() => break d,
                     _ = alive.tick() => w.write_all(&[0; 4]).await?,
                 }
             };
@@ -435,7 +563,7 @@ async fn talk(c: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
     }
 }
 
-/// Read what is asked for, and begin to fetch it before it is its turn.
+/// Read what is asked for, and pass it on before it is its turn.
 async fn listen_to(
     mut r: OwnedReadHalf,
     shared: Arc<Shared>,
@@ -443,8 +571,7 @@ async fn listen_to(
 ) -> std::io::Result<()> {
     let wrong = || std::io::Error::from(std::io::ErrorKind::InvalidData);
     let mut ready: VecDeque<(u32, Piece)> = VecDeque::new();
-    // Fetches end together with the connection.
-    let mut early = tokio::task::JoinSet::new();
+    let keep = ((READY / shared.s.piece) as usize).max(READY_PIECES);
     let mut body = vec![];
     loop {
         let len = r.read_u32().await? as usize;
@@ -465,19 +592,14 @@ async fn listen_to(
         let piece = match known.map(|(_, p)| p.clone()) {
             Some(p) => p,
             None => {
-                let p = Piece::default();
-                let (s, q) = (shared.clone(), p.clone());
-                early.spawn(async move {
-                    q.get_or_init(|| s.fetch(index)).await;
-                });
+                let p = shared.want(index);
                 ready.push_back((index, p.clone()));
-                if ready.len() > READY {
+                if ready.len() > keep {
                     ready.pop_front();
                 }
                 p
             }
         };
-        while early.try_join_next().is_some() {}
         if tx.send((index, begin, size, piece)).await.is_err() {
             return Ok(());
         }
@@ -567,7 +689,7 @@ mod tests {
             (&["c"], 1, false),
         ];
         let s = shared(false, &files, 4, "http://x/");
-        let all: Vec<_> = (0..s.pieces()).map(|p| s.parts(p)).collect();
+        let all: Vec<_> = (0..s.pieces()).map(|p| s.parts(p, 1)).collect();
         assert_eq!(
             all,
             [
@@ -578,10 +700,25 @@ mod tests {
                 vec![(3, 8, 1), (4, 0, 1)],
             ]
         );
+        assert_eq!(s.parts(1, 2), [(0, 4, 1), (1, 0, 3), (3, 0, 4)]);
         s.lose(3);
         assert_eq!(
             (0..5).filter(|p| s.is_bad(*p)).collect::<Vec<_>>(),
             [2, 3, 4]
         );
+    }
+
+    #[test]
+    fn neighbours_go_together() {
+        let s = shared(true, &[(&["a"], 100 << 18, false)], 1 << 18, "http://x/");
+        let mut held: Vec<_> = [7, 5, 6, 9, 8, 4, 20].map(|p| s.want(p)).into();
+        assert!(
+            Arc::ptr_eq(&held[0], &s.want(7)),
+            "asked twice, fetched once"
+        );
+        let run = || s.take().iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(run(), [4, 5, 6, 7]); // one megabyte
+        held.remove(3); // nobody waits for 9 any more
+        assert_eq!((run(), run(), run()), (vec![8], vec![20], vec![]));
     }
 }

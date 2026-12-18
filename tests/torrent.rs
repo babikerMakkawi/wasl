@@ -201,6 +201,7 @@ async fn a_single_file_from_a_torrent_file() {
     let get = h.get(&s.link, None);
     let f = wait(get).await.unwrap();
     assert_eq!(f.path, h.out().join("film.mkv"));
+    assert!(!h.all.online().await, "nothing left to do there");
     same(&h.out(), &files);
     assert_eq!(all_in(&h.out()), ["film.mkv"]);
 }
@@ -258,6 +259,7 @@ async fn pause_continue_and_a_restart_of_the_program() {
     let p = until(&get, |p| p.received > 300_000).await;
     get.pause();
     assert_eq!(wait(get).await, Err(Error::Cancelled));
+    assert!(h.all.online().await, "it can go on at once");
     // While unfinished nothing carries the final name.
     assert!(!h.out().join("Holiday").exists() && h.out().join("Holiday.part").exists());
 

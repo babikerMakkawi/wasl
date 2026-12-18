@@ -689,6 +689,7 @@ impl Torrents {
         if let Some(s) = session {
             self.drop_from(&s, hash).await;
         }
+        self.settle().await;
         self.clean(hash);
     }
 
@@ -768,6 +769,22 @@ impl Torrents {
             .map_err(|e| trouble(&e))?;
         *s = Some(new.clone());
         Ok(new)
+    }
+
+    /// Nothing runs and nothing is paused: leave the network of people. The next
+    /// torrent joins it again.
+    async fn settle(&self) {
+        // Whoever starts now waits for this lock, and then gets a new one.
+        let mut session = self.session.lock().await;
+        let quiet = self.busy.lock().unwrap().is_empty() && self.kept.lock().unwrap().is_empty();
+        if quiet && let Some(s) = session.take() {
+            tokio::spawn(async move { s.stop().await });
+        }
+    }
+
+    /// Connected to the network of people?
+    pub async fn online(&self) -> bool {
+        self.session.lock().await.is_some()
     }
 
     async fn drop_from(&self, s: &Arc<Session>, hash: &str) {
@@ -917,6 +934,20 @@ pub struct ShareJob {
 }
 
 pub(crate) async fn get(
+    job: TorrentJob,
+    opts: Options,
+    tx: watch::Sender<Progress>,
+    stop: CancellationToken,
+) -> Result<Finished> {
+    let all = opts.torrents.clone();
+    let r = get_now(job, opts, tx, stop).await;
+    if let Some(all) = all {
+        all.settle().await;
+    }
+    r
+}
+
+async fn get_now(
     job: TorrentJob,
     opts: Options,
     tx: watch::Sender<Progress>,
@@ -1202,6 +1233,20 @@ fn map_of(n: usize, have: impl Fn(usize) -> bool) -> String {
 /// Give a finished torrent to others. The files are only read; if they were
 /// changed, nothing is shared.
 pub(crate) async fn share(
+    job: ShareJob,
+    opts: Options,
+    tx: watch::Sender<Progress>,
+    stop: CancellationToken,
+) -> Result<Finished> {
+    let all = opts.torrents.clone();
+    let r = share_now(job, opts, tx, stop).await;
+    if let Some(all) = all {
+        all.settle().await;
+    }
+    r
+}
+
+async fn share_now(
     job: ShareJob,
     opts: Options,
     tx: watch::Sender<Progress>,
