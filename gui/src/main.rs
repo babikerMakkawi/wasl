@@ -3,24 +3,28 @@
 
 #![windows_subsystem = "windows"]
 
+mod bridge;
 mod i18n;
 mod list;
 mod store;
 mod style;
+mod system;
 #[cfg(test)]
 mod ui_tests;
 mod view;
 
+use bridge::{Answer, Ask, Reply};
 use futures::{SinkExt, StreamExt};
 use i18n::Lang;
 use iced::widget::scrollable;
 use iced::{Event, Subscription, Task, Theme, event, keyboard, window};
 use list::{List, Status};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use store::{Look, Settings};
+use system::After;
 use tokio_util::sync::CancellationToken;
 use wasl::{Error, Finished, Job, Limiter, Options, Progress};
 
@@ -56,7 +60,10 @@ pub enum Msg {
     Submit,
     PastedInBox(String),
     Paste,
-    Pasted { text: Option<String>, in_box: bool },
+    Pasted {
+        text: Option<String>,
+        in_box: bool,
+    },
     ClipSeen(Option<String>),
     TakeOffer,
     DropOffer,
@@ -76,6 +83,10 @@ pub enum Msg {
     More(u64),
     NewLink(u64, String),
     UseNewLink(u64),
+    StartNow(u64),
+    Print(u64, String),
+    CheckPrint(u64),
+    Compared(u64, Option<String>),
     // The list
     Show(Filter),
     Search(String),
@@ -90,13 +101,25 @@ pub enum Msg {
     PickFolder,
     FolderPicked(Option<PathBuf>),
     SystemLook(iced::theme::Mode),
+    Connect,
+    ShowExtension,
+    SetAfter(After),
+    /// One second of the countdown before sleeping or shutting down.
+    Second,
+    StopCountdown,
+    // Browsers and a second start
+    Bridge(Ask, Reply),
+    /// A browser has waited long enough for an answer.
+    HoldOver(u64),
     // The window
     Opened(window::Id),
+    Handle(u64),
     Focused,
+    Unfocused,
+    Dropped(PathBuf),
     Resized(f32),
     Escape,
     FindKey,
-    Called,
     Tick,
     NoticeOver(u64),
     AskClose,
@@ -127,6 +150,20 @@ pub struct App {
     pub ask_close: bool,
     pub closing: bool,
     window: Option<window::Id>,
+    /// The window as Windows knows it, for the taskbar.
+    raw_window: Option<u64>,
+    focused: bool,
+    awake: bool,
+    bar: system::Bar,
+    /// Fingerprints being typed, and files being compared right now.
+    pub prints: HashMap<u64, String>,
+    pub checking: HashSet<u64>,
+    /// Downloads a browser still holds. True: new in our list.
+    holds: HashMap<u64, (Reply, bool)>,
+    pub connected: bool,
+    pub after: After,
+    /// Seconds until the computer sleeps or shuts down.
+    pub countdown: Option<u8>,
     limiter: Arc<Limiter>,
     pub logo: iced::widget::image::Handle,
     light: Theme,
@@ -137,12 +174,21 @@ pub struct App {
 static ONLY_ONE: OnceLock<std::fs::File> = OnceLock::new();
 
 fn main() -> iced::Result {
-    match store::only_one(&store::home()) {
+    let home = store::home();
+    if bridge::started_by_browser() {
+        let _ = bridge::host(&home, &mut std::io::stdin(), &mut std::io::stdout());
+        return Ok(());
+    }
+    match store::only_one(&home) {
         Ok(Some(f)) => {
             let _ = ONLY_ONE.set(f);
+            bridge::refresh(&home);
         }
-        Ok(None) => return Ok(()), // the open window comes forward instead
-        Err(_) => {}               // no lock, but still better than no window
+        Ok(None) => {
+            bridge::call_window(&home);
+            return Ok(());
+        }
+        Err(_) => {} // no lock, but still better than no window
     }
     iced::application(App::new, App::update, view::window)
         .title(App::title)
@@ -199,6 +245,8 @@ fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
     match e {
         Event::Window(window::Event::Opened { .. }) => Some(Msg::Opened(id)),
         Event::Window(window::Event::Focused) => Some(Msg::Focused),
+        Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),
+        Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
         Event::Window(window::Event::Resized(s)) => Some(Msg::Resized(s.width)),
         Event::Window(window::Event::CloseRequested) => Some(Msg::AskClose),
         Event::Keyboard(keyboard::Event::KeyPressed {
@@ -222,18 +270,6 @@ fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
         }
         _ => None,
     }
-}
-
-/// Emits when a second start asks for this window.
-fn calls() -> impl futures::Stream<Item = Msg> {
-    futures::stream::unfold(store::home(), |home| async move {
-        loop {
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            if store::was_called(&home) {
-                return Some((Msg::Called, home));
-            }
-        }
-    })
 }
 
 fn ticks() -> impl futures::Stream<Item = Msg> {
@@ -272,10 +308,21 @@ impl App {
             ask_close: false,
             closing: false,
             window: None,
+            raw_window: None,
+            focused: true,
+            awake: false,
+            bar: system::Bar::Off,
+            prints: HashMap::new(),
+            checking: HashSet::new(),
+            holds: HashMap::new(),
+            connected: false,
+            after: After::Nothing,
+            countdown: None,
             logo: iced::widget::image::Handle::from_rgba(64, 64, LOGO),
             light: style::LIGHT.theme(),
             dark: style::DARK.theme(),
         };
+        app.connected = bridge::connected(&app.home);
         app.apply_limit();
         let start = app.start_ready();
         let boot = Task::batch([
@@ -330,7 +377,7 @@ impl App {
         Subscription::batch([
             event::listen_with(on_event),
             iced::system::theme_changes().map(Msg::SystemLook),
-            Subscription::run(calls),
+            Subscription::run(bridge::serve),
             Subscription::run(ticks),
         ])
     }
@@ -341,11 +388,18 @@ impl App {
         self.limiter.set(self.settings.limit.map(|mb| mb << 20));
     }
 
+    /// May the queue run at this hour?
+    pub fn open_hours(&self) -> bool {
+        let h = self.settings.hours;
+        h.is_none_or(|h| system::open_at(h, system::hour()))
+    }
+
     /// Fill the free places from the queue.
     fn start_ready(&mut self) -> Task<Msg> {
         let mut tasks = vec![];
+        let open = self.open_hours();
         while !self.closing
-            && let Some((id, job, stop)) = self.list.start_next(self.settings.at_once)
+            && let Some((id, job, stop)) = self.list.start_next(self.settings.at_once, open)
         {
             let Some(item) = self.list.get(id) else {
                 continue;
@@ -353,6 +407,9 @@ impl App {
             let mut opts = Options {
                 dir: item.dir.clone(),
                 allow_html: item.allow_html,
+                sha256: item.sha256.clone(),
+                session: item.session.clone(),
+                folder_for: self.settings.sort.then_some(list::folder_for as _),
                 limiter: Some(self.limiter.clone()),
                 ..Default::default()
             };
@@ -394,7 +451,7 @@ impl App {
         }
         let n = links
             .iter()
-            .filter(|l| self.list.add(l, &self.settings.dir))
+            .filter(|l| self.list.add(l, &self.settings.dir).is_some())
             .count();
         self.offer.retain(|o| !links.contains(o));
         let told = match n {
@@ -410,6 +467,110 @@ impl App {
             self.changed(),
             iced::widget::operation::snap_to(view::CARDS, scrollable::RelativeOffset::START),
         ])
+    }
+
+    /// A browser offers a download. It starts right away, and the browser hears
+    /// "accepted" only when the site really gives us the file.
+    fn add_from_browser(&mut self, o: bridge::Offer, reply: Reply) -> Task<Msg> {
+        let links = list::only_links(&o.url);
+        let [link] = links.as_slice() else {
+            reply.send(Answer::refused("invalid_url"));
+            return Task::none();
+        };
+        if self.closing {
+            reply.send(Answer::refused("closing"));
+            return Task::none();
+        }
+        let (id, new) = match self.list.with_link(link) {
+            Some(i) if matches!(i.status, Status::Running | Status::Queued) => {
+                reply.send(Answer::Accepted); // it is already on its way
+                return Task::none();
+            }
+            // The browser may have what was missing, a sign-in for example.
+            Some(i) => (i.id, false),
+            None => match self.list.add(link, &self.settings.dir) {
+                Some(id) => (id, true),
+                None => return Task::none(),
+            },
+        };
+        if let Some(i) = self.list.get_mut(id) {
+            i.session = o.session();
+        }
+        self.list.start_now(id);
+        self.holds.insert(id, (reply, new));
+        self.offer.retain(|o| o != link);
+        self.filter = Filter::All;
+        let late = Task::future(async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Msg::HoldOver(id)
+        });
+        Task::batch([late, self.changed()])
+    }
+
+    /// Give the download back to the browser.
+    fn refuse(&mut self, id: u64, code: &str) {
+        if let Some((reply, new)) = self.holds.remove(&id) {
+            reply.send(Answer::refused(code));
+            if new {
+                self.list.remove(id);
+            }
+        }
+    }
+
+    /// Compare a finished file with the fingerprint the person gave.
+    fn compare(&mut self, id: u64) -> Task<Msg> {
+        let Some(path) = self.list.get(id).and_then(|i| i.path.clone()) else {
+            return Task::none();
+        };
+        self.checking.insert(id);
+        Task::future(async move {
+            let sum = tokio::task::spawn_blocking(move || wasl::storage::sha256_file(&path));
+            Msg::Compared(id, sum.await.ok().and_then(|r| r.ok()))
+        })
+    }
+
+    /// The last download is over: tell the person, and do what they chose.
+    fn all_done(&mut self) -> Task<Msg> {
+        let mut tasks = vec![];
+        if !self.focused
+            && let Some(w) = self.window
+        {
+            // The taskbar button lights up. No sound, no pop-up.
+            let calm = Some(window::UserAttention::Informational);
+            tasks.push(window::request_user_attention(w, calm));
+        }
+        if self.after != After::Nothing && self.countdown.is_none() {
+            self.countdown = Some(60);
+            tasks.push(second());
+        }
+        Task::batch(tasks)
+    }
+
+    /// Keep the computer awake and the taskbar up to date. Windows is only
+    /// asked when something changed.
+    fn tell_system(&mut self) {
+        let Some(window) = self.raw_window else {
+            return;
+        };
+        let live = || self.list.items.iter().filter_map(|i| i.live.as_ref());
+        let offline = |l: &list::Live| l.progress.phase == wasl::Phase::WaitingForInternet;
+        let moving = live().any(|l| !offline(l));
+        // Without internet there is nothing to stay awake for.
+        let awake = self.settings.keep_awake && moving;
+        let bar = match self.list.total().0 {
+            _ if live().next().is_none() => system::Bar::Off,
+            None => system::Bar::Busy,
+            Some(s) if moving => system::Bar::Share((s * 1000.0) as u16),
+            Some(s) => system::Bar::Waiting((s * 1000.0) as u16),
+        };
+        if awake != self.awake {
+            self.awake = awake;
+            system::keep_awake(awake);
+        }
+        if bar != self.bar {
+            self.bar = bar;
+            system::taskbar(window, bar);
+        }
     }
 
     /// Open a finished file, or say that it is gone.
@@ -439,13 +600,19 @@ impl App {
     // ------------------------------------------------------------- update
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
+        let next = self.handle(msg);
+        self.tell_system();
+        next
+    }
+
+    fn handle(&mut self, msg: Msg) -> Task<Msg> {
         let t = i18n::t(self.settings.lang);
         match msg {
             Msg::Typed(s) => self.paste = s,
             Msg::Submit => {
                 if self.paste.trim().is_empty() {
                     // The button works with a copied link too.
-                    return self.update(Msg::Paste);
+                    return self.handle(Msg::Paste);
                 }
                 let links = list::typed_links(&self.paste);
                 if !links.is_empty() {
@@ -491,11 +658,29 @@ impl App {
             Msg::DropOffer => self.offer.clear(),
 
             Msg::Progress(id, p) => {
+                // A path means: the site answered with the real file.
+                if p.path.is_some()
+                    && let Some((reply, _)) = self.holds.remove(&id)
+                {
+                    reply.send(Answer::Accepted);
+                }
                 if self.list.progress(id, p) {
                     return self.save();
                 }
             }
             Msg::Ended(id, r) => {
+                match &r {
+                    Err(e) if *e != Error::Cancelled && self.holds.contains_key(&id) => {
+                        self.list.ended(id, r.clone());
+                        self.refuse(id, e.code());
+                        return self.changed();
+                    }
+                    _ => {
+                        if let Some((reply, _)) = self.holds.remove(&id) {
+                            reply.send(Answer::Accepted);
+                        }
+                    }
+                }
                 self.list.ended(id, r);
                 if self.closing {
                     if self.list.running() == 0 {
@@ -506,7 +691,16 @@ impl App {
                 if self.list.get(id).is_none_or(|i| i.finished()) && self.more == Some(id) {
                     self.more = None;
                 }
-                return self.changed();
+                let mut next = vec![self.changed()];
+                let i = self.list.get(id);
+                if i.is_some_and(|i| i.finished() && !i.verified && i.sha256.is_some()) {
+                    next.push(self.compare(id));
+                }
+                let over = self.list.get(id).is_some_and(|i| i.finished());
+                if over && self.list.running() + self.list.waiting() == 0 {
+                    next.push(self.all_done());
+                }
+                return Task::batch(next);
             }
 
             Msg::Pause(id) => {
@@ -516,8 +710,46 @@ impl App {
                 return self.changed();
             }
             Msg::Resume(id) => {
-                self.list.resume(id);
+                if self.open_hours() {
+                    self.list.resume(id);
+                } else {
+                    self.list.start_now(id); // asked for by hand
+                }
                 return self.changed();
+            }
+            Msg::StartNow(id) => {
+                self.list.start_now(id);
+                return self.changed();
+            }
+            Msg::Print(id, s) => {
+                self.prints.insert(id, s);
+            }
+            Msg::CheckPrint(id) => {
+                let typed = self.prints.get(&id).map_or("", |s| s);
+                let Some(print) = list::fingerprint_in(typed) else {
+                    return self.say(t.not_a_print);
+                };
+                let Some(i) = self.list.get_mut(id) else {
+                    return Task::none();
+                };
+                i.sha256 = Some(print);
+                let finished = i.finished();
+                self.prints.remove(&id);
+                let next = if finished {
+                    self.compare(id)
+                } else {
+                    self.say(t.print_kept)
+                };
+                return Task::batch([next, self.save()]);
+            }
+            Msg::Compared(id, sum) => {
+                self.checking.remove(&id);
+                let Some(sum) = sum else {
+                    return self.say(t.file_missing);
+                };
+                let want = self.list.get(id).and_then(|i| i.sha256.clone());
+                self.list.checked(id, want.as_deref() == Some(sum.as_str()));
+                return self.save();
             }
             Msg::Restart(id) => {
                 self.more = None;
@@ -623,8 +855,72 @@ impl App {
             Msg::FolderPicked(None) => {}
             Msg::SystemLook(m) => self.system_dark = m == iced::theme::Mode::Dark,
 
-            Msg::Opened(id) => self.window = Some(id),
+            Msg::Connect => match bridge::connect(&self.home) {
+                Ok(()) => self.connected = true,
+                Err(_) => return self.say(t.connect_failed),
+            },
+            Msg::ShowExtension => {
+                let _ = open::that_detached(bridge::extension_folder(&self.home));
+            }
+            Msg::SetAfter(a) => {
+                self.after = a;
+                self.countdown = None;
+            }
+            Msg::Second => {
+                let busy = self.list.running() + self.list.waiting() > 0;
+                match self.countdown {
+                    None => {}
+                    Some(_) if busy || self.closing => self.countdown = None,
+                    Some(0) => {
+                        self.countdown = None;
+                        let what = std::mem::take(&mut self.after);
+                        let saved = self.save();
+                        what.act();
+                        return saved;
+                    }
+                    Some(n) => {
+                        self.countdown = Some(n - 1);
+                        return second();
+                    }
+                }
+            }
+            Msg::StopCountdown => {
+                self.countdown = None;
+                self.after = After::Nothing;
+            }
+
+            Msg::Bridge(ask, reply) => match ask {
+                Ask::Hello => reply.send(Answer::ok()),
+                Ask::Show => {
+                    reply.send(Answer::ok());
+                    if let Some(w) = self.window {
+                        return Task::batch([window::minimize(w, false), window::gain_focus(w)]);
+                    }
+                }
+                Ask::Add(o) => return self.add_from_browser(o, reply),
+            },
+            Msg::HoldOver(id) => {
+                if self.holds.contains_key(&id) {
+                    self.refuse(id, "too_slow");
+                    return self.changed();
+                }
+            }
+
+            Msg::Opened(id) => {
+                self.window = Some(id);
+                return window::raw_id::<Msg>(id).map(Msg::Handle);
+            }
+            Msg::Handle(h) => self.raw_window = Some(h),
+            Msg::Unfocused => self.focused = false,
+            Msg::Dropped(p) => {
+                // A text file with links, or a Windows "internet shortcut".
+                let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= 1 << 20);
+                let text = small.then(|| std::fs::read(&p).ok()).flatten();
+                let text = String::from_utf8_lossy(&text.unwrap_or_default()).into_owned();
+                return self.add(&list::links_in(&text.replace("URL=", " ")));
+            }
             Msg::Focused => {
+                self.focused = true;
                 if self.settings.watch_clipboard {
                     return iced::clipboard::read().map(Msg::ClipSeen);
                 }
@@ -642,12 +938,13 @@ impl App {
                 }
             }
             Msg::FindKey => return iced::widget::operation::focus(SEARCH_BOX),
-            Msg::Called => {
-                if let Some(w) = self.window {
-                    return Task::batch([window::minimize(w, false), window::gain_focus(w)]);
-                }
-            }
             Msg::Tick => {
+                if self.settings.hours.is_some() {
+                    if !self.open_hours() {
+                        self.list.hours_over();
+                    }
+                    return self.changed();
+                }
                 // Numbers for the next start; the journals know the pieces.
                 if self.list.running() > 0 {
                     return self.save();
@@ -678,6 +975,13 @@ impl App {
         }
         Task::none()
     }
+}
+
+fn second() -> Task<Msg> {
+    Task::future(async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        Msg::Second
+    })
 }
 
 /// Show a file in its folder, selected.

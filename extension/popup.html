@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --back: light-dark(#f6f7f9, #0f1115);
+        --card: light-dark(#ffffff, #171a21);
+        --edge: light-dark(#e4e6eb, #2a2f3a);
+        --text: light-dark(#16181d, #eceef2);
+        --muted: light-dark(#5f6675, #a3aab8);
+        --accent: light-dark(#4f5bd5, #7c86ff);
+        --good: light-dark(#0b7a3b, #3dd68c);
+        --bad: light-dark(#c9252b, #ff6b6b);
+      }
+      body {
+        width: 300px;
+        margin: 0;
+        padding: 16px;
+        box-sizing: border-box;
+        background: var(--back);
+        color: var(--text);
+        font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      header img {
+        width: 24px;
+        height: 24px;
+      }
+      #state {
+        margin: 10px 0 14px;
+        color: var(--muted);
+      }
+      #state.good {
+        color: var(--good);
+      }
+      #state.bad {
+        color: var(--bad);
+      }
+      label {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 12px;
+        margin-top: 8px;
+        background: var(--card);
+        border: 1px solid var(--edge);
+        border-radius: 10px;
+      }
+      input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        accent-color: var(--accent);
+      }
+      select {
+        font: inherit;
+        padding: 4px 6px;
+      }
+      p {
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header><img src="icon.png" alt="" /><span data-t="name"></span></header>
+    <div id="state" role="status" data-t="looking"></div>
+    <label><span data-t="send"></span><input type="checkbox" id="on" /></label>
+    <label
+      ><span data-t="from"></span
+      ><select id="min">
+        <option value="0" data-t="any"></option>
+        <option value="1048576">1 MB</option>
+        <option value="8388608">8 MB</option>
+        <option value="52428800">50 MB</option>
+      </select></label
+    >
+    <p data-t="privacy"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

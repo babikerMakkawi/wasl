@@ -58,6 +58,15 @@ pub struct Item {
     /// A fresh link the engine has not taken over yet.
     #[serde(default)]
     pub new_link: Option<String>,
+    /// The fingerprint the person gave, to be compared with the file.
+    #[serde(default)]
+    pub sha256: Option<String>,
+    /// Cookies and such from the browser. In memory only, never saved.
+    #[serde(skip)]
+    pub session: wasl::net::Session,
+    /// The person wants it now: before the queue and outside its hours.
+    #[serde(skip)]
+    pub urgent: bool,
     #[serde(skip)]
     pub live: Option<Live>,
 }
@@ -155,10 +164,10 @@ impl List {
         self.items.iter_mut().find(|i| i.id == id)
     }
 
-    /// False if the link is already waiting or downloading here.
-    pub fn add(&mut self, link: &str, dir: &Path) -> bool {
+    /// None if the link is already waiting or downloading here.
+    pub fn add(&mut self, link: &str, dir: &Path) -> Option<u64> {
         if self.has(link) {
-            return false;
+            return None;
         }
         self.next_id += 1;
         self.items.push(Item {
@@ -175,14 +184,22 @@ impl List {
             finished_at: None,
             allow_html: false,
             new_link: None,
+            sha256: None,
+            session: Default::default(),
+            urgent: false,
             live: None,
         });
-        true
+        Some(self.next_id)
+    }
+
+    /// The unfinished download of this link.
+    pub fn with_link(&self, link: &str) -> Option<&Item> {
+        self.items.iter().find(|i| i.link == link && !i.finished())
     }
 
     /// A finished download does not count: people may want the file again.
     pub fn has(&self, link: &str) -> bool {
-        self.items.iter().any(|i| i.link == link && !i.finished())
+        self.with_link(link).is_some()
     }
 
     /// After a start: what was running runs again, or waits for the person.
@@ -208,14 +225,20 @@ impl List {
     }
 
     /// The next one to start, if there is a free place. Marks it as running.
-    pub fn start_next(&mut self, places: usize) -> Option<(u64, Job, CancellationToken)> {
-        if self.running() >= places {
-            return None;
-        }
-        let i = self
+    /// An urgent one needs no place and does not care about the hours.
+    pub fn start_next(
+        &mut self,
+        places: usize,
+        open: bool,
+    ) -> Option<(u64, Job, CancellationToken)> {
+        let free = open && self.running() < places;
+        let waits = |i: &Item| i.status == Status::Queued && i.live.is_none();
+        let at = self
             .items
-            .iter_mut()
-            .find(|i| i.status == Status::Queued && i.live.is_none())?;
+            .iter()
+            .position(|i| waits(i) && i.urgent)
+            .or_else(|| self.items.iter().position(waits).filter(|_| free))?;
+        let i = &mut self.items[at];
         let job = i.job();
         if matches!(job, Job::Get(_)) {
             i.wipe(); // parts nobody can continue
@@ -304,6 +327,42 @@ impl List {
         }
     }
 
+    /// "Start now"
+    pub fn start_now(&mut self, id: u64) {
+        self.resume(id);
+        if let Some(i) = self.get_mut(id) {
+            i.urgent = true;
+        }
+    }
+
+    /// The hours are over: what the person did not ask for by hand waits.
+    pub fn hours_over(&mut self) {
+        for i in &mut self.items {
+            if i.status == Status::Running && !i.urgent && !i.loses_everything() {
+                i.stop(Then::Queue);
+                i.status = Status::Queued;
+            }
+        }
+    }
+
+    /// The result of comparing a finished file with its fingerprint.
+    pub fn checked(&mut self, id: u64, same: bool) {
+        let Some(i) = self.get_mut(id).filter(|i| i.finished()) else {
+            return;
+        };
+        i.verified = same;
+        if !same {
+            let e = Error::HashMismatch {
+                expected: String::new(),
+                actual: String::new(),
+            };
+            i.status = Status::Problem {
+                code: e.code().into(),
+                text: e.to_string(),
+            };
+        }
+    }
+
     /// False if pausing would lose everything.
     pub fn pause(&mut self, id: u64) -> bool {
         let Some(i) = self.get_mut(id) else {
@@ -315,6 +374,7 @@ impl List {
         if matches!(i.status, Status::Running | Status::Queued) {
             i.stop(Then::Pause);
             i.status = Status::Paused;
+            i.urgent = false;
         }
         true
     }
@@ -398,27 +458,61 @@ impl List {
     }
 }
 
-/// Every web link in a text, for example one per line.
+/// Every web link in a text, for example one per line. A part such as
+/// `[01-20]` stands for a row of files.
 pub fn links_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for w in text.split_whitespace().take(5000) {
-        if let Some(l) = as_link(w)
-            && !out.contains(&l)
-        {
-            out.push(l);
+        if as_link(w).is_none() {
+            continue;
+        }
+        for l in row_of(w).unwrap_or_else(|| vec![w.to_string()]) {
+            if !out.contains(&l) {
+                out.push(l);
+            }
         }
     }
     out
 }
 
+/// "a[08-10].zip" -> a08.zip, a09.zip, a10.zip. At most 1000 at a time.
+fn row_of(w: &str) -> Option<Vec<String>> {
+    // Not before the path: [1-2] could be part of a strange address.
+    let path = w
+        .find("://")
+        .and_then(|i| w[i + 3..].find('/').map(|j| i + 3 + j))?;
+    let open = path + w[path..].find('[')?;
+    let close = open + w[open..].find(']')?;
+    let (a, b) = w[open + 1..close].split_once('-')?;
+    let number = |s: &str| {
+        let ok = (1..=9).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+        ok.then(|| s.parse::<u32>().ok()).flatten()
+    };
+    let (from, to) = (number(a)?, number(b)?);
+    if from > to || to - from >= 1000 {
+        return None;
+    }
+    let wide = if a.starts_with('0') { a.len() } else { 1 };
+    let name = |n| format!("{}{n:0wide$}{}", &w[..open], &w[close + 1..]);
+    Some((from..=to).map(name).collect())
+}
+
+/// A SHA-256 in whatever a site shows: "SHA256: ABC...", "abc... *file.iso".
+pub fn fingerprint_in(text: &str) -> Option<String> {
+    let mut all = text
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|w| w.len() == 64);
+    let one = all.next()?.to_ascii_lowercase();
+    all.next().is_none().then_some(one) // two would be ambiguous
+}
+
 /// A text that is nothing but links, like one copied from an address bar.
 pub fn only_links(text: &str) -> Vec<String> {
-    let l = links_in(text);
-    if l.len() == text.split_whitespace().count() {
-        l
-    } else {
-        vec![]
-    }
+    let all: Option<Vec<String>> = text.split_whitespace().take(5000).map(as_link).collect();
+    let mut all = all.unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|l| seen.insert(l.clone()));
+    all
 }
 
 fn as_link(w: &str) -> Option<String> {
@@ -434,7 +528,24 @@ pub fn typed_links(text: &str) -> Vec<String> {
     if !l.is_empty() || !word {
         return l;
     }
-    as_link(&format!("https://{t}")).into_iter().collect()
+    links_in(&format!("https://{t}"))
+}
+
+/// The folder for a kind of file, if the person wants them sorted.
+pub fn folder_for(name: &str) -> Option<String> {
+    let kind = crate::style::file_type(name, false).0;
+    use crate::style::icon;
+    let folder = match kind {
+        icon::VIDEO => "Video",
+        icon::MUSIC => "Music",
+        icon::ARCHIVE => "Archives",
+        icon::IMAGE => "Images",
+        icon::DOCUMENT => "Documents",
+        icon::APP => "Programs",
+        icon::DISC => "Disc images",
+        _ => return None,
+    };
+    Some(folder.into())
 }
 
 #[cfg(test)]
@@ -480,6 +591,19 @@ mod tests {
             assert!(typed_links(bad).is_empty(), "{bad}");
         }
         assert_eq!(
+            links_in("https://a.com/p[08-10].zip?x=1"),
+            ["08", "09", "10"].map(|n| format!("https://a.com/p{n}.zip?x=1"))
+        );
+        assert_eq!(typed_links("a.com/[1-12].jpg").len(), 12);
+        for one in [
+            "https://a.com/[x-y].zip",
+            "https://a.com/[5-1]",
+            "https://a.com/[0-99999]",
+        ] {
+            assert_eq!(links_in(one), [one]);
+        }
+        assert_eq!(only_links("https://a.com/[1-3]").len(), 1);
+        assert_eq!(
             name_of("https://a.com/d/%D9%85%D9%84%D9%81.zip?k=1"),
             "ملف.zip"
         );
@@ -491,21 +615,78 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut l = List::default();
         for i in 0..4 {
-            assert!(l.add(&format!("https://a.com/{i}"), d.path()));
+            assert!(l.add(&format!("https://a.com/{i}"), d.path()).is_some());
         }
-        assert!(!l.add("https://a.com/0", d.path()));
-        let (a, ..) = l.start_next(2).unwrap();
-        let (b, ..) = l.start_next(2).unwrap();
-        assert!(l.start_next(2).is_none());
+        assert!(l.add("https://a.com/0", d.path()).is_none());
+        let (a, ..) = l.start_next(2, true).unwrap();
+        let (b, ..) = l.start_next(2, true).unwrap();
+        assert!(l.start_next(2, true).is_none());
         assert_eq!((l.running(), l.waiting()), (2, 2));
         l.ended(a, done(&d.path().join("0")));
         assert!(l.get(a).unwrap().finished());
-        assert!(l.start_next(2).is_some());
+        assert!(l.start_next(2, true).is_some());
         l.ended(b, Err(Error::NotFound));
         let s = &l.get(b).unwrap().status;
         assert!(matches!(s, Status::Problem { code, .. } if code == "not_found"));
         // A finished link may be added again.
-        assert!(l.add("https://a.com/0", d.path()));
+        assert!(l.add("https://a.com/0", d.path()).is_some());
+    }
+
+    #[test]
+    fn fingerprints_are_found_in_any_dress() {
+        let h = "ab".repeat(32);
+        for t in [
+            h.clone(),
+            format!("SHA256: {}", h.to_uppercase()),
+            format!("{h} *file.iso"),
+            format!("sha256:{h}"),
+        ] {
+            assert_eq!(fingerprint_in(&t).as_deref(), Some(h.as_str()), "{t}");
+        }
+        assert_eq!(fingerprint_in(&"a".repeat(40)), None);
+        assert_eq!(fingerprint_in(&format!("{h} {h}")), None);
+    }
+
+    #[test]
+    fn urgent_ones_do_not_wait_for_places_or_hours() {
+        let d = tempfile::tempdir().unwrap();
+        let mut l = List::default();
+        let ids: Vec<u64> = (0..4)
+            .map(|i| l.add(&format!("https://a.com/{i}"), d.path()).unwrap())
+            .collect();
+        assert!(l.start_next(1, false).is_none(), "outside the hours");
+        assert_eq!(l.start_next(1, true).unwrap().0, ids[0]);
+        l.start_now(ids[3]);
+        assert_eq!(l.start_next(1, false).unwrap().0, ids[3]);
+        assert!(l.start_next(1, true).is_none());
+        l.hours_over();
+        assert_eq!(l.get(ids[0]).unwrap().status, Status::Queued);
+        assert_eq!(l.get(ids[3]).unwrap().status, Status::Running);
+        l.ended(ids[0], Err(Error::Cancelled));
+        assert!(l.start_next(5, false).is_none());
+        // Cookies and haste are not written down.
+        l.get_mut(ids[3]).unwrap().session.headers = vec![("Cookie".into(), "secret=1".into())];
+        let text = serde_json::to_string(&l).unwrap();
+        assert!(!text.contains("secret") && !text.contains("urgent"));
+    }
+
+    #[test]
+    fn a_wrong_fingerprint_is_a_problem() {
+        let d = tempfile::tempdir().unwrap();
+        let mut l = List::default();
+        let id = l.add("https://a.com/a", d.path()).unwrap();
+        l.checked(id, true);
+        assert!(!l.get(id).unwrap().verified, "only finished files count");
+        l.start_next(1, true).unwrap();
+        l.ended(id, done(&d.path().join("a")));
+        l.checked(id, true);
+        assert!(l.get(id).unwrap().verified);
+        l.checked(id, false);
+        let i = l.get(id).unwrap();
+        assert!(
+            !i.verified
+                && matches!(&i.status, Status::Problem { code, .. } if code == "hash_mismatch")
+        );
     }
 
     #[test]
@@ -514,15 +695,15 @@ mod tests {
         let p = d.path().join("a.zip");
         let mut l = List::default();
         l.add("https://a.com/a.zip", d.path());
-        let (id, _, stop) = l.start_next(1).unwrap();
+        let (id, _, stop) = l.start_next(1, true).unwrap();
         assert!(l.progress(id, moving(&p, true)), "a new path is saved");
         assert!(!l.progress(id, moving(&p, true)));
         parts(&p);
         assert!(l.pause(id) && stop.is_cancelled());
         l.resume(id);
-        assert!(l.start_next(9).is_none(), "still stopping");
+        assert!(l.start_next(9, true).is_none(), "still stopping");
         l.ended(id, Err(Error::Cancelled));
-        let (_, job, _) = l.start_next(1).unwrap();
+        let (_, job, _) = l.start_next(1, true).unwrap();
         assert!(matches!(job, Job::Resume { file, new_link: None } if file == p));
     }
 
@@ -532,19 +713,19 @@ mod tests {
         let p = d.path().join("a.zip");
         let mut l = List::default();
         l.add("https://a.com/a.zip", d.path());
-        let (id, ..) = l.start_next(1).unwrap();
+        let (id, ..) = l.start_next(1, true).unwrap();
         l.progress(id, moving(&p, true));
         parts(&p);
         l.ended(id, Err(Error::LinkExpired));
         let new = "https://b.com/new";
         l.resume_with(id, new);
         for _ in 0..2 {
-            let (_, job, _) = l.start_next(1).unwrap();
+            let (_, job, _) = l.start_next(1, true).unwrap();
             assert!(matches!(job, Job::Resume { new_link: Some(n), .. } if n == new));
             l.ended(id, Err(Error::Unreachable("x".into())));
             l.resume(id);
         }
-        l.start_next(1).unwrap();
+        l.start_next(1, true).unwrap();
         l.progress(id, moving(&p, true));
         assert_eq!(l.get(id).unwrap().new_link, None);
     }
@@ -555,7 +736,7 @@ mod tests {
         let p = d.path().join("a.zip");
         let mut l = List::default();
         l.add("https://a.com/a.zip", d.path());
-        let (id, ..) = l.start_next(1).unwrap();
+        let (id, ..) = l.start_next(1, true).unwrap();
         l.progress(id, moving(&p, true));
         parts(&p);
         l.restart(id, false);
@@ -564,7 +745,7 @@ mod tests {
         assert!(!storage::part_path(&p).exists() && !storage::journal_path(&p).exists());
         assert_eq!(l.get(id).unwrap().path, None);
 
-        l.start_next(1).unwrap();
+        l.start_next(1, true).unwrap();
         l.progress(id, moving(&p, true));
         parts(&p);
         l.remove(id);
@@ -575,7 +756,7 @@ mod tests {
         // A finished file stays, and so do the parts of another download
         // that uses the same name.
         l.add("https://a.com/a.zip", d.path());
-        let (id, ..) = l.start_next(1).unwrap();
+        let (id, ..) = l.start_next(1, true).unwrap();
         std::fs::write(&p, "12345").unwrap();
         l.ended(id, done(&p));
         parts(&p);
@@ -588,7 +769,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut l = List::default();
         l.add("https://a.com/a.zip", d.path());
-        let (id, _, stop) = l.start_next(1).unwrap();
+        let (id, _, stop) = l.start_next(1, true).unwrap();
         l.progress(id, moving(&d.path().join("a.zip"), false));
         assert!(!l.pause(id));
         l.pause_all();
@@ -602,7 +783,7 @@ mod tests {
         let mut l = List::default();
         l.add("https://a.com/a", d.path());
         l.add("https://a.com/b", d.path());
-        let (id, ..) = l.start_next(1).unwrap();
+        let (id, ..) = l.start_next(1, true).unwrap();
         l.stop_all();
         l.ended(id, Err(Error::Cancelled));
         let text = serde_json::to_string(&l).unwrap();

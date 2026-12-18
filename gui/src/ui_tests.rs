@@ -368,3 +368,195 @@ fn every_state_is_drawn() {
         d.picture("states-dark");
     });
 }
+
+fn offer(url: &str) -> bridge::Offer {
+    bridge::Offer {
+        url: url.into(),
+        cookies: "id=secret".into(),
+        ..Default::default()
+    }
+}
+
+impl Desk {
+    /// A browser offers a download. Returns its id and the way to the answer.
+    fn offered(&mut self, url: &str) -> (Option<u64>, tokio::sync::oneshot::Receiver<Answer>) {
+        let (reply, answer) = Reply::new();
+        self.say(Msg::Bridge(Ask::Add(offer(url)), reply));
+        (self.app.list.with_link(url).map(|i| i.id), answer)
+    }
+}
+
+#[test]
+fn a_browser_hears_accepted_only_when_the_file_comes() {
+    let url = "https://example.com/film.mkv";
+    let mut d = Desk::new(Lang::En);
+    d.app.settings.at_once = 1;
+    d.app.settings.hours = Some((system::hour() + 1, system::hour() + 1)).map(|(a, _)| {
+        let a = a % 24;
+        (a, (a + 1) % 24) // closed right now
+    });
+    d.add("waiting.zip");
+    let (id, mut answer) = d.offered(url);
+    let id = id.unwrap();
+    // Somebody just clicked on it, so it does not wait for a place or an hour.
+    assert_eq!(d.item(id).status, Status::Running);
+    assert_eq!(d.item(id).session.headers[0].1, "id=secret");
+    d.say(Msg::Progress(id, Progress::default()));
+    assert!(answer.try_recv().is_err(), "nothing is known yet");
+    d.moves(id, Phase::Downloading, true);
+    assert_eq!(answer.try_recv().unwrap(), Answer::Accepted);
+    // Offered again: it is already here.
+    assert_eq!(d.offered(url).1.try_recv().unwrap(), Answer::Accepted);
+    assert_eq!(d.app.list.items.len(), 2);
+    // Cookies never reach the disk.
+    let saved = std::fs::read_to_string(d.app.home.join("state.json")).unwrap();
+    assert!(saved.contains("film.mkv") && !saved.contains("secret"));
+}
+
+#[test]
+fn a_browser_gets_back_what_wasl_cannot_have() {
+    let url = "https://example.com/film.mkv";
+    let mut d = Desk::new(Lang::En);
+    let (id, mut answer) = d.offered(url);
+    d.ends(id.unwrap(), Error::LoginRequired);
+    assert_eq!(
+        answer.try_recv().unwrap(),
+        Answer::refused("login_required")
+    );
+    assert!(
+        d.app.list.items.is_empty(),
+        "the browser has it now, not both"
+    );
+
+    let (id, mut answer) = d.offered(url);
+    d.say(Msg::HoldOver(id.unwrap()));
+    assert_eq!(answer.try_recv().unwrap(), Answer::refused("too_slow"));
+    d.ends(id.unwrap(), Error::Cancelled);
+    assert!(d.app.list.items.is_empty());
+
+    let mut answer = d.offered("file:///c:/windows/notepad.exe").1;
+    assert_eq!(answer.try_recv().unwrap(), Answer::refused("invalid_url"));
+
+    // A download that needed a sign-in goes on with the browser's cookies.
+    let id = d.add("film.mkv");
+    d.ends(id, Error::LoginRequired);
+    let (again, mut answer) = d.offered(url);
+    assert_eq!(again, Some(id));
+    d.moves(id, Phase::Downloading, true);
+    assert_eq!(answer.try_recv().unwrap(), Answer::Accepted);
+}
+
+#[test]
+fn waiting_ones_can_start_now() {
+    both(|mut d, t| {
+        d.app.settings.at_once = 1;
+        d.add("first.zip");
+        let id = d.add("second.zip");
+        assert!(d.shows(t.queued));
+        d.click(t.start_now);
+        assert_eq!(d.item(id).status, Status::Running);
+        // Outside the hours the card says until when it waits.
+        let h = (system::hour() + 2) % 24;
+        d.app.settings.hours = Some((h, (h + 1) % 24));
+        d.add("third.zip");
+        d.say(Msg::Tick);
+        assert!(d.shows(&i18n::waits_until(d.app.settings.lang, h)));
+        assert_eq!(d.app.list.running(), 2, "the first is still stopping");
+        d.picture("hours");
+    });
+}
+
+#[test]
+fn a_fingerprint_can_be_given_before_or_after() {
+    both(|mut d, t| {
+        let good = "ab".repeat(32);
+        let id = d.add("film.mkv");
+        d.click(t.more);
+        d.type_in(view::print_box(id), "hello");
+        d.click(t.check);
+        assert!(d.shows(t.not_a_print));
+        d.say(Msg::Print(id, format!("SHA256: {good}")));
+        d.click(t.check);
+        assert!(d.shows(t.print_kept));
+        assert_eq!(d.item(id).sha256.as_deref(), Some(good.as_str()));
+        // Finished without the engine having checked it: now it is compared.
+        let f = Finished {
+            path: d.dir.path().join("film.mkv"),
+            size: 5,
+            fetched: 5,
+            verified: false,
+        };
+        d.say(Msg::Ended(id, Ok(f)));
+        assert!(d.shows(t.comparing));
+        d.picture("comparing");
+        d.say(Msg::Compared(id, Some(good.clone())));
+        assert!(d.shows(t.verified) && !d.shows(t.comparing));
+        d.say(Msg::Compared(id, Some("cd".repeat(32))));
+        assert!(d.shows(t.start_over) && !d.shows(t.verified));
+    });
+}
+
+#[test]
+fn sleeping_afterwards_can_be_stopped() {
+    both(|mut d, t| {
+        d.say(Msg::ToggleSettings);
+        d.click(t.shut_down);
+        d.say(Msg::ToggleSettings);
+        let id = d.add("film.mkv");
+        let other = d.add("other.mkv");
+        d.finishes(id);
+        assert_eq!(d.app.countdown, None, "one is still running");
+        d.finishes(other);
+        assert_eq!(d.app.countdown, Some(60));
+        d.say(Msg::Second);
+        assert!(d.shows(&i18n::soon(d.app.settings.lang, false, 59)));
+        d.picture("countdown");
+        d.click(t.cancel);
+        assert_eq!((d.app.countdown, d.app.after), (None, After::Nothing));
+
+        // A new download stops the countdown by itself.
+        d.say(Msg::SetAfter(After::Sleep));
+        let id = d.add("third.mkv");
+        d.finishes(id);
+        assert!(d.app.countdown.is_some());
+        d.add("fourth.mkv");
+        d.say(Msg::Second);
+        assert_eq!(d.app.countdown, None);
+        assert_eq!(d.app.after, After::Sleep, "it counts again after that one");
+    });
+}
+
+#[test]
+fn new_settings_are_kept() {
+    both(|mut d, t| {
+        d.say(Msg::ToggleSettings);
+        d.click("22 - 07");
+        assert_eq!(d.app.settings.hours, Some((22, 7)));
+        d.picture("settings-hours");
+        let mut s = d.app.settings.clone();
+        s.sort = true;
+        d.say(Msg::Set(s.clone()));
+        assert!(store::load(&d.app.home).0 == s);
+        assert!(d.screen().find(t.connect).is_ok());
+        d.app.connected = true;
+        assert!(d.screen().find(t.show_folder).is_ok());
+    });
+}
+
+#[test]
+fn links_can_be_dropped_as_files() {
+    let mut d = Desk::new(Lang::En);
+    let shortcut = d.dir.path().join("a.url");
+    std::fs::write(
+        &shortcut,
+        "[InternetShortcut]\r\nURL=https://a.com/x.zip\r\n",
+    )
+    .unwrap();
+    d.say(Msg::Dropped(shortcut));
+    let list = d.dir.path().join("list.txt");
+    std::fs::write(&list, "https://a.com/1.zip\nhttps://a.com/2.zip").unwrap();
+    d.say(Msg::Dropped(list));
+    assert_eq!(d.app.list.items.len(), 3);
+    d.say(Msg::Dropped(d.dir.path().join("gone.txt")));
+    assert_eq!(d.app.list.items.len(), 3);
+}

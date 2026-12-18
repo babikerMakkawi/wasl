@@ -76,6 +76,27 @@ pub struct T {
     pub closing: &'static str,
     pub not_saved: &'static str,
     pub nothing_found: &'static str,
+    pub start_now: &'static str,
+    pub sort: &'static str,
+    pub keep_awake: &'static str,
+    pub hours: &'static str,
+    pub any_time: &'static str,
+    pub after: &'static str,
+    pub nothing: &'static str,
+    pub sleep: &'static str,
+    pub shut_down: &'static str,
+    pub cancel: &'static str,
+    pub browsers: &'static str,
+    pub connect: &'static str,
+    pub show_folder: &'static str,
+    pub connect_about: &'static str,
+    pub connect_steps: &'static str,
+    pub connect_failed: &'static str,
+    pub fingerprint: &'static str,
+    pub check: &'static str,
+    pub not_a_print: &'static str,
+    pub comparing: &'static str,
+    pub print_kept: &'static str,
 }
 
 pub const EN: T = T {
@@ -145,6 +166,27 @@ pub const EN: T = T {
     closing: "Saving your downloads…",
     not_saved: "Could not save the list. Check that your disk is not full.",
     nothing_found: "No download matches your search",
+    start_now: "Start now",
+    sort: "Sort files into folders by type",
+    keep_awake: "Keep the computer awake while downloading",
+    hours: "Run the queue",
+    any_time: "Any time",
+    after: "When everything is finished",
+    nothing: "Do nothing",
+    sleep: "Sleep",
+    shut_down: "Shut down",
+    cancel: "Cancel",
+    browsers: "Browsers",
+    connect: "Connect browsers",
+    show_folder: "Show the folder",
+    connect_about: "Lets Chrome, Edge and Brave hand their downloads to Wasl.",
+    connect_steps: "Almost done. In your browser, open the Extensions page, turn on Developer mode, choose \"Load unpacked\" and pick this folder.",
+    connect_failed: "Could not connect the browsers",
+    fingerprint: "Fingerprint from the site (SHA-256), optional",
+    check: "Check",
+    not_a_print: "That is not a SHA-256 fingerprint",
+    comparing: "Comparing the fingerprint…",
+    print_kept: "It will be checked when the download is finished",
 };
 
 pub const AR: T = T {
@@ -214,6 +256,27 @@ pub const AR: T = T {
     closing: "جارٍ حفظ تنزيلاتك…",
     not_saved: "تعذّر حفظ القائمة. تأكد من أن القرص غير ممتلئ.",
     nothing_found: "لا يوجد تنزيل يطابق بحثك",
+    start_now: "ابدأ الآن",
+    sort: "ترتيب الملفات في مجلدات حسب النوع",
+    keep_awake: "إبقاء الجهاز مستيقظاً أثناء التنزيل",
+    hours: "تشغيل قائمة الانتظار",
+    any_time: "في أي وقت",
+    after: "عند اكتمال كل شيء",
+    nothing: "لا شيء",
+    sleep: "سكون",
+    shut_down: "إيقاف التشغيل",
+    cancel: "إلغاء",
+    browsers: "المتصفحات",
+    connect: "ربط المتصفحات",
+    show_folder: "إظهار المجلد",
+    connect_about: "يتيح لمتصفحات Chrome وEdge وBrave إرسال تنزيلاتها إلى وصل.",
+    connect_steps: "بقيت خطوة. افتح صفحة الإضافات في متصفحك، وفعّل وضع المطوّر، ثم اختر «تحميل إضافة غير مضغوطة» وحدد هذا المجلد.",
+    connect_failed: "تعذّر ربط المتصفحات",
+    fingerprint: "بصمة الملف من الموقع (SHA-256)، اختياري",
+    check: "تحقق",
+    not_a_print: "هذه ليست بصمة SHA-256",
+    comparing: "جارٍ مقارنة البصمة…",
+    print_kept: "سيتم التحقق منها عند اكتمال التنزيل",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -314,6 +377,25 @@ pub fn ago(l: Lang, secs: u64) -> String {
         (Lang::Ar, 86400..172800) => "أمس".into(),
         (Lang::En, _) => format!("{} days ago", secs / 86400),
         (Lang::Ar, _) => format!("قبل {} يوم", secs / 86400),
+    }
+}
+
+pub fn waits_until(l: Lang, hour: u8) -> String {
+    match l {
+        Lang::En => format!("Waits until {hour:02}:00"),
+        Lang::Ar => format!("ينتظر حتى \u{2066}{hour:02}:00\u{2069}"),
+    }
+}
+
+/// The strip before the computer sleeps or shuts down.
+pub fn soon(l: Lang, sleep: bool, secs: u8) -> String {
+    match (l, sleep) {
+        (Lang::En, true) => format!("Everything is finished. The computer sleeps in {secs} s."),
+        (Lang::En, false) => {
+            format!("Everything is finished. The computer shuts down in {secs} s.")
+        }
+        (Lang::Ar, true) => format!("اكتمل كل شيء. سيدخل الجهاز في السكون بعد {secs} ث."),
+        (Lang::Ar, false) => format!("اكتمل كل شيء. سيتوقف الجهاز عن العمل بعد {secs} ث."),
     }
 }
 

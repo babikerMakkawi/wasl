@@ -4,6 +4,7 @@ use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
 use crate::store::{Look, Settings};
 use crate::style::{self, Bar, Kind, MEDIUM, Palette, SEMIBOLD, glyph, icon, line, start};
+use crate::system::{self, After};
 use crate::{App, Filter, Msg, PASTE_BOX, SEARCH_BOX};
 use iced::widget::{
     Column, button, column, container, image, keyed_column, mouse_area, opaque, row, scrollable,
@@ -66,6 +67,14 @@ pub fn window(app: &App) -> El<'_> {
     let mut page = column![header(app, k), paste_row(app, k)].spacing(14);
     if app.ask_close {
         page = page.push(close_question(k));
+    }
+    if let Some(n) = app.countdown {
+        let words = i18n::soon(k.l, app.after == After::Sleep, n);
+        page = page.push(strip(
+            k,
+            words,
+            vec![act(k, Kind::Plain, icon::X, k.t.cancel, Msg::StopCountdown).into()],
+        ));
     }
     if !app.offer.is_empty() {
         page = page.push(offer(app, k));
@@ -233,22 +242,24 @@ fn offer(app: &App, k: Kit) -> El<'_> {
 }
 
 fn close_question<'a>(k: Kit) -> El<'a> {
-    let words = wide(k, text(k.t.ask_close).size(14));
-    container(
-        line(
-            k.rtl,
-            vec![
-                glyph(icon::ALERT, 17.0).color(k.p.warn).into(),
-                words,
-                act(k, Kind::Plain, icon::CHECK, k.t.keep_open, Msg::KeepOpen).into(),
-                act(k, Kind::Danger, icon::X, k.t.close_anyway, Msg::CloseAnyway).into(),
-            ],
-        )
-        .spacing(10),
-    )
-    .padding([10, 14])
-    .style(style::boxed(k.p.warn_soft, k.p.warn, 10.0))
-    .into()
+    let buttons = vec![
+        act(k, Kind::Plain, icon::CHECK, k.t.keep_open, Msg::KeepOpen).into(),
+        act(k, Kind::Danger, icon::X, k.t.close_anyway, Msg::CloseAnyway).into(),
+    ];
+    strip(k, k.t.ask_close.to_string(), buttons)
+}
+
+/// Something that needs an answer, as a strip in the window, not a pop-up.
+fn strip<'a>(k: Kit, words: String, buttons: Vec<El<'a>>) -> El<'a> {
+    let mut v = vec![
+        glyph(icon::ALERT, 17.0).color(k.p.warn).into(),
+        wide(k, text(words).size(14)),
+    ];
+    v.extend(buttons);
+    container(line(k.rtl, v).spacing(10))
+        .padding([10, 14])
+        .style(style::boxed(k.p.warn_soft, k.p.warn, 10.0))
+        .into()
 }
 
 fn tabs(app: &App, k: Kit) -> El<'_> {
@@ -393,7 +404,7 @@ fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         middle = middle.push(progress_bar(k, i));
     }
     if !matches!(i.status, Status::Problem { .. }) {
-        middle = middle.push(state_line(k, i));
+        middle = middle.push(state_line(app, k, i));
     } else if i.received > 0 {
         middle = middle.push(facts(k, vec![amount(k, i)]));
     }
@@ -408,7 +419,7 @@ fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         all = all.push(problem(app, k, i, code, text));
     }
     if app.more == Some(i.id) {
-        all = all.push(more_row(k, i));
+        all = all.push(more_row(app, k, i));
     }
     container(all)
         .padding(14)
@@ -452,7 +463,7 @@ fn amount<'a>(k: Kit, i: &Item) -> El<'a> {
     }
 }
 
-fn state_line<'a>(k: Kit, i: &'a Item) -> El<'a> {
+fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     let t = k.t;
     let word = |icon: char, s: &'a str, c: Color| -> El<'a> {
         line(
@@ -474,11 +485,16 @@ fn state_line<'a>(k: Kit, i: &'a Item) -> El<'a> {
         facts(k, v)
     };
     match &i.status {
-        Status::Queued => with_amount(muted(k, t.queued)),
+        Status::Queued => with_amount(match app.settings.hours {
+            Some((from, _)) if !app.open_hours() => muted(k, i18n::waits_until(k.l, from)),
+            _ => muted(k, t.queued),
+        }),
         Status::Paused => with_amount(word(icon::PAUSE, t.paused, k.p.muted)),
         Status::Finished => {
             let mut v = vec![word(icon::CHECK, t.done, k.p.good)];
-            if i.verified {
+            if app.checking.contains(&i.id) {
+                v.push(muted(k, t.comparing));
+            } else if i.verified {
                 v.push(word(icon::SHIELD, t.verified, k.p.good));
             }
             v.push(amount(k, i));
@@ -538,6 +554,10 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     let id = i.id;
     let mut v: Vec<El<'a>> = vec![];
     match &i.status {
+        Status::Queued if i.live.is_none() => {
+            v.push(act(k, Kind::Plain, icon::PLAY, t.start_now, Msg::StartNow(id)).into());
+            v.push(act(k, Kind::Quiet, icon::PAUSE, t.pause, Msg::Pause(id)).into());
+        }
         Status::Running | Status::Queued if !i.loses_everything() => {
             v.push(act(k, Kind::Plain, icon::PAUSE, t.pause, Msg::Pause(id)).into());
         }
@@ -566,7 +586,7 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     line(k.rtl, v).spacing(6).into()
 }
 
-fn more_row<'a>(k: Kit, i: &Item) -> El<'a> {
+fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
     let t = k.t;
     let id = i.id;
     let quiet = |c, s, m| -> El<'a> { act(k, Kind::Quiet, c, s, m).into() };
@@ -588,10 +608,28 @@ fn more_row<'a>(k: Kit, i: &Item) -> El<'a> {
             .into()
         },
     ];
-    container(line(k.rtl, v).spacing(4))
+    let mut rows = column![line(k.rtl, v).spacing(4)].spacing(4);
+    if !i.verified && i.sha256.is_none() {
+        let typed = app.prints.get(&id).map_or("", |s| s);
+        let input = text_input(t.fingerprint, typed)
+            .id(print_box(id))
+            .on_input(move |s| Msg::Print(id, s))
+            .on_submit(Msg::CheckPrint(id))
+            .size(13)
+            .padding([7, 12])
+            .align_x(start(k.rtl && typed.is_empty()))
+            .style(style::input_style(k.p));
+        let check = act(k, Kind::Plain, icon::SHIELD, t.check, Msg::CheckPrint(id));
+        rows = rows.push(line(k.rtl, vec![input.into(), check.into()]).spacing(6));
+    }
+    container(rows)
         .padding(4)
         .style(style::boxed(k.p.raised, k.p.raised, 10.0))
         .into()
+}
+
+pub fn print_box(id: u64) -> String {
+    format!("print-{id}")
 }
 
 pub fn new_link_box(id: u64) -> String {
@@ -708,6 +746,16 @@ fn choice<'a, V: PartialEq + Copy>(
     all: &[(V, &str)],
     set: impl Fn(V) -> Settings,
 ) -> El<'a> {
+    pills(k, now, all, |v| Msg::Set(set(v)))
+}
+
+/// A few options side by side, one of them chosen.
+fn pills<'a, V: PartialEq + Copy>(
+    k: Kit,
+    now: V,
+    all: &[(V, &str)],
+    msg: impl Fn(V) -> Msg,
+) -> El<'a> {
     let v = all
         .iter()
         .map(|(v, name)| {
@@ -716,13 +764,47 @@ fn choice<'a, V: PartialEq + Copy>(
                 .padding([7, 4])
                 .width(Fill)
                 .style(style::button_style(k.p, kind))
-                .on_press(Msg::Set(set(*v)))
+                .on_press(msg(*v))
                 .into()
         })
         .collect();
     container(line(k.rtl, v).spacing(3))
         .padding(3)
         .style(style::boxed(k.p.card, k.p.border, 10.0))
+        .into()
+}
+
+/// Only for this session: nobody wants a computer that always shuts down.
+fn after_choice<'a>(app: &App, k: Kit) -> El<'a> {
+    let t = k.t;
+    let all = [
+        (After::Nothing, t.nothing),
+        (After::Sleep, t.sleep),
+        (After::ShutDown, t.shut_down),
+    ];
+    pills(k, app.after, &all, Msg::SetAfter)
+}
+
+fn browsers<'a>(app: &App, k: Kit) -> El<'a> {
+    let t = k.t;
+    let (words, button) = if app.connected {
+        let b = act(
+            k,
+            Kind::Plain,
+            icon::FOLDER_OPEN,
+            t.show_folder,
+            Msg::ShowExtension,
+        );
+        (t.connect_steps, b)
+    } else {
+        (
+            t.connect_about,
+            act(k, Kind::Plain, icon::LINK, t.connect, Msg::Connect),
+        )
+    };
+    column![text(words).size(13), button]
+        .spacing(8)
+        .align_x(start(k.rtl))
         .into()
 }
 
@@ -836,6 +918,24 @@ fn settings(app: &App, k: Kit) -> El<'_> {
                 |v| with(&|n| n.lang = v),
             ),
         ),
+        block(
+            t.hours,
+            choice(
+                k,
+                s.hours,
+                &[
+                    (None, t.any_time),
+                    (Some((0, 6)), "00 - 06"),
+                    (Some((22, 7)), "22 - 07"),
+                    (Some((17, 8)), "17 - 08"),
+                ],
+                |v: Option<system::Hours>| with(&|n| n.hours = v),
+            ),
+        ),
+        block(t.after, after_choice(app, k)),
+        block(t.browsers, browsers(app, k)),
+        switch(t.sort, s.sort, |n, v| n.sort = v),
+        switch(t.keep_awake, s.keep_awake, |n, v| n.keep_awake = v),
         switch(t.resume_on_start, s.resume_on_start, |n, v| n
             .resume_on_start =
             v),

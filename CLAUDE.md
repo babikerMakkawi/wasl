@@ -21,6 +21,9 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `view.rs` and `style.rs` the looks, `i18n.rs` every word in both languages.
+- `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
+  `extension/` is the browser side; its decisions are in `rules.js`, which has
+  no browser calls and is tested with Node.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
 - `HANDOFF.md` has the design decisions and what comes next.
@@ -30,6 +33,7 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 cargo test --workspace                    # everything (about 1.5 minutes)
 cargo test -p wasl-gui                    # the window only (seconds)
 WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
+node --test extension/test.mjs            # the browser extension
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test
 WASL_SEEDS=30 cargo test total_chaos      # long torture run
@@ -50,4 +54,7 @@ cargo run --release --example testserver  # local misbehaving server on :8099
   the aligning (`wide()` in `view.rs`), and look at the picture.
 - The window program is `wasl-gui.exe`. "Wasl.exe" would be the same file as
   `wasl.exe`, the command-line program, on Windows.
+- A browser hears "accepted" only when the site has really given Wasl the file.
+  Until then its own download is paused, not cancelled. Keep it that way.
+- Cookies from the browser live in memory only (`#[serde(skip)]`).
 - No pop-ups and no sounds. Nothing starts without the person asking for it.

@@ -1,0 +1,32 @@
+{
+  "name": {
+    "message": "Wasl"
+  },
+  "about": {
+    "message": "Sends downloads to the Wasl download manager."
+  },
+  "menu": {
+    "message": "Download with Wasl"
+  },
+  "looking": {
+    "message": "Looking for Wasl…"
+  },
+  "connected": {
+    "message": "Connected to Wasl"
+  },
+  "missing": {
+    "message": "Wasl was not found. Open Wasl, then Settings, then \"Connect browsers\"."
+  },
+  "send": {
+    "message": "Send downloads to Wasl"
+  },
+  "from": {
+    "message": "Only files larger than"
+  },
+  "any": {
+    "message": "Any size"
+  },
+  "privacy": {
+    "message": "Cookies go only to Wasl on this computer, and only for the file you download."
+  }
+}

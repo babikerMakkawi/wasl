@@ -3,15 +3,30 @@
 A download program that does not lose your progress. Written in Rust, made for
 Windows first, and the same code runs on Linux and macOS.
 
-**Status: early.** The window app, the download engine and a command-line
-program work. The installer and the browser extension come next. "Wasl" is a
-working name.
+**Status: early.** The window app, the browser extension, the download engine
+and a command-line program work. An installer comes next. "Wasl" is a working
+name.
 
 ## Try it
 
 Open `wasl-gui.exe` and paste a link. One window, no pop-ups, in English and
 Arabic. Ctrl+V works anywhere in it, and a link you copied elsewhere is offered
 when you come back. Closing it is safe: unfinished downloads continue next time.
+
+- `https://site/photo[01-20].jpg` adds twenty downloads. Text files with links
+  can be dropped on the window.
+- **More** on a download takes the SHA-256 a site shows and checks the file.
+- **Settings**: one speed limit for everything, hours in which the queue runs
+  (what you start by hand does not wait), folders by type, keeping the computer
+  awake, and sleeping or shutting down when all is finished.
+
+### Chrome, Edge and Brave
+
+Settings > Connect browsers, then load the folder it shows as an unpacked
+extension. From then on the browser hands its downloads to Wasl, with the
+cookies they need. It keeps everything Wasl should not or cannot have: private
+windows, answers to forms, small files, files the browser warns about. If the
+site does not give Wasl the file, the browser simply goes on by itself.
 
 There is also a program for the terminal:
 
@@ -62,6 +77,8 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 |---|---|
 | `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
 | `gui/src/main.rs`, `gui/src/view.rs` | What the window does and how it looks |
+| `gui/src/bridge.rs`, `extension/` | Browsers hand over their downloads |
+| `gui/src/system.rs` | Taskbar, staying awake, sleeping afterwards |
 | `src/engine.rs` | Connections, retries, resume, mirrors, final check |
 | `src/pieces.rs` | Who downloads which piece |
 | `src/journal.rs` | Crash-safe memory of a download |
@@ -80,6 +97,7 @@ program can read `wasl get <link> --json`.
 cargo run --release -p wasl-gui         # the window
 cargo build --release --workspace       # both programs, in target/release
 cargo test --workspace
+node --test extension/test.mjs
 WASL_SEEDS=30 cargo test total_chaos     # a longer torture run
 cargo run --release --example testserver # a local server to play with
 ```

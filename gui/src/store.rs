@@ -29,6 +29,11 @@ pub struct Settings {
     pub lang: Lang,
     pub resume_on_start: bool,
     pub watch_clipboard: bool,
+    /// Into folders by kind: Video, Music, Documents...
+    pub sort: bool,
+    pub keep_awake: bool,
+    /// The queue runs only in these hours.
+    pub hours: Option<crate::system::Hours>,
 }
 
 impl Default for Settings {
@@ -45,6 +50,9 @@ impl Default for Settings {
             lang: if arabic { Lang::Ar } else { Lang::En },
             resume_on_start: true,
             watch_clipboard: true,
+            sort: false,
+            keep_awake: true,
+            hours: None,
         }
     }
 }
@@ -105,27 +113,15 @@ pub fn save(home: &Path, settings: &Settings, list: &List) -> std::io::Result<()
     std::fs::rename(tmp, state(home))
 }
 
-fn wake_file(home: &Path) -> PathBuf {
-    home.join("show")
-}
-
-/// Only one window may use the list. A second start asks the first one to come
-/// forward and gets None. Keep the file: closing it ends the lock.
+/// Only one window may use the list. A second start gets None and should ask
+/// the first one to come forward. Keep the file: closing it ends the lock.
 pub fn only_one(home: &Path) -> std::io::Result<Option<File>> {
     std::fs::create_dir_all(home)?;
     let f = File::create(home.join("lock"))?;
     match f.try_lock() {
-        Err(std::fs::TryLockError::WouldBlock) => {
-            let _ = File::create(wake_file(home));
-            Ok(None)
-        }
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         _ => Ok(Some(f)),
     }
-}
-
-/// True once after another start asked for this window.
-pub fn was_called(home: &Path) -> bool {
-    std::fs::remove_file(wake_file(home)).is_ok()
 }
 
 #[cfg(test)]
@@ -157,12 +153,11 @@ mod tests {
     }
 
     #[test]
-    fn the_second_window_calls_the_first() {
+    fn only_one_window_at_a_time() {
         let d = tempfile::tempdir().unwrap();
         let first = only_one(d.path()).unwrap();
-        assert!(first.is_some() && !was_called(d.path()));
+        assert!(first.is_some());
         assert!(only_one(d.path()).unwrap().is_none());
-        assert!(was_called(d.path()) && !was_called(d.path()));
         drop(first);
         assert!(only_one(d.path()).unwrap().is_some());
     }

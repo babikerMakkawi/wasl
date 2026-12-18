@@ -1,0 +1,75 @@
+// Which downloads may go to Wasl, and how they are handed over without ever
+// being lost or downloaded twice. No browser calls are made directly, so this
+// file can be tested with plain Node (see test.mjs).
+
+export const DEFAULTS = { on: true, minSize: 1024 * 1024 };
+
+/** Why a download stays in the browser, or null if Wasl may have it. */
+export function staysHere(item, settings, posted) {
+  if (!settings.on) return "off";
+  const url = item.finalUrl || item.url || "";
+  // blob:, data: and file: exist only inside the browser.
+  if (!/^https?:\/\//i.test(url)) return "not a web link";
+  if (item.incognito) return "private window";
+  if (item.byExtensionId) return "another extension";
+  if (item.state && item.state !== "in_progress") return "already over";
+  // Asking again for the answer to a form would send the form again.
+  if (posted(url)) return "answer to a form";
+  // Chrome found something wrong with it; its warning must stay in the way.
+  if (item.danger && !["safe", "accepted", "file"].includes(item.danger)) return "dangerous";
+  const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize;
+  if (size > 0 && size < settings.minSize) return "small";
+  return null;
+}
+
+/** The links to try: the one clicked first, because it can hand out a fresh
+ *  address later, then the place it led to. */
+export function linksOf(item, posted) {
+  const all = [item.url, item.finalUrl].filter((u) => u && /^https?:\/\//i.test(u) && !posted(u));
+  return [...new Set(all)];
+}
+
+/** Cookies as a header. Those bound to another top-level site are not sent. */
+export function cookieHeader(cookies) {
+  return cookies
+    .filter((c) => !c.partitionKey)
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
+}
+
+/**
+ * Hand one download over.
+ *  1. Pause it in the browser, so it cannot finish meanwhile.
+ *  2. Wasl asks the site. It says "accepted" only when the file really comes.
+ *  3. Only then is the browser's own download cancelled.
+ * Whatever goes wrong, the browser continues its own.
+ *
+ * `api`: { pause, resume, cancel, erase, find, ask } - all return promises.
+ * Returns true if Wasl has it now.
+ */
+export async function handOver(item, offers, api) {
+  try {
+    await api.pause(item.id);
+  } catch {
+    return false; // it finished or failed in the meantime
+  }
+  let accepted = false;
+  for (const offer of offers) {
+    try {
+      const a = await api.ask({ do: "add", ...offer });
+      accepted = a?.answer === "accepted";
+    } catch {
+      break; // Wasl cannot be reached at all
+    }
+    if (accepted) break;
+  }
+  if (!accepted) {
+    await api.resume(item.id).catch(() => {});
+    return false;
+  }
+  await api.cancel(item.id).catch(() => {});
+  const now = await api.find(item.id).catch(() => null);
+  // Only a cancelled entry leaves the browser's list, never a finished file.
+  if (now && now.state === "interrupted") await api.erase(item.id).catch(() => {});
+  return true;
+}

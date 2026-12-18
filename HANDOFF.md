@@ -34,6 +34,31 @@ design, and what comes next.
   second start. Not yet tried by hand: copying a link elsewhere and coming back
   (the chip has tests), and pulling the real Wi-Fi.
 
+## Second round: a review with ChatGPT, checked against the code
+Taken up, because the code or a measurement agreed:
+- A piece is declared finished under its lock, packed answers are refused, a
+  resume re-reads more, links may not lead into private networks.
+- Own file handles for writers and 1 MB blocks. Measured with 2 GB from a local
+  server: about 1,100 to 1,200 MB/s; the disk alone does 1,500 with its flush.
+  100 MB take 0.14 s. The engine is not what slows a download down, so there is
+  no reason for a more complicated way of writing.
+- Browser extension, hours for the queue, sleep or shut down afterwards, folders
+  by type, "start now", fingerprints in the window, taskbar progress, staying
+  awake, rows of links.
+
+Not taken up, and why:
+- "An empty file may be overwritten": true, but only one that appears during the
+  download, and it has no contents to lose.
+- "Samples do not prove it is the same file": true for a new link without a
+  fingerprint. Refusing would break the new-link feature. README says so.
+- A mirror's name could point to a private address through DNS. Mirrors are only
+  used with a fingerprint, and a web page can make the same request. Open.
+
+Checked end to end with the real extension code, the real program and a site
+that wants a cookie. Only the browser itself was simulated. **Still to do by
+hand:** load the extension in a real browser; look at the taskbar progress; try
+sleep and shut down once.
+
 ## Differences from the plan below
 - Good, warning and problem colours are a little darker in the light theme
   (#0B7A3B, #965900, #C9252B). The planned ones had too little contrast as text.
@@ -144,7 +169,10 @@ shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
 - https links work (the Windows certificate check could not be tested in the
   cloud workspace).
 
-## After the window
-1. Browser extension for Chrome, Brave and Edge using Native Messaging (not a
-   local web server), with a fallback to the browser's own download.
-2. Installer (or Microsoft Store package) and code signing.
+## Next
+1. Put the extension in the Chrome Web Store. It gets another id there: add it to
+   `EXTENSION` in `gui/src/bridge.rs`. Firefox needs its own manifest and
+   `allowed_extensions` instead of `allowed_origins`.
+2. Installer and code signing. Without a signature Windows warns about it.
+3. A license file. Without one nobody may use the code.
+4. HLS video (no copy-protected streams), then a tray icon.

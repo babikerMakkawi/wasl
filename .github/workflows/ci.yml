@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: node --test extension/test.mjs
       - run: cargo test --locked --workspace
       - run: cargo build --release --locked --workspace
       - name: A real HTTPS download with a known fingerprint
