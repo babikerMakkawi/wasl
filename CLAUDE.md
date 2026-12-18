@@ -18,11 +18,19 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   (`src/main.rs`). Tested and working. Read `README.md` for how it works.
 - `tests/engine.rs` runs real downloads against a server that misbehaves on
   purpose (`tests/common/mod.rs`). Keep every test passing.
-- `gui/` is the window app, **started but not finished**. See `HANDOFF.md`.
+- `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
+  list and `store.rs` saves it; neither draws. `main.rs` is state and events,
+  `view.rs` and `style.rs` the looks, `i18n.rs` every word in both languages.
+- `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
+  both languages. Add to it with every change of the window.
+- `HANDOFF.md` has the design decisions and what comes next.
 
 ## Commands
 ```
-cargo test                                # everything (about 3 minutes)
+cargo test --workspace                    # everything (about 1.5 minutes)
+cargo test -p wasl-gui                    # the window only (seconds)
+WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
+cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test
 WASL_SEEDS=30 cargo test total_chaos      # long torture run
 cargo run --release -- get <link>         # command-line program
@@ -35,3 +43,11 @@ cargo run --release --example testserver  # local misbehaving server on :8099
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
 - Do not add more connections than help; servers must be treated fairly.
+
+## Rules for the window
+- Arabic text must not get `align_x` or `center` together with a wider width:
+  iced 0.14 then draws it in the wrong place. Put it in a `container` that does
+  the aligning (`wide()` in `view.rs`), and look at the picture.
+- The window program is `wasl-gui.exe`. "Wasl.exe" would be the same file as
+  `wasl.exe`, the command-line program, on Windows.
+- No pop-ups and no sounds. Nothing starts without the person asking for it.

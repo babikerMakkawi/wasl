@@ -2142,8 +2142,7 @@ impl Limiter {
 
     /// Bytes per second. Works at once, also for running downloads.
     pub fn set(&self, rate: Option<u64>) {
-        self.rate
-            .store(rate.map_or(0, |r| r.max(1024)), Relaxed);
+        self.rate.store(rate.map_or(0, |r| r.max(1024)), Relaxed);
         *self.next.lock().unwrap() = Instant::now();
     }
 

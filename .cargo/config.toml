@@ -1,0 +1,3 @@
+# The UI tests draw without a graphics card: the same checks, 30 times faster.
+[env]
+ICED_TEST_BACKEND = "tiny-skia"

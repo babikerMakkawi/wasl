@@ -6,8 +6,7 @@ rust-version = "1.89"
 description = "A reliable download engine: small pieces, safe resume, mirror switching"
 
 [workspace]
-# Add "gui" here once gui/src/main.rs exists (see HANDOFF.md).
-members = ["."]
+members = [".", "gui"]
 
 [[bin]]
 name = "wasl"

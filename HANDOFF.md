@@ -1,7 +1,7 @@
-# Handoff: building the window app
+# Wasl: design decisions and next steps
 
-The download engine is done and tested. The next job is the Windows window app
-in `gui/`. This file is the plan, so work can continue on the owner's PC.
+The engine and the window app work. This file keeps the reasons behind the
+design, and what comes next.
 
 ## Decisions already made (with the research behind them)
 - **Toolkit: iced 0.14** (pure Rust, draws on the graphics card). Chosen over
@@ -22,25 +22,28 @@ in `gui/`. This file is the plan, so work can continue on the owner's PC.
   handle with a progress channel (four times a second), including the file's
   full `path` and a 64-cell piece map.
 
-## First engine task: start with 8 connections
-`START_CONNECTIONS` in `src/engine.rs` is 4. IDM and aria2 users usually start
-with 8, and in a test on a real 96 MB file aria2 with 8 connections finished in
-0.28 s against Wasl's 0.7 s, so 8 should be faster. Setting it to 8 made four
-tests fail; it was set back to 4 so everything passes:
-- `expired_link_then_a_new_one_from_another_server` and `speed_limit_is_kept`:
-  timing only. The download finishes before the test breaks the link, and the
-  limiter lets a little too much through in the first second with 8 lines.
-  Fix the tests (slower server) and make the limiter count the opening burst.
-- `lying_mirror_is_caught_and_repaired` and
-  `mirrors_and_fingerprint_published_by_the_site`: the mirror got only its
-  160 KB of samples. Find out why a joining mirror gets no work when the main
-  server already has 8 connections; this one may be a real bug.
+## Done
+- The engine starts with 8 connections. Doing so uncovered a real bug: a mirror
+  that joined while the main server was full never got work. Fixed.
+- One speed limit for all downloads (`wasl::Limiter`), changeable while they run.
+- The window: everything in the design below, in both languages, with tests.
+- A rare bug that could mark a file complete with one piece missing: a piece
+  finished by a racing connection was forgotten when its row was split. Fixed.
+- Checked on real Windows 11: a list of 23 with five running, an internet
+  outage, a new link for a killed download, https, closing and reopening, a
+  second start. Not yet tried by hand: copying a link elsewhere and coming back
+  (the chip has tests), and pulling the real Wi-Fi.
 
-## Not done yet
-1. Add `"gui"` to `[workspace] members` in the root `Cargo.toml`.
-2. Write `gui/src/main.rs` (state, update, subscriptions) and the view.
-3. Persistence, the settings panel, and closing safely.
-4. Build, look at it, polish, and test the cases below on real Windows.
+## Differences from the plan below
+- Good, warning and problem colours are a little darker in the light theme
+  (#0B7A3B, #965900, #C9252B). The planned ones had too little contrast as text.
+- Running downloads come first in the list, then the newest.
+- A download that cannot resume has no Pause button, and closing the window
+  asks first (a strip in the window, not a pop-up).
+
+## Known limits
+- iced 0.14 tells screen readers nothing and Tab does not reach the buttons.
+- A changed "connections per download" counts from the next start of a download.
 
 ## Design (based on what users dislike in IDM, Motrix and others)
 IDM's main window has a toolbar full of buttons ("Tell A Friend", "Delete
@@ -145,4 +148,3 @@ shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
 1. Browser extension for Chrome, Brave and Edge using Native Messaging (not a
    local web server), with a fallback to the browser's own download.
 2. Installer (or Microsoft Store package) and code signing.
-3. Create the public GitHub repo and push (`gh repo create`).

@@ -821,9 +821,9 @@ async fn chaos(seed: u64) {
     let data = noise(6 * MB + seed as usize * 77_777, 100 + seed);
     let mut r = Rules::new(data.clone());
     r.cut_after = Some(200_000 + seed as usize * 90_000);
-    r.fail_every = Some((3 + seed % 4, if seed % 2 == 0 { 500 } else { 502 }));
+    r.fail_every = Some((3 + seed % 4, if seed.is_multiple_of(2) { 500 } else { 502 }));
     r.hang = vec![4 + seed, 9];
-    r.rotating_etag = seed % 3 == 0;
+    r.rotating_etag = seed.is_multiple_of(3);
     r.uses_per_token = Some(2 + seed % 5);
     r.rate = Some(3 * MB);
     let s = Server::start(r).await;

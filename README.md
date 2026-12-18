@@ -3,13 +3,17 @@
 A download program that does not lose your progress. Written in Rust, made for
 Windows first, and the same code runs on Linux and macOS.
 
-**Status: early.** The download engine and a command-line program work. The
-window, the installer and the browser extension come next. "Wasl" is a working
-name.
+**Status: early.** The window app, the download engine and a command-line
+program work. The installer and the browser extension come next. "Wasl" is a
+working name.
 
 ## Try it
 
-Double-click `wasl.exe` and paste a link, or use a terminal:
+Open `wasl-gui.exe` and paste a link. One window, no pop-ups, in English and
+Arabic. Ctrl+V works anywhere in it, and a link you copied elsewhere is offered
+when you come back. Closing it is safe: unfinished downloads continue next time.
+
+There is also a program for the terminal:
 
 ```
 wasl get https://example.com/big.iso
@@ -39,7 +43,8 @@ Windows may warn about an unknown publisher, because the program is not signed y
 
 Cookies and passwords go only to the site they belong to, never to mirrors or
 redirect targets, and are never written to disk. The download link itself is
-stored in the `.part.wasl` file until the download is finished.
+stored in the `.part.wasl` file until the download is finished. The window keeps
+its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 
 ## How it works
 
@@ -55,6 +60,8 @@ stored in the `.part.wasl` file until the download is finished.
 
 | File | Job |
 |---|---|
+| `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
+| `gui/src/main.rs`, `gui/src/view.rs` | What the window does and how it looks |
 | `src/engine.rs` | Connections, retries, resume, mirrors, final check |
 | `src/pieces.rs` | Who downloads which piece |
 | `src/journal.rs` | Crash-safe memory of a download |
@@ -63,15 +70,16 @@ stored in the `.part.wasl` file until the download is finished.
 | `src/storage.rs`, `src/filename.rs` | Disk writing, safe file names |
 | `src/error.rs` | Every error with a plain-words fix |
 
-A window can use the same engine: `wasl::download()` returns a handle that
-reports progress four times a second, including a map of the pieces. Other
-programs can read `wasl get <link> --json`.
+Other Rust programs can use the engine too: `wasl::download()` returns a handle
+that reports progress four times a second, including a map of the pieces. Any
+program can read `wasl get <link> --json`.
 
 ## Build and test
 
 ```
-cargo build --release
-cargo test
+cargo run --release -p wasl-gui         # the window
+cargo build --release --workspace       # both programs, in target/release
+cargo test --workspace
 WASL_SEEDS=30 cargo test total_chaos     # a longer torture run
 cargo run --release --example testserver # a local server to play with
 ```

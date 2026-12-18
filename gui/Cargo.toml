@@ -6,19 +6,32 @@ rust-version = "1.89"
 description = "Wasl desktop app"
 build = "build.rs"
 
+# Not "Wasl": Windows would take it for wasl.exe, the command-line program.
 [[bin]]
-name = "Wasl"
+name = "wasl-gui"
 path = "src/main.rs"
 
 [dependencies]
 wasl = { path = ".." }
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland", "thread-pool"] }
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu", "tiny-skia", "tokio", "x11", "wayland", "thread-pool", "crisp",
+    "web-colors", "linux-theme-detection", "advanced", "image-without-codecs",
+] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time"] }
 tokio-util = "0.7"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+url = "2.5"
 rfd = "0.18"
+# Opens files the way Windows Explorer does, not through a command line.
+open = { version = "5", features = ["shellexecute-on-windows"] }
+dirs = "6"
+sys-locale = "0.3"
+
+[dev-dependencies]
+iced_test = "0.14"
+tempfile = "3"
 
 [build-dependencies]
 embed-resource = "3"

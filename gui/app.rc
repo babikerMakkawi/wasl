@@ -12,7 +12,7 @@ BEGIN
       VALUE "ProductName", "Wasl"
       VALUE "FileVersion", "0.1.0"
       VALUE "ProductVersion", "0.1.0"
-      VALUE "OriginalFilename", "Wasl.exe"
+      VALUE "OriginalFilename", "wasl-gui.exe"
     END
   END
   BLOCK "VarFileInfo"

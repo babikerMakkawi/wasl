@@ -44,7 +44,6 @@ pub struct T {
     pub open_in_browser: &'static str,
     pub remove: &'static str,
     pub cancel_delete: &'static str,
-    pub delete_file: &'static str,
     pub save_page: &'static str,
     pub more: &'static str,
     pub saving_to: &'static str,
@@ -63,16 +62,20 @@ pub struct T {
     pub language: &'static str,
     pub resume_on_start: &'static str,
     pub watch_clipboard: &'static str,
-    pub close: &'static str,
     pub link_copied: &'static str,
     pub already: &'static str,
     pub not_a_link: &'static str,
     pub file_missing: &'static str,
-    pub added_n: &'static str,
     pub just_now: &'static str,
     pub theme_tip: &'static str,
     pub lang_tip: &'static str,
-    pub on: &'static str,
+    pub offline: &'static str,
+    pub ask_close: &'static str,
+    pub close_anyway: &'static str,
+    pub keep_open: &'static str,
+    pub closing: &'static str,
+    pub not_saved: &'static str,
+    pub nothing_found: &'static str,
 }
 
 pub const EN: T = T {
@@ -110,7 +113,6 @@ pub const EN: T = T {
     open_in_browser: "Open in browser",
     remove: "Remove from list",
     cancel_delete: "Cancel and delete",
-    delete_file: "Delete file",
     save_page: "Save the page anyway",
     more: "More",
     saving_to: "Saving to",
@@ -129,16 +131,20 @@ pub const EN: T = T {
     language: "Language",
     resume_on_start: "Continue unfinished downloads when Wasl opens",
     watch_clipboard: "Offer links I copy",
-    close: "Close",
     link_copied: "Link copied",
     already: "Already in your list",
     not_a_link: "That is not a web link",
     file_missing: "The file is no longer there",
-    added_n: "downloads added",
     just_now: "just now",
     theme_tip: "Light or dark",
     lang_tip: "العربية",
-    on: "On",
+    offline: "Waiting for the internet. It continues by itself.",
+    ask_close: "A download here cannot resume. If you close Wasl now, it starts from zero next time.",
+    close_anyway: "Close anyway",
+    keep_open: "Keep open",
+    closing: "Saving your downloads…",
+    not_saved: "Could not save the list. Check that your disk is not full.",
+    nothing_found: "No download matches your search",
 };
 
 pub const AR: T = T {
@@ -176,7 +182,6 @@ pub const AR: T = T {
     open_in_browser: "فتح في المتصفح",
     remove: "إزالة من القائمة",
     cancel_delete: "إلغاء وحذف",
-    delete_file: "حذف الملف",
     save_page: "حفظ الصفحة على أي حال",
     more: "المزيد",
     saving_to: "الحفظ في",
@@ -195,16 +200,20 @@ pub const AR: T = T {
     language: "اللغة",
     resume_on_start: "متابعة التنزيلات غير المكتملة عند فتح وصل",
     watch_clipboard: "اقتراح الروابط التي أنسخها",
-    close: "إغلاق",
     link_copied: "تم نسخ الرابط",
     already: "موجود في قائمتك",
     not_a_link: "هذا ليس رابط ويب",
     file_missing: "الملف لم يعد موجوداً",
-    added_n: "تنزيلات أضيفت",
     just_now: "الآن",
     theme_tip: "فاتح أو داكن",
     lang_tip: "English",
-    on: "تشغيل",
+    offline: "بانتظار الإنترنت. سيستمر تلقائياً.",
+    ask_close: "يوجد تنزيل لا يدعم الاستئناف. إذا أغلقت وصل الآن فسيبدأ من الصفر في المرة القادمة.",
+    close_anyway: "إغلاق على أي حال",
+    keep_open: "إبقاء وصل مفتوحاً",
+    closing: "جارٍ حفظ تنزيلاتك…",
+    not_saved: "تعذّر حفظ القائمة. تأكد من أن القرص غير ممتلئ.",
+    nothing_found: "لا يوجد تنزيل يطابق بحثك",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -214,10 +223,20 @@ pub fn t(l: Lang) -> &'static T {
     }
 }
 
-pub fn of(l: Lang, a: &str, b: &str) -> String {
+/// The word between "1.2 GB" and "6.0 GB".
+pub fn of(l: Lang) -> &'static str {
     match l {
-        Lang::En => format!("{a} of {b}"),
-        Lang::Ar => format!("{a} من {b}"),
+        Lang::En => "of",
+        Lang::Ar => "من",
+    }
+}
+
+pub fn added(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, n) => format!("{n} downloads added"),
+        (Lang::Ar, 2) => "أضيف تنزيلان".into(),
+        (Lang::Ar, 3..=10) => format!("أضيفت {n} تنزيلات"),
+        (Lang::Ar, n) => format!("أضيف {n} تنزيلاً"),
     }
 }
 
@@ -227,14 +246,26 @@ pub fn left(l: Lang, secs: u64) -> String {
         60..3600 => (secs.div_ceil(60), "min", "د"),
         _ => (secs / 3600, "h", "س"),
     };
-    let extra = if secs >= 3600 { format!(" {}", (secs % 3600) / 60) } else { String::new() };
+    let extra = if secs >= 3600 {
+        format!(" {}", (secs % 3600) / 60)
+    } else {
+        String::new()
+    };
     match l {
         Lang::En => {
-            let extra = if extra.is_empty() { extra } else { format!("{extra} min") };
+            let extra = if extra.is_empty() {
+                extra
+            } else {
+                format!("{extra} min")
+            };
             format!("{n} {en}{extra} left")
         }
         Lang::Ar => {
-            let extra = if extra.is_empty() { extra } else { format!("{extra} د") };
+            let extra = if extra.is_empty() {
+                extra
+            } else {
+                format!("{extra} د")
+            };
             format!("متبقٍ {n} {ar}{extra}")
         }
     }
@@ -245,14 +276,17 @@ pub fn conns(l: Lang, n: usize) -> String {
         (Lang::En, 1) => "1 connection".into(),
         (Lang::En, n) => format!("{n} connections"),
         (Lang::Ar, 1) => "اتصال واحد".into(),
-        (Lang::Ar, n) => format!("{n} اتصالات"),
+        (Lang::Ar, 2) => "اتصالان".into(),
+        (Lang::Ar, 3..=10) => format!("{n} اتصالات"),
+        (Lang::Ar, n) => format!("{n} اتصالاً"),
     }
 }
 
 pub fn waiting_net(l: Lang, safe: &str) -> String {
     match l {
         Lang::En => format!("Waiting for the internet. {safe} is safe and it continues by itself."),
-        Lang::Ar => format!("بانتظار الإنترنت. {safe} محفوظة وسيستمر تلقائياً."),
+        // The marks keep "1.2 GB" in its own order inside Arabic text.
+        Lang::Ar => format!("بانتظار الإنترنت. \u{2066}{safe}\u{2069} محفوظة وسيستمر تلقائياً."),
     }
 }
 
@@ -276,36 +310,97 @@ pub fn ago(l: Lang, secs: u64) -> String {
         (Lang::Ar, 60..3600) => format!("قبل {} د", secs / 60),
         (Lang::En, 3600..86400) => format!("{} h ago", secs / 3600),
         (Lang::Ar, 3600..86400) => format!("قبل {} س", secs / 3600),
+        (Lang::En, 86400..172800) => "yesterday".into(),
+        (Lang::Ar, 86400..172800) => "أمس".into(),
         (Lang::En, _) => format!("{} days ago", secs / 86400),
         (Lang::Ar, _) => format!("قبل {} يوم", secs / 86400),
     }
 }
 
-/// Error title and fix, by the engine's stable error code.
-pub fn problem(l: Lang, code: &str, english: &str, fix: &str) -> (String, String) {
+/// Error title and fix, by the engine's stable error code. The engine's own
+/// fixes talk about the command line, so the window has others.
+pub fn problem(l: Lang, code: &str, english: &str) -> (String, String) {
     if l == Lang::En {
+        let fix = match code {
+            "invalid_url" => "Copy the link again. It should start with http:// or https://.",
+            "link_expired" => {
+                "Open the page you got it from, copy the new link and paste it here. Nothing already downloaded is lost."
+            }
+            "not_found" => "Check the link, or look for the file on the site again.",
+            "refused" => "Open the link in your browser to see what the site wants.",
+            "login_required" => {
+                "Sign in on the site in your browser, then copy the download link from there."
+            }
+            "got_web_page" => "The site may want you to sign in or press a download button.",
+            "file_changed" => {
+                "The old parts cannot be mixed with the new file. Start over to get the new one."
+            }
+            "hash_mismatch" => "Do not open the file. Start over, or try another source.",
+            "disk_full" => "Free some space or choose another folder, then try again.",
+            "disk" => {
+                "Check that the folder exists and that you can save files in it, then try again."
+            }
+            "unreachable" => "Check your internet connection and the link, then try again.",
+            "server_trouble" => "The site has a problem. Wait a little, then try again.",
+            "bad_server" => "Try again. If it keeps happening, look for the file on another site.",
+            "already_running" => "Use the window that is already downloading it.",
+            _ => "Start over to download it again from its link.",
+        };
         return (english.to_string(), fix.to_string());
     }
     let (a, b) = match code {
-        "invalid_url" => ("هذا ليس رابط ويب صالحاً", "انسخ الرابط مرة أخرى. يجب أن يبدأ بـ http:// أو https://."),
+        "invalid_url" => (
+            "هذا ليس رابط ويب صالحاً",
+            "انسخ الرابط مرة أخرى. يجب أن يبدأ بـ http:// أو https://.",
+        ),
         "link_expired" => (
             "انتهت صلاحية رابط التنزيل",
             "افتح الصفحة التي حصلت منها عليه، وانسخ الرابط الجديد والصقه هنا. لن تفقد ما نُزّل.",
         ),
-        "not_found" => ("الملف غير موجود على الخادم", "تحقق من الرابط، أو ابحث عن الملف في الموقع مرة أخرى."),
-        "refused" => ("رفض الخادم التنزيل", "افتح الرابط في متصفحك لترى ما يطلبه الموقع."),
-        "login_required" => ("يحتاج هذا الموقع إلى تسجيل الدخول أولاً", "سجّل الدخول في متصفحك، ثم ابدأ التنزيل من هناك."),
-        "got_web_page" => ("الرابط يؤدي إلى صفحة ويب وليس إلى ملف", "قد يطلب الموقع تسجيل الدخول أو الضغط على زر التنزيل."),
-        "file_changed" => ("تغيّر الملف على الخادم منذ بدء التنزيل", "لا يمكن خلط الأجزاء القديمة بالملف الجديد. ابدأ من جديد."),
-        "hash_mismatch" => ("الملف المكتمل لا يطابق بصمته المنشورة", "لا تفتح الملف. ابدأ من جديد أو جرّب مصدراً آخر."),
-        "disk_full" => ("لا توجد مساحة كافية", "أفرغ بعض المساحة أو اختر مجلداً آخر، ثم استأنف."),
-        "disk" => ("تعذّرت الكتابة على القرص", "تأكد من وجود المجلد وأنه يمكنك الحفظ فيه، ثم استأنف."),
-        "unreachable" => ("تعذّر الوصول إلى الخادم", "تحقق من اتصالك بالإنترنت ومن الرابط، ثم حاول مرة أخرى."),
+        "not_found" => (
+            "الملف غير موجود على الخادم",
+            "تحقق من الرابط، أو ابحث عن الملف في الموقع مرة أخرى.",
+        ),
+        "refused" => (
+            "رفض الخادم التنزيل",
+            "افتح الرابط في متصفحك لترى ما يطلبه الموقع.",
+        ),
+        "login_required" => (
+            "يحتاج هذا الموقع إلى تسجيل الدخول أولاً",
+            "سجّل الدخول في متصفحك، ثم ابدأ التنزيل من هناك.",
+        ),
+        "got_web_page" => (
+            "الرابط يؤدي إلى صفحة ويب وليس إلى ملف",
+            "قد يطلب الموقع تسجيل الدخول أو الضغط على زر التنزيل.",
+        ),
+        "file_changed" => (
+            "تغيّر الملف على الخادم منذ بدء التنزيل",
+            "لا يمكن خلط الأجزاء القديمة بالملف الجديد. ابدأ من جديد.",
+        ),
+        "hash_mismatch" => (
+            "الملف المكتمل لا يطابق بصمته المنشورة",
+            "لا تفتح الملف. ابدأ من جديد أو جرّب مصدراً آخر.",
+        ),
+        "disk_full" => (
+            "لا توجد مساحة كافية",
+            "أفرغ بعض المساحة أو اختر مجلداً آخر، ثم استأنف.",
+        ),
+        "disk" => (
+            "تعذّرت الكتابة على القرص",
+            "تأكد من وجود المجلد وأنه يمكنك الحفظ فيه، ثم استأنف.",
+        ),
+        "unreachable" => (
+            "تعذّر الوصول إلى الخادم",
+            "تحقق من اتصالك بالإنترنت ومن الرابط، ثم حاول مرة أخرى.",
+        ),
         "server_trouble" => ("الخادم يواجه مشكلة", "انتظر قليلاً ثم استأنف."),
         "bad_server" => ("أرسل الخادم بيانات غير صحيحة", "استأنف للمحاولة مرة أخرى."),
-        "already_running" => ("هذا الملف قيد التنزيل في نافذة أخرى", "استخدم النافذة التي تنزّله حالياً."),
+        "already_running" => (
+            "هذا الملف قيد التنزيل في نافذة أخرى",
+            "استخدم النافذة التي تنزّله حالياً.",
+        ),
         "nothing_to_resume" => ("لا يوجد شيء للاستئناف", "ابدأ التنزيل من رابطه مرة أخرى."),
-        _ => return (english.to_string(), fix.to_string()),
+        _ => return (english.to_string(), "حاول مرة أخرى.".into()),
     };
     (a.into(), b.into())
 }
