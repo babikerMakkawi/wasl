@@ -344,7 +344,7 @@ browser first (18 December 2026, signed out).
 - An update replaces the file in one step, so a power cut never leaves half a program.
 - **Not signed.** Microsoft says (2026) that new files are warned about until enough
   people have them, signed or not. The choices: SignPath Foundation (free for open source,
-  needs a license), Azure Artifact Signing (about 10 dollars a month), or none.
+  now that there is a license), Azure Artifact Signing (about 10 dollars a month), or none.
 - **The galaxy** fills the page while the list is empty (`dots` and `hero` in
   `frame.rs`); the strip with the ring grows with the window. Dots grow with their shape.
   Its arms are wide in a small window and slim in a large one, and it turns as a whole: when the middle was faster, the arms wound
@@ -355,7 +355,9 @@ browser first (18 December 2026, signed out).
    servers of a stream, WebM.
 2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
-3. A license file, without one nobody may use the code. Then code signing. The setup
+3. The license is MIT (the owner chose it on 18 December 2026); all 500 or so
+   libraries allow that. Before a release: a file with the license texts of those
+   libraries, as they ask for, shipped with the program. Then code signing. The setup
    does not look for updates by itself yet.
 4. Last: reorganize files and folders, split the biggest files, README with
    pictures, contributing guide, changelog, releases. The owner wants to discuss

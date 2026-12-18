@@ -4,7 +4,7 @@ A download program that does not lose your progress. Written in Rust, made for
 Windows first, and the same code runs on Linux and macOS.
 
 **Status: early.** The window app, the browser extension, the download engine
-and a command-line program work. It is not signed and has no license yet.
+and a command-line program work. It is not signed yet.
 
 ## Try it
 
@@ -244,3 +244,8 @@ dead links, wrong mirrors, silent lines, connection limits and more.
 - Copy-protected (DRM) streams are not supported and will not be.
 - No torrents or FTP yet.
 - Without a fingerprint, a mirror is checked by comparing samples, not every byte.
+
+## License
+
+MIT, see `LICENSE`: use it, change it, pass it on. The font (IBM Plex, OFL) and the
+icons (Lucide, ISC) have their own, beside them in `gui/assets`.
