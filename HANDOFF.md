@@ -1,0 +1,134 @@
+# Handoff: building the window app
+
+The download engine is done and tested. The next job is the Windows window app
+in `gui/`. This file is the plan, so work can continue on the owner's PC.
+
+## Decisions already made (with the research behind them)
+- **Toolkit: iced 0.14** (pure Rust, draws on the graphics card). Chosen over
+  egui, which cannot join Arabic letters, and over Slint, whose license is
+  GPL or royalty-free with conditions. iced's text engine (cosmic-text) shapes
+  Arabic and handles right-to-left text; this was checked with a test window.
+  It is the toolkit behind the COSMIC desktop and Kraken's desktop app.
+- A test build for Windows gave a single 25 MB `.exe` needing only Windows'
+  own DLLs. Build with `--release`; `lto` and `strip` will shrink it.
+- **Font:** IBM Plex Sans Arabic (covers Arabic and Latin, OFL license) in
+  `gui/assets`. **Icons:** Lucide, trimmed to the glyphs below (ISC license).
+- **App icon:** `gui/assets/app.ico`, embedded by `gui/build.rs` with a
+  manifest for sharp text on high-DPI screens. `logo64.rgba` is 64×64 RGBA
+  for the window icon (`iced::window::icon::from_rgba`).
+- `gui/src/i18n.rs` holds every English and Arabic string, including Arabic
+  versions of all engine errors (by `Error::code()`).
+- Engine already reports what a window needs: `wasl::download()` returns a
+  handle with a progress channel (four times a second), including the file's
+  full `path` and a 64-cell piece map.
+
+## Not done yet
+1. Add `"gui"` to `[workspace] members` in the root `Cargo.toml`.
+2. Write `gui/src/main.rs` (state, update, subscriptions) and the view.
+3. Persistence, the settings panel, and closing safely.
+4. Build, look at it, polish, and test the cases below on real Windows.
+
+## Design (based on what users dislike in IDM, Motrix and others)
+IDM's main window has a toolbar full of buttons ("Tell A Friend", "Delete
+Completed", "Scheduler"...), a category tree, and dated icons; reviewers call
+it outdated. Motrix was criticised for icon-only buttons and forgetting
+history. Users everywhere complain about "download complete" pop-ups and
+sounds. So:
+
+- **One window, no pop-ups, no sounds** by default.
+- **Top:** small logo and name, then a large paste box ("Paste a link to
+  download") with a Download button. Right side: theme, language, settings.
+- **Copied-link chip:** when the window gains focus and the clipboard holds a
+  new http(s) link, show a slim chip under the paste box: "Copied link: name
+  [Download] [x]". Never auto-start. Ctrl+V anywhere adds links directly.
+  Several links pasted at once (one per line) are all added.
+- **Filters as tabs with counts:** All · Downloading · Finished · Problems.
+  Search box on the right. Pause all / Resume all / Clear finished nearby.
+- **Each download is a card:** file-type badge (video, music, archive, image,
+  document, app, disc image, other; each with its own soft colour), the name
+  (clipped, full name in a tooltip), the live piece map as the progress bar,
+  then one line: "1.2 GB of 6.0 GB · 24 MB/s · 3 min left · 8 connections".
+  Buttons have words, not just icons: Pause / Resume / Open / Show in folder.
+  A "More" button opens a row: Copy link, Open in browser, Start over,
+  Remove from list (keeps the file) or Cancel and delete (for unfinished).
+- **States:** Queued ("Waiting for a free slot"), Connecting, Downloading,
+  Waiting for the internet (amber: "1.2 GB is safe; it continues by
+  itself"), Checking, Paused, Finished (green; "Fingerprint checked" when
+  verified), Problem (red box with the plain-words fix and the right button).
+- **Problem buttons by error code:** `link_expired` shows an inline box
+  "Paste the new link here" + Continue (resume with the new link);
+  `file_changed` and `hash_mismatch` show Start over; `got_web_page` shows
+  Open in browser + Save the page anyway; `login_required` and `refused` show
+  Open in browser + Try again; anything else shows Try again.
+- **Empty state:** logo, "Nothing downloading yet", one sentence, and the hint
+  "Ctrl + V works anywhere in this window".
+- **Footer:** total speed, "2 downloading · 1 waiting", and "Saving to
+  Downloads [Change]".
+- **Settings panel** sliding over the right side: download folder (native
+  folder picker, `rfd`), downloads at the same time (1-5, default 3),
+  connections per download (Auto, 4, 8, 16), speed limit (Off, 1, 5, 10 MB/s),
+  appearance (System, Light, Dark), language, "Continue unfinished downloads
+  when Wasl opens" (on), "Offer links I copy" (on).
+- **Arabic:** mirror every row (reverse children) and right-align text.
+- **Title bar** shows progress when downloading, e.g. "45% · 12 MB/s - Wasl".
+
+### Colours
+| | Light | Dark |
+|---|---|---|
+| Background | #F6F7F9 | #0F1115 |
+| Card | #FFFFFF | #171A21 |
+| Raised | #F1F2F5 | #1E222B |
+| Border | #E4E6EB | #2A2F3A |
+| Text | #16181D | #ECEEF2 |
+| Muted text | #5F6675 | #A3AAB8 |
+| Accent | #4F5BD5 (soft #EEF0FF) | #7C86FF (soft #23274A) |
+| Good | #12A150 (soft #E7F7EE) | #3DD68C (soft #12291D) |
+| Warning | #C77700 (soft #FFF4E0) | #F5B14C (soft #2E2412) |
+| Problem | #D93036 (soft #FDECEC) | #FF6B6B (soft #33181A) |
+
+Cards: radius 12, 1 px border, padding 14, 10 px apart. Logo gradient runs
+from #5C60F0 (top) to #14B8A6 (bottom).
+
+### Icon codes (Lucide font, family "lucide")
+download E0B2, pause E12E, play E13C, folder-open E247, folder E0D7,
+file E0C0, file-video E321, file-music E55E, file-archive E30D,
+file-image E31C, file-text E0CC, package E129, app-window E426, x E1B2,
+trash-2 E18E, settings E154, sun E178, moon E11E, languages E0FE, link E102,
+clipboard E085, rotate-cw E149, circle-check E226, triangle-alert E193,
+search E151, gauge E1BF, plus E13D, ellipsis E0B6, external-link E0B9,
+copy E09E, refresh-cw E145, arrow-down-to-line E455, zap E1B4, wifi-off E1AF,
+shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
+
+## How the app should drive the engine
+- Start: `Job::Resume { file: path }` when the item has a path and its
+  `.part` file exists; otherwise `Job::Get(link)`. Options come from settings
+  (`dir`, `max_connections`, `limit`), plus `restart` for Start over and
+  `allow_html` for Save the page anyway.
+- Run each download as an iced `Task::run` over a stream that sends
+  `Started(id, stopper)`, then `Progress(id, Progress)` on every change, then
+  `Ended(id, Result<Finished, Error>)`.
+- `Error::Cancelled` means paused. Pause = `stopper.cancel()`.
+- Queue: at most N running; start the next queued one whenever one ends.
+- Save the list as JSON in `%APPDATA%\Wasl\state.json` (write to a temp
+  file, then rename). On start, items that were running are queued again if
+  "Continue unfinished downloads" is on, otherwise shown as paused.
+- Closing: turn off `exit_on_close_request`, pause everything, save, then
+  exit. The journal makes a hard kill safe too, but a clean pause is nicer.
+- Open a file with `explorer <path>`; show it with `explorer /select,"<path>"`
+  (use `raw_arg` on Windows). Only open http(s) links in the browser.
+
+## Test on real Windows before calling it done
+- Arabic shows joined letters and the whole layout mirrors.
+- 125%, 150% and 200% display scaling look sharp.
+- Pause, close the app, reopen: it continues from where it was.
+- Wi-Fi off for 20 seconds: the card turns amber, then continues by itself.
+- An expired link: paste a new one into the card and it continues.
+- 20 downloads in the list stay smooth; memory and CPU stay low.
+- https links work (the Windows certificate check could not be tested in the
+  cloud workspace).
+
+## After the window
+1. Browser extension for Chrome, Brave and Edge using Native Messaging (not a
+   local web server), with a fallback to the browser's own download.
+2. Installer (or Microsoft Store package) and code signing.
+3. Create the public GitHub repo and push (`gh repo create`).

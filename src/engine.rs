@@ -21,6 +21,7 @@ use url::Url;
 
 const BLOCK: usize = 256 * 1024;
 const SAMPLE: u64 = 32 * 1024;
+const START_CONNECTIONS: usize = 8;
 /// A resume starts this much early, to compare with what is already here.
 const OVERLAP: u64 = 64 * 1024;
 
@@ -107,6 +108,8 @@ pub struct SourceInfo {
 pub struct Progress {
     pub phase: Phase,
     pub name: String,
+    /// Where the finished file will be.
+    pub path: Option<PathBuf>,
     pub size: Option<u64>,
     pub received: u64,
     /// Bytes that were already on disk when this session began.
@@ -787,8 +790,10 @@ impl Engine {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        let path = target.clone();
         tx.send_modify(|p| {
             p.name = name;
+            p.path = Some(path);
             p.size = Some(header.size);
             p.received = resumed;
             p.resumed_from = resumed;
@@ -931,6 +936,7 @@ impl Engine {
             p.seconds_left = Some(0);
             p.connections = 0;
             p.map = "9".repeat(64);
+            p.path = Some(path.clone());
             p.name = path
                 .file_name()
                 .unwrap_or_default()
@@ -970,7 +976,8 @@ impl Engine {
         let over = self.stop.child_token();
         let ceiling = self.opts.max_connections;
         let began = Instant::now();
-        let mut tuner = Tuner::new(4, ceiling, began);
+        // Start where IDM and aria2 users usually start; grow only if it helps.
+        let mut tuner = Tuner::new(START_CONNECTIONS, ceiling, began);
         let mut workers = JoinSet::new();
         let mut seen: std::collections::VecDeque<(Instant, u64)> =
             [(began, self.fetched.load(Relaxed))].into();
@@ -2188,6 +2195,7 @@ impl Simple {
             self.tx.send_modify(|p| {
                 p.phase = Phase::Downloading;
                 p.name = self.name.clone();
+                p.path = Some(self.target.clone());
                 p.size = size;
                 p.received = 0;
                 p.can_resume = false;
@@ -2241,6 +2249,7 @@ impl Simple {
                 p.phase = Phase::Done;
                 p.received = got;
                 p.size = Some(got);
+                p.path = Some(done.clone());
                 p.connections = 0;
                 p.map = "9".repeat(64);
             });

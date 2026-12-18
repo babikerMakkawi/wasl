@@ -1,3 +1,4 @@
 /target
 *.part
 *.part.wasl
+/gui/target
