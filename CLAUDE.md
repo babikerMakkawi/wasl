@@ -78,6 +78,7 @@ node --test extension/*.test.mjs extension/test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
 CHROME=<brave.exe> node extension/tricks/chrome.mjs   # the same in Brave, which the owner uses
 WASL_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Wasl
+node extension/tricks/install.mjs         # install, update, sleep, remove, install again; CHROME and WASL_REAL as above
 node extension/tricks/serve.mjs           # the page of ad tricks, to look at
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test

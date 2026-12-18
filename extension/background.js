@@ -265,6 +265,12 @@ async function useButton() {
   const everywhere = { matches: ["http://*/*", "https://*/*"], excludeMatches: without, allFrames: true };
   await chrome.scripting.registerContentScripts([{ ...everywhere, id: "player", js: ["player.js"], runAt: "document_idle" }]);
 }
+// The browser should remember both scripts. Should it not, they come back.
+chrome.runtime.onStartup.addListener(async () => {
+  const there = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
+  if (!there.includes("player")) await useButton();
+  if (!there.includes("shield")) await useShield();
+});
 chrome.storage.onChanged.addListener((c, where) => {
   if (where === "local" && c.button) useButton();
 });
