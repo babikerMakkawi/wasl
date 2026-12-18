@@ -142,6 +142,12 @@ pub struct Progress {
     /// Torrents: given to others in this session, and how fast.
     pub uploaded: u64,
     pub up_speed: f64,
+    /// Torrents: a web server helps too.
+    pub web: bool,
+    /// Torrents: wanted files that changed on that server. Unless somebody
+    /// has the old ones, they will never be complete.
+    #[serde(skip)]
+    pub lost: Arc<Vec<usize>>,
     /// Torrents: what is inside, and how much of each file is here.
     #[serde(skip)]
     pub files: Arc<Vec<TorrentFile>>,

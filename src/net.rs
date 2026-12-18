@@ -152,6 +152,11 @@ impl Client {
             };
             let st = resp.status();
             if matches!(st.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                if let Some(l) = text(&resp, h::LOCATION)
+                    && crate::torrent::hash_of(&l).is_some()
+                {
+                    return Err(Trouble::Fatal(Error::IsMagnet(l)));
+                }
                 let to = text(&resp, h::LOCATION)
                     .and_then(|l| at.join(&l).ok())
                     .filter(|u| matches!(u.scheme(), "http" | "https"))

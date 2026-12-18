@@ -327,7 +327,27 @@ fn torrents<'a>(app: &'a App, k: Kit) -> El<'a> {
         };
         all.insert(1, set(k, t.magnets, Some(t.magnets_about), state));
     }
-    group(k, all)
+    let places = [
+        (
+            "Internet Archive",
+            t.archive_about,
+            switch(app, s.search.archive, |n, v| n.search.archive = v),
+        ),
+        (
+            "Academic Torrents",
+            t.academic_about,
+            switch(app, s.search.academic, |n, v| n.search.academic = v),
+        ),
+        (
+            "FOSS Torrents",
+            t.free_about,
+            switch(app, s.search.free, |n, v| n.search.free = v),
+        ),
+    ];
+    let mut from = vec![wide(k, text(t.sources).size(15).font(SEMIBOLD))];
+    from.extend(places.map(|(name, about, on)| set(k, name, Some(about), on)));
+    from.extend(crate::search::own_sources(app, k));
+    column![group(k, all), group(k, from)].spacing(14).into()
 }
 
 fn schedule<'a>(app: &'a App, k: Kit) -> El<'a> {

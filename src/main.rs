@@ -6,6 +6,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use wasl::search::{Finder, Place};
 use wasl::{Error, Finished, Job, Options, Phase, Progress, Torrents, download, engine, torrent};
 
 #[derive(Parser)]
@@ -52,6 +53,8 @@ enum Command {
         #[command(flatten)]
         common: Common,
     },
+    /// Search for torrents in free and public collections
+    Search { words: Vec<String> },
     /// Show unfinished downloads in a folder
     List {
         #[arg(default_value = ".")]
@@ -146,6 +149,7 @@ async fn main() -> std::process::ExitCode {
     let code = match cli.command {
         None => interactive().await,
         Some(Command::List { folder }) => list(&folder),
+        Some(Command::Search { words }) => search(&words.join(" ")).await,
         Some(Command::Get {
             link,
             common,
@@ -182,13 +186,17 @@ async fn main() -> std::process::ExitCode {
     std::process::ExitCode::from(code)
 }
 
-/// Where torrents are remembered between two runs.
-fn torrents() -> Arc<Torrents> {
+/// Where things are remembered between two runs.
+fn home() -> PathBuf {
     let home = ["APPDATA", "XDG_CONFIG_HOME", "HOME"]
         .iter()
         .find_map(std::env::var_os)
         .map_or_else(std::env::temp_dir, PathBuf::from);
-    let dir = home.join("Wasl").join("torrents-cli");
+    home.join("Wasl")
+}
+
+fn torrents() -> Arc<Torrents> {
+    let dir = home().join("torrents-cli");
     Arc::new(Torrents::new(dir, Default::default()))
 }
 
@@ -200,7 +208,7 @@ async fn run(job: Job, mut opts: Options, json: bool) -> wasl::Result<Finished> 
         if is_file || torrent::is_magnet(link) {
             let all = torrents();
             if is_file {
-                job = Job::Get(all.adopt(&std::fs::read(file)?)?);
+                job = Job::Get(all.adopt(&std::fs::read(file)?, None)?);
             }
             opts.torrents = Some(all);
         }
@@ -343,6 +351,23 @@ fn report(r: wasl::Result<Finished>, json: bool) -> u8 {
             if e == Error::Cancelled { 130 } else { 1 }
         }
     }
+}
+
+async fn search(text: &str) -> u8 {
+    let finder = Finder::new(home().join("search"));
+    for place in [Place::Archive, Place::Academic, Place::Free] {
+        match finder.ask(&place, text).await {
+            Ok(hits) => {
+                println!("\n{}: {}", place.name(), hits.len());
+                for h in hits.iter().take(10) {
+                    let size = h.size.map_or(String::new(), size);
+                    println!("{size:>9}  {}\n           {}", h.title, h.link);
+                }
+            }
+            Err(e) => println!("\n{}: {e}", place.name()),
+        }
+    }
+    0
 }
 
 fn list(folder: &Path) -> u8 {

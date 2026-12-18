@@ -21,6 +21,9 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `src/torrent.rs` does torrents. `librqbit` talks to people; every file on the
   disk goes through our `Store`. `tests/torrent.rs` runs real torrents on
   127.0.0.1, with the library alone as the other side.
+- `src/webseed.rs` is a small peer on 127.0.0.1 that gives `librqbit` pieces from
+  web servers (BEP 19). `src/search.rs` asks the search sources; `gui/src/search.rs`
+  is its page.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `i18n.rs` every word in both languages.
@@ -61,6 +64,9 @@ cargo run --release --example seeder -- <path>  # a local torrent; start Wasl wi
 
 - Torrents: never write into files that were there before, never share without
   the person's choice, and keep tests away from the internet (`Setup::alone`).
+- Built-in search sources are free and legal collections only, asked the way they
+  want to be asked. Keys of own sources never go into a magnet link, an error
+  text or another site.
 
 ## Rules for the window
 - Arabic text must not get `align_x` or `center` together with a wider width:

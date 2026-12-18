@@ -6,10 +6,12 @@ pub mod filename;
 pub mod journal;
 pub mod net;
 pub mod pieces;
+pub mod search;
 pub mod sources;
 pub mod storage;
 pub mod torrent;
 pub mod tuner;
+mod webseed;
 
 pub use engine::{Finished, Handle, Job, Limiter, Options, Phase, Progress, download};
 pub use error::{Error, Result};

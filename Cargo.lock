@@ -5954,6 +5954,7 @@ name = "wasl"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "base64 0.22.1",
  "blake3",
  "bytes",
@@ -5962,6 +5963,7 @@ dependencies = [
  "librqbit",
  "percent-encoding",
  "reqwest",
+ "roxmltree",
  "rustls",
  "serde",
  "serde_json",

@@ -32,6 +32,9 @@ pub enum Error {
     AlreadyRunning,
     #[error("There is nothing to resume here: {0}")]
     NothingToResume(String),
+    /// The link leads to a magnet link; whoever asked should go on with that.
+    #[error("The link leads to a torrent")]
+    IsMagnet(String),
     #[error("This torrent cannot be used: {0}")]
     BadTorrent(String),
     #[error("Paused")]
@@ -58,6 +61,7 @@ impl Error {
             BadServer(_) => "bad_server",
             AlreadyRunning => "already_running",
             NothingToResume(_) => "nothing_to_resume",
+            IsMagnet(_) => "is_magnet",
             BadTorrent(_) => "bad_torrent",
             Cancelled => "cancelled",
         }
@@ -94,6 +98,7 @@ impl Error {
             BadServer(_) => "Resume to try again, or add another source with --mirror.",
             AlreadyRunning => "Use the window that is already downloading it.",
             NothingToResume(_) => "Start the download again from its link.",
+            IsMagnet(_) => "Open the link in your browser and copy the magnet link there.",
             BadTorrent(_) => "Look for another torrent of the same file.",
             Cancelled => "Resume whenever you like.",
         }

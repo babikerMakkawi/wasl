@@ -17,6 +17,7 @@ use wasl::Phase;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Page {
     Downloads,
+    Search,
     History,
     Settings,
 }
@@ -301,7 +302,11 @@ fn deep_field<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
         .padding([7, 14])
         .style(style::boxed(k.p.card, k.p.border, k.p.round + 8.0));
     column![
-        container(main).max_width(980).padding([24, 0]).height(Fill),
+        // 24 pixels are left free at the sides of a small window.
+        container(main)
+            .max_width(980.0 + 48.0)
+            .padding(24)
+            .height(Fill),
         container(dock).padding(iced::Padding::ZERO.bottom(14)),
     ]
     .align_x(Center)
@@ -332,6 +337,7 @@ fn with_page<'a>(
             }
             main.push(view::cards(app, k))
         }
+        Page::Search => main.push(crate::search::page(app, k)),
         Page::History => main.push(history(app, k)),
         Page::Settings => main.push(prefs::page(app, k)),
     }
@@ -350,9 +356,10 @@ fn logo(app: &App, k: Kit) -> El<'_> {
     .into()
 }
 
-fn pages(k: Kit) -> [(Page, char, &'static str); 3] {
+fn pages(k: Kit) -> [(Page, char, &'static str); 4] {
     [
         (Page::Downloads, icon::DOWNLOAD, k.t.downloads),
+        (Page::Search, icon::SEARCH, k.t.search),
         (Page::History, icon::CLOCK, k.t.history),
         (Page::Settings, icon::SETTINGS, k.t.settings),
     ]
@@ -700,6 +707,9 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     }
     if let Status::Problem { code, text } = &i.status {
         c = c.push(view::problem(app, k, i, code, text));
+    }
+    if let Some(e) = view::lost(k, i) {
+        c = c.push(e);
     }
     c = c.push(view::buttons_of(app, k, i));
     container(scrollable(container(c).padding([0, 18])).style(style::scroll_style(k.p)))

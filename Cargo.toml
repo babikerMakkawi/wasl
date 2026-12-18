@@ -32,6 +32,9 @@ clap = { version = "4.6", features = ["derive"] }
 # Torrents, in pure Rust. Fingerprints come from the same aws-lc as TLS.
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
 anyhow = "1"
+aws-lc-rs = { version = "1", default-features = false }
+# Reads the lists of search sources.
+roxmltree = "0.21"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Ioctl"] }

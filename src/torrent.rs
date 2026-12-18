@@ -8,6 +8,7 @@ use crate::engine::{Finished, Limiter, Options, Phase, Progress};
 use crate::error::{Error, Result};
 use crate::filename;
 use crate::storage::{self, PartFile};
+use crate::webseed::{Source, WebFile, Webseed, small_file};
 use librqbit::api::{Api, TorrentIdOrHash};
 use librqbit::dht::{DhtPersistenceConfig, Id20};
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
@@ -46,6 +47,9 @@ pub struct Magnet {
     pub name: Option<String>,
     trackers: Vec<String>,
     peers: Vec<SocketAddr>,
+    /// Where the torrent file lies, and servers with the files themselves.
+    source: Option<String>,
+    servers: Vec<String>,
 }
 
 impl Magnet {
@@ -60,6 +64,8 @@ impl Magnet {
             name: None,
             trackers: vec![],
             peers: vec![],
+            source: None,
+            servers: vec![],
         };
         let mut newer = false;
         for (k, v) in u.query_pairs() {
@@ -70,6 +76,8 @@ impl Magnet {
                     None => newer |= v.starts_with("urn:btmh:"),
                 },
                 "dn" if !v.trim().is_empty() => m.name = Some(v.trim().to_string()),
+                "xs" | "as" if v.starts_with("http") => m.source = Some(v.into_owned()),
+                "ws" => m.servers.push(v.into_owned()),
                 "tr" => m.trackers.push(v.into_owned()),
                 "x" if k == "x.pe" => m.peers.extend(v.parse::<SocketAddr>()),
                 _ => {}
@@ -91,8 +99,26 @@ impl Magnet {
         for t in &self.trackers {
             s += &format!("&tr={}", enc(t, NON_ALPHANUMERIC));
         }
+        if let Some(x) = &self.source {
+            s += &format!("&xs={}", enc(x, NON_ALPHANUMERIC));
+        }
         s
     }
+}
+
+/// A magnet link from its parts. `source`: the address of the torrent file, or
+/// nothing. None: that is no fingerprint.
+pub fn magnet(hash: &str, name: &str, source: &str) -> Option<String> {
+    let id = Id20::from_str(hash.trim()).ok()?;
+    let m = Magnet {
+        hash: id.as_string(),
+        name: Some(name.to_string()).filter(|n| !n.is_empty()),
+        trackers: vec![],
+        peers: vec![],
+        source: Some(source.to_string()).filter(|s| !s.is_empty()),
+        servers: vec![],
+    };
+    Some(m.link())
 }
 
 /// The fingerprint in a magnet link. None: something else.
@@ -119,6 +145,34 @@ pub struct TorrentFile {
     pub pad: bool,
 }
 
+/// The notes the Internet Archive adds to every torrent. They change later, so
+/// they often cannot be completed any more, and nobody misses them.
+pub fn is_note(files: &[TorrentFile], i: usize) -> bool {
+    let is = |f: &TorrentFile, ends: &[&str]| {
+        !f.path.contains('/') && ends.iter().any(|e| f.path.ends_with(e))
+    };
+    const NOTES: [&str; 6] = [
+        "_meta.xml",
+        "_files.xml",
+        "_meta.sqlite",
+        "_reviews.xml",
+        "_archive.torrent",
+        "__ia_thumb.jpg",
+    ];
+    files.get(i).is_some_and(|f| is(f, &NOTES)) && files.iter().any(|f| is(f, &NOTES[..1]))
+}
+
+/// What is fetched if nobody chooses: everything except fillers and notes.
+pub fn usual(files: &[TorrentFile]) -> Vec<usize> {
+    let real = || (0..files.len()).filter(|i| !files[*i].pad);
+    let some: Vec<_> = real().filter(|i| !is_note(files, *i)).collect();
+    if some.is_empty() {
+        real().collect()
+    } else {
+        some
+    }
+}
+
 /// A torrent file that was read and checked.
 #[derive(Clone, Debug)]
 struct Plan {
@@ -129,6 +183,8 @@ struct Plan {
     files: Arc<Vec<TorrentFile>>,
     piece: u64,
     trackers: Vec<String>,
+    /// For fetching pieces from web servers.
+    web: Arc<Source>,
 }
 
 impl Plan {
@@ -142,16 +198,23 @@ impl Plan {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .collect();
+        let id = t.info_hash.0;
         let hash = t.info_hash.as_string();
+        let sums = t.info.data.pieces.as_ref().to_vec();
         let info = t.info.data.validate().map_err(|e| bad(e.to_string()))?;
         let name = info
             .name()
             .and_then(|n| filename::sanitize(&n))
             .unwrap_or_else(|| hash.clone());
         let mut seen = HashSet::new();
-        let mut files = vec![];
+        let (mut files, mut web) = (vec![], vec![]);
         for f in info.iter_file_details() {
             let pad = f.attrs().padding;
+            web.push(WebFile {
+                path: f.filename.to_vec(),
+                size: f.len,
+                pad,
+            });
             let mut path: Vec<String> = f
                 .filename
                 .iter_components()
@@ -174,26 +237,39 @@ impl Plan {
                 pad,
             });
         }
+        let piece = info.info().piece_length as u64;
+        let web = Source {
+            hash: id,
+            name: info.name().map(|n| n.into_owned()).unwrap_or_default(),
+            single,
+            files: web,
+            piece,
+            sums,
+            servers: url_list(bytes),
+        };
         Ok(Plan {
             hash,
             name,
             single,
             files: Arc::new(files),
-            piece: info.info().piece_length as u64,
+            piece,
             trackers,
+            web: Arc::new(web),
         })
     }
 
-    /// The chosen files; nothing chosen means everything.
+    /// The chosen files; nothing chosen means the usual ones.
     fn chosen(&self, only: &Option<Vec<usize>>) -> BTreeSet<usize> {
-        let all = || (0..self.files.len()).collect::<BTreeSet<_>>();
         let some: BTreeSet<usize> = only
             .iter()
             .flatten()
             .copied()
             .filter(|i| *i < self.files.len())
             .collect();
-        if some.is_empty() { all() } else { some }
+        if some.is_empty() {
+            return usual(&self.files).into_iter().collect();
+        }
+        some
     }
 
     /// The name that says best what is inside.
@@ -201,6 +277,54 @@ impl Plan {
         let f = self.files.iter().filter(|f| !f.pad).max_by_key(|f| f.size);
         f.map_or(&self.name, |f| f.path.rsplit('/').next().unwrap_or(""))
     }
+}
+
+/// The web servers in a torrent file. `librqbit` does not read that part.
+fn url_list(b: &[u8]) -> Vec<String> {
+    /// Where the value that begins at `i` ends.
+    fn end(b: &[u8], i: usize, deep: usize) -> Option<usize> {
+        match *b.get(i)? {
+            b'i' => Some(i + b[i..].iter().position(|c| *c == b'e')? + 1),
+            b'l' | b'd' if deep < 64 => {
+                let mut i = i + 1;
+                while *b.get(i)? != b'e' {
+                    i = end(b, i, deep + 1)?;
+                }
+                Some(i + 1)
+            }
+            _ => Some(text(b, i)?.1),
+        }
+    }
+    fn text(b: &[u8], i: usize) -> Option<(&[u8], usize)> {
+        let colon = i + b.get(i..)?.iter().take(12).position(|c| *c == b':')?;
+        let n: usize = std::str::from_utf8(&b[i..colon]).ok()?.parse().ok()?;
+        let to = (colon + 1).checked_add(n)?;
+        Some((b.get(colon + 1..to)?, to))
+    }
+    fn find(b: &[u8]) -> Option<Vec<&[u8]>> {
+        let mut i = (*b.first()? == b'd').then_some(1)?;
+        while *b.get(i)? != b'e' {
+            let (key, at) = text(b, i)?;
+            i = end(b, at, 0)?;
+            if key == b"url-list" {
+                if b[at] != b'l' {
+                    return Some(vec![text(b, at)?.0]);
+                }
+                let (mut all, mut at) = (vec![], at + 1);
+                while *b.get(at)? != b'e' {
+                    let (one, next) = text(b, at)?;
+                    all.push(one);
+                    at = next;
+                }
+                return Some(all);
+            }
+        }
+        None
+    }
+    let all = find(b).unwrap_or_default().into_iter();
+    let all = all.filter_map(|u| std::str::from_utf8(u).ok());
+    let web = all.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+    web.take(8).map(str::to_string).collect()
 }
 
 /// Delete what a torrent has saved in `part`, its file or folder. Only files
@@ -479,6 +603,7 @@ struct Kept {
     store: Arc<Store>,
     /// Which files the person wants now.
     want: Arc<Mutex<BTreeSet<usize>>>,
+    seed: Option<Arc<Webseed>>,
 }
 
 /// Everything torrents share: the connection to the network of people, and a
@@ -522,7 +647,8 @@ impl Torrents {
     }
 
     /// Remember a torrent file. Gives the magnet link that stands for it.
-    pub fn adopt(&self, bytes: &[u8]) -> Result<String> {
+    /// `source`: where it came from, if others may know that.
+    pub fn adopt(&self, bytes: &[u8], source: Option<&str>) -> Result<String> {
         let plan = Plan::read(bytes)?;
         self.remember(&plan.hash, bytes)?;
         let m = Magnet {
@@ -530,6 +656,8 @@ impl Torrents {
             name: Some(plan.name),
             trackers: plan.trackers,
             peers: vec![],
+            source: source.map(str::to_string),
+            servers: vec![],
         };
         Ok(m.link())
     }
@@ -675,6 +803,31 @@ impl Torrents {
         if let Some(k) = self.known(&m.hash) {
             return Ok(k);
         }
+        let source = m.source.as_deref().and_then(|s| url::Url::parse(s).ok());
+        loop {
+            if let Some(u) = &source
+                && let Ok(c) = crate::net::Client::new(Duration::from_secs(15))
+                && let Ok(b) = small_file(&c, u, LARGEST_FILE).await
+                && let Ok(plan) = Plan::read(&b)
+                && plan.hash == m.hash
+            {
+                self.remember(&plan.hash, &b)?;
+                return Ok((b, plan));
+            }
+            let found = self.plan_from_people(s, m);
+            // Ask the web server again now and then; people may take forever.
+            let found = match source.is_some() {
+                true => match tokio::time::timeout(Duration::from_secs(60), found).await {
+                    Ok(f) => f?,
+                    Err(_) => continue,
+                },
+                false => found.await?,
+            };
+            return Ok(found);
+        }
+    }
+
+    async fn plan_from_people(&self, s: &Arc<Session>, m: &Magnet) -> Result<(Vec<u8>, Plan)> {
         loop {
             let opts = AddTorrentOptions {
                 list_only: true,
@@ -706,14 +859,17 @@ impl Torrents {
         m: &Magnet,
         store: &Arc<Store>,
         want: &BTreeSet<usize>,
+        seed: Option<&Webseed>,
     ) -> Result<Arc<ManagedTorrent>> {
+        let helpers = seed.iter().flat_map(|s| &s.peers);
+        let peers = m.peers.iter().chain(helpers).copied().collect();
         let opts = AddTorrentOptions {
             // First the check of what is here, then the decision to go on.
             paused: true,
             overwrite: true,
             only_files: Some(want.iter().copied().collect()),
             output_folder: Some(store.root.to_string_lossy().into_owned()),
-            initial_peers: Some(m.peers.clone()),
+            initial_peers: Some(peers),
             trackers: Some(m.trackers.clone()),
             storage_factory: Some(Maker(store.clone()).boxed()),
             ..Default::default()
@@ -811,10 +967,17 @@ pub(crate) async fn get(
             let rest = all.file(&plan.hash, "rest");
             let store = Arc::new(Store::new(&plan, part.clone(), rest, false));
             store.choose(&want)?;
-            let h = all.add(&s, bytes, &m, &store, &want).await?;
+            let mut web = plan.web.clone();
+            if !m.servers.is_empty() {
+                Arc::make_mut(&mut web).servers.extend(m.servers.clone());
+            }
+            let seed = Webseed::start(web).await.map(Arc::new);
+            let h = all.add(&s, bytes, &m, &store, &want, seed.as_deref());
+            let h = h.await?;
             let k = Kept {
                 store,
                 want: Arc::new(Mutex::new(want)),
+                seed,
             };
             all.kept
                 .lock()
@@ -964,15 +1127,27 @@ async fn watch_over(
             .flatten()
             .map(|(have, n)| map_of(n as usize, |i| have[i]));
         let mut p = tx.borrow().clone();
-        p.received = stats.progress_bytes;
-        if ticks == 0 && !checking {
-            p.resumed_from = stats.progress_bytes;
-        }
         let want: u64 = match &applied {
             Some(w) => w.iter().map(|i| plan.files[*i].size).sum(),
             None => stats.total_bytes,
         };
-        p.size = Some(want.max(stats.progress_bytes));
+        // The library counts whole pieces, with fillers and bits of other files.
+        let share = stats.progress_bytes as f64 / stats.total_bytes.max(1) as f64;
+        p.size = Some(want);
+        p.received = ((want as f64 * share) as u64).min(want);
+        if ticks == 0 && !checking {
+            p.resumed_from = p.received;
+        }
+        if let (Some(s), Some(w)) = (&kept.seed, &applied) {
+            let lost = s.lost().into_iter().filter(|i| {
+                let here = stats.file_progress.get(*i).copied().unwrap_or(0);
+                w.contains(i) && here < plan.files[*i].size
+            });
+            let lost: Vec<_> = lost.collect();
+            if *p.lost != lost {
+                p.lost = Arc::new(lost);
+            }
+        }
         p.files_done = Arc::new(stats.file_progress);
         p.map = map.unwrap_or(p.map);
         p.phase = Phase::Checking;
@@ -981,7 +1156,9 @@ async fn watch_over(
             let people = &l.snapshot.peer_stats;
             web.charge(l.snapshot.fetched_bytes.saturating_sub(fetched));
             fetched = l.snapshot.fetched_bytes;
-            p.connections = people.live as usize;
+            let helpers = kept.seed.as_ref().map_or(0, |s| s.busy());
+            p.web = helpers > 0;
+            p.connections = (people.live as usize).saturating_sub(helpers);
             p.phase = match people.live {
                 0 => Phase::Searching,
                 _ => Phase::Downloading,
@@ -1051,7 +1228,7 @@ pub(crate) async fn share(
     let store = Arc::new(Store::new(&plan, job.path.clone(), rest, true));
     store.choose(&want)?;
     let web = Limiter::of(&opts);
-    let handle = all.add(&s, bytes, &m, &store, &want).await?;
+    let handle = all.add(&s, bytes, &m, &store, &want, None).await?;
     let mut started = false;
     let r = loop {
         let stats = handle.stats();
@@ -1147,6 +1324,50 @@ mod tests {
             "x".repeat(pieces)
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn web_servers_in_the_file() {
+        let t = |s: &str| url_list(format!("d8:announce3:abc4:infod1:ai5ee{s}e").as_bytes());
+        assert_eq!(t("8:url-list11:http://a.b/"), ["http://a.b/"]);
+        assert_eq!(
+            t("8:url-listl11:http://a.b/9:ftp://a.b12:https://a.b/e1:zi3e"),
+            ["http://a.b/", "https://a.b/"]
+        );
+        for bad in [
+            "",
+            "8:url-list",
+            "8:url-listl",
+            "8:url-list99999999999:x",
+            "8:url-listi5e",
+        ] {
+            assert!(t(bad).is_empty(), "{bad}");
+        }
+        assert!(url_list(b"").is_empty() && url_list(&[b'l'; 5000]).is_empty());
+        assert!(url_list(format!("d1:a{}", "l".repeat(100_000)).as_bytes()).is_empty());
+    }
+
+    #[test]
+    fn notes_of_the_archive() {
+        let files = |names: &[&str]| -> Vec<TorrentFile> {
+            let f = |n: &&str| TorrentFile {
+                path: n.to_string(),
+                size: 1,
+                pad: *n == "pad",
+            };
+            names.iter().map(f).collect()
+        };
+        let f = files(&[
+            "film.mp4",
+            "pad",
+            "x_meta.xml",
+            "x_files.xml",
+            "sub/y_meta.xml",
+        ]);
+        assert_eq!(usual(&f), [0, 4]);
+        // Without the first note it is somebody else's torrent.
+        assert_eq!(usual(&files(&["a", "x_files.xml"])), [0, 1]);
+        assert_eq!(usual(&files(&["x_meta.xml"])), [0]);
     }
 
     #[test]

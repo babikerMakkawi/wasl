@@ -11,6 +11,7 @@ mod list;
 mod look;
 mod picker;
 mod prefs;
+mod search;
 mod store;
 mod style;
 mod system;
@@ -27,6 +28,7 @@ use iced::{Event, Subscription, Task, Theme, event, keyboard, window};
 use list::{List, Status};
 use look::{Field, Hsva, Looks};
 use prefs::Pref;
+use search::{Order, Search};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -34,6 +36,7 @@ use std::time::Duration;
 use store::Settings;
 use system::After;
 use tokio_util::sync::CancellationToken;
+use wasl::search::{Finder, Hit, Kind as HitKind, Own};
 use wasl::torrent::{self, Setup, Torrents};
 use wasl::{Error, Finished, Job, Limiter, Options, Progress};
 
@@ -145,6 +148,23 @@ pub enum Msg {
     /// One second of the countdown before sleeping or shutting down.
     Second,
     StopCountdown,
+    // The search page
+    LookFor(String),
+    Look,
+    Found(u64, usize, Result<Vec<Hit>, Error>),
+    HitKind(Option<HitKind>),
+    Order(Order),
+    /// Download a result.
+    Take(String),
+    OpenPage(String),
+    OwnName(String),
+    OwnUrl(String),
+    OwnKey(String),
+    AddOwn,
+    OwnChecked(Own, Result<(), Error>),
+    DropOwn(usize),
+    /// Go on without the files that can never be complete.
+    LeaveOut(u64),
     // Browsers and a second start
     Bridge(Ask, Reply),
     /// A browser has waited long enough for an answer.
@@ -215,6 +235,8 @@ pub struct App {
     pub countdown: Option<u8>,
     limiter: Arc<Limiter>,
     torrents: Arc<Torrents>,
+    finder: Arc<Finder>,
+    pub look: Search,
     /// Magnet links anywhere in Windows open here.
     pub magnets: bool,
     pub logo: iced::widget::image::Handle,
@@ -371,6 +393,8 @@ impl App {
             limiter: Arc::new(Limiter::new(None)),
             torrents: Arc::new(Torrents::new(home.join("torrents"), setup(&settings))),
             magnets: bridge::has_magnets(),
+            finder: Arc::new(Finder::new(home.join("search"))),
+            look: Search::default(),
             list,
             settings,
             home,
@@ -550,7 +574,7 @@ impl App {
             if torrent::hash_of(one).is_some() {
                 links.push(one.clone());
             } else {
-                match self.read_torrent(std::path::Path::new(one)) {
+                match self.read_torrent(std::path::Path::new(one), None) {
                     Some(l) => links.push(l),
                     None => return self.say(i18n::t(self.settings.lang).bad_torrent),
                 }
@@ -559,12 +583,14 @@ impl App {
         self.add(&links)
     }
 
-    /// A small file that really is a torrent.
-    fn read_torrent(&self, p: &std::path::Path) -> Option<String> {
+    /// A small file that really is a torrent. `from`: the link it came from.
+    fn read_torrent(&self, p: &std::path::Path, from: Option<&str>) -> Option<String> {
         let small = std::fs::metadata(p).is_ok_and(|m| m.len() <= torrent::LARGEST_FILE);
         let named = wasl::filename::extension(&p.to_string_lossy()) == "torrent";
         let bytes = (small && named).then(|| std::fs::read(p).ok()).flatten()?;
-        self.torrents.adopt(&bytes).ok()
+        // A link with a question in it may hold a personal key.
+        let from = from.filter(|l| !l.contains('?'));
+        self.torrents.adopt(&bytes, from).ok()
     }
 
     fn say(&mut self, s: impl Into<String>) -> Task<Msg> {
@@ -803,7 +829,9 @@ impl App {
                 }
             }
             Msg::Ended(id, r) => {
+                let magnet = matches!(r, Err(Error::IsMagnet(_)));
                 match &r {
+                    _ if magnet => {}
                     Err(e) if *e != Error::Cancelled && self.holds.contains_key(&id) => {
                         self.list.ended(id, r.clone());
                         self.refuse(id, e.code());
@@ -816,9 +844,17 @@ impl App {
                     }
                 }
                 // A link to a torrent file: go on with what it stands for.
+                if let Err(Error::IsMagnet(link)) = &r {
+                    if let Some((reply, _)) = self.holds.remove(&id) {
+                        reply.send(Answer::Accepted);
+                    }
+                    self.list.becomes_torrent(id, link);
+                    return self.changed();
+                }
                 if let Ok(f) = &r
-                    && self.list.get(id).is_some_and(|i| i.torrent.is_none())
-                    && let Some(link) = self.read_torrent(&f.path)
+                    && let Some(i) = self.list.get(id).filter(|i| i.torrent.is_none())
+                    && let from = i.session.headers.is_empty().then_some(i.link.as_str())
+                    && let Some(link) = self.read_torrent(&f.path, from)
                 {
                     let _ = std::fs::remove_file(&f.path); // we have our own copy
                     self.list.becomes_torrent(id, &link);
@@ -993,6 +1029,9 @@ impl App {
             Msg::Go(p) => {
                 self.page = p;
                 self.editing = None;
+                if p == Page::Search {
+                    return iced::widget::operation::focus(SEARCH_BOX);
+                }
             }
             Msg::Kind(k) => {
                 let same = self.kind == Some(k) && self.page == Page::Downloads;
@@ -1090,6 +1129,87 @@ impl App {
                 self.history.clear();
                 let _ = store::save_history(&self.home, &mut self.history);
             }
+            Msg::LookFor(s) => self.look.text = s,
+            Msg::Look => {
+                if self.look.text.trim().is_empty() {
+                    return Task::none();
+                }
+                let places = self.look.begin(&self.settings.search);
+                if places.is_empty() {
+                    return self.say(t.no_sources);
+                }
+                let round = self.look.round;
+                let ask = |(n, place)| {
+                    let (finder, text) = (self.finder.clone(), self.look.text.clone());
+                    Task::future(
+                        async move { Msg::Found(round, n, finder.ask(&place, &text).await) },
+                    )
+                };
+                return Task::batch(places.into_iter().map(ask));
+            }
+            Msg::Found(round, place, r) => self.look.answer(round, place, r),
+            Msg::HitKind(k) => self.look.kind = k,
+            Msg::Order(o) => self.look.order = o,
+            Msg::Take(link) => {
+                let Some(id) = self.list.add(&link, &self.settings.dir) else {
+                    return self.say(t.already);
+                };
+                // Its files can be chosen right away on the first page.
+                self.more = Some(id);
+                return Task::batch([self.say(t.taken), self.changed()]);
+            }
+            Msg::OpenPage(p) => {
+                // Only web addresses get here; see `wasl::search`.
+                let _ = open::that_detached(p);
+            }
+            Msg::OwnName(s) => self.look.own.name = s,
+            Msg::OwnUrl(s) => self.look.own.url = s,
+            Msg::OwnKey(s) => self.look.own.key = s,
+            Msg::AddOwn => {
+                let mut own = self.look.own.clone();
+                own.url = own.url.trim().to_string();
+                if own.url.is_empty() || self.look.checking {
+                    return Task::none();
+                }
+                if own.name.trim().is_empty() {
+                    let u = url::Url::parse(&own.url).ok();
+                    let host = u.and_then(|u| u.host_str().map(str::to_string));
+                    own.name = host.unwrap_or_else(|| own.url.clone());
+                }
+                self.look.checking = true;
+                let finder = self.finder.clone();
+                return Task::future(async move {
+                    let r = finder.check(&own).await;
+                    Msg::OwnChecked(own, r)
+                });
+            }
+            Msg::OwnChecked(own, r) => {
+                self.look.checking = false;
+                if let Err(e) = r {
+                    let (why, _) = i18n::source_problem(self.settings.lang, &e);
+                    return self.say(why);
+                }
+                self.look.own = Own::default();
+                self.settings.search.own.retain(|o| o.url != own.url);
+                self.settings.search.own.push(own);
+                return Task::batch([self.say(t.own_added), self.save()]);
+            }
+            Msg::DropOwn(i) => {
+                if i < self.settings.search.own.len() {
+                    self.settings.search.own.remove(i);
+                }
+                return self.save();
+            }
+            Msg::LeaveOut(id) => {
+                if !self.list.leave_out(id) {
+                    return self.say(t.one_file);
+                }
+                if let Some(s) = self.list.get(id).and_then(|i| i.torrent.as_ref()) {
+                    self.torrents.choose(&s.hash, &s.chosen());
+                }
+                return self.save();
+            }
+
             Msg::PickTorrent => {
                 return Task::future(async move {
                     let picked = rfd::AsyncFileDialog::new()

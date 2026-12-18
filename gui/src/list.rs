@@ -408,6 +408,11 @@ impl List {
                 if s.files.is_empty() && !p.files.is_empty() {
                     s.files = p.files.to_vec();
                     save = true;
+                    // The engine leaves out notes nobody needs; show it.
+                    let usual = torrent::usual(&s.files);
+                    if s.only.is_none() && usual.len() < s.shown().count() {
+                        s.only = Some(usual);
+                    }
                 }
                 s.done = p.files_done.clone();
                 s.given = s.before + p.uploaded;
@@ -536,7 +541,9 @@ impl List {
         if now.is_empty() || now == before || (finished && now.len() < before.len()) {
             return false;
         }
-        s.only = (now.len() < s.shown().count()).then_some(now);
+        let usual = torrent::usual(&s.files) == now;
+        let all = now.len() == s.shown().count();
+        s.only = (!(all && usual)).then_some(now);
         i.size = Some(s.size());
         if finished {
             s.had = before;
@@ -546,6 +553,26 @@ impl List {
                 l.stop.cancel();
             }
         }
+        true
+    }
+
+    /// Go on without files that cannot be completed any more. False: nothing
+    /// would be left.
+    pub fn leave_out(&mut self, id: u64) -> bool {
+        let Some(i) = self.get_mut(id) else {
+            return false;
+        };
+        let lost = i.live.as_ref().map(|l| l.progress.lost.clone());
+        let (Some(lost), Some(s)) = (lost, &mut i.torrent) else {
+            return false;
+        };
+        let mut now = s.chosen();
+        now.retain(|n| !lost.contains(n));
+        if now.is_empty() {
+            return false;
+        }
+        s.only = Some(now);
+        i.size = Some(s.size());
         true
     }
 

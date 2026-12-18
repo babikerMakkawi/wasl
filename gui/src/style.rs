@@ -94,6 +94,8 @@ pub mod icon {
     pub const EXTERNAL: char = '\u{E0B9}';
     pub const COPY: char = '\u{E09E}';
     pub const OFFLINE: char = '\u{E1AF}';
+    pub const SEARCH: char = '\u{E151}';
+    pub const PLUS: char = '\u{E13D}';
     pub const SHIELD: char = '\u{E1FF}';
 }
 

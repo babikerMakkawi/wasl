@@ -33,6 +33,7 @@ pub struct Settings {
     pub upload: Option<u64>,
     /// Let others connect to us, through the router.
     pub open_port: bool,
+    pub search: crate::search::Sources,
 }
 
 impl Default for Settings {
@@ -55,6 +56,7 @@ impl Default for Settings {
             share: Default::default(),
             upload: None,
             open_port: false,
+            search: Default::default(),
         }
     }
 }

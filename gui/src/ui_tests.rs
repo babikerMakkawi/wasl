@@ -1013,3 +1013,178 @@ fn a_lonely_torrent_keeps_nobody_waiting() {
     d.say(Msg::Pause(0)); // anything that looks at the list again
     assert_eq!(d.item(film).status, Status::Running);
 }
+
+// ----------------------------------------------------------------- search
+
+fn hit(title: &str, n: u8, kind: HitKind, size: u64, seeds: Option<u32>) -> Hit {
+    let hash = format!("{n:02x}").repeat(20);
+    Hit {
+        title: title.into(),
+        link: wasl::torrent::magnet(&hash, title, "").unwrap(),
+        page: Some("https://example.org/page".into()),
+        size: Some(size),
+        seeds,
+        web: seeds.is_none(),
+        kind,
+        year: Some(1968),
+    }
+}
+
+#[test]
+fn searching_and_taking() {
+    both(|mut d, t| {
+        d.say(Msg::Go(Page::Search));
+        assert!(d.shows(t.look_title) && d.shows(t.look_fair));
+        d.picture("search-empty");
+        d.say(Msg::Look);
+        assert!(d.shows(t.look_title), "an empty question asks nobody");
+        d.type_in(SEARCH_BOX.into(), "night of the living dead");
+        d.enter(SEARCH_BOX.into());
+        assert!(d.shows(t.looking) && d.shows("Internet Archive"));
+        let round = d.app.look.round;
+        let films = vec![
+            hit("Night of the Living Dead", 1, HitKind::Video, 4 << 30, None),
+            hit(
+                "Night of the Living Dead, a very long title that does not fit into the row at all, restored",
+                2,
+                HitKind::Video,
+                1 << 30,
+                None,
+            ),
+        ];
+        d.say(Msg::Found(round, 0, Ok(films)));
+        let more = vec![
+            hit(
+                "Living Dead soundtrack",
+                3,
+                HitKind::Music,
+                90 << 20,
+                Some(12),
+            ),
+            hit(
+                "Night of the Living Dead",
+                1,
+                HitKind::Video,
+                4 << 30,
+                Some(7),
+            ),
+            hit("Forgotten", 4, HitKind::Book, 9 << 20, Some(0)),
+        ];
+        d.say(Msg::Found(round, 1, Ok(more)));
+        d.say(Msg::Found(round, 2, Err(Error::Unreachable("x".into()))));
+        assert_eq!(d.app.look.found.len(), 4, "the same torrent only once");
+        let l = d.app.settings.lang;
+        assert!(d.shows(&i18n::sharing_now(l, 7)) && d.shows(t.nobody) && d.shows(t.on_web));
+        d.picture("search");
+        // An answer to an older question comes too late.
+        d.say(Msg::Found(
+            round - 1,
+            0,
+            Ok(vec![hit("Old", 9, HitKind::Data, 1, None)]),
+        ));
+        assert!(!d.shows("Old"));
+
+        d.click(t.music);
+        assert!(d.shows("Living Dead soundtrack") && !d.shows("Forgotten"));
+        d.click(t.all);
+        d.click(t.people);
+        let y = |d: &Desk, s: &str| d.screen().find(s).unwrap().bounds().y;
+        assert!(y(&d, "Living Dead soundtrack") < y(&d, "Night of the Living Dead"));
+        d.click(t.size);
+        assert!(y(&d, "Living Dead soundtrack") > y(&d, "Night of the Living Dead"));
+
+        d.click(t.music);
+        d.click(t.download);
+        assert!(d.shows(t.in_list) && d.shows(t.taken));
+        assert!(d.app.page == Page::Search, "to take more than one");
+        let i = &d.app.list.items[0];
+        assert_eq!(i.name, "Living Dead soundtrack");
+        assert_eq!(i.status, Status::Running);
+        assert_eq!(d.app.more, Some(i.id));
+        // Every template, in the smallest window.
+        d.say(Msg::HitKind(None));
+        (d.app.width, d.app.height) = (740.0, 480.0);
+        for (v, name) in look::Template::ALL {
+            d.app.settings.looks.template = v;
+            for s in ["Living Dead soundtrack", "Internet Archive", t.people] {
+                assert!(d.shows(s), "{name}: {s}");
+            }
+            d.picture(&format!("search-{v:?}"));
+        }
+    });
+}
+
+#[test]
+fn own_search_sources() {
+    both(|mut d, t| {
+        d.app.height = 1400.0;
+        d.say(Msg::Go(Page::Settings));
+        d.click(t.torrents);
+        let url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/";
+        d.type_in(search::OWN_NAME.into(), "Mine");
+        d.type_in(search::OWN_URL.into(), url);
+        d.type_in(search::OWN_KEY.into(), "secret-key");
+        assert!(!d.shows("secret-key"));
+        d.picture("search-sources");
+        d.click(t.add);
+        assert!(d.app.look.checking && d.app.settings.search.own.is_empty());
+        let own = d.app.look.own.clone();
+        assert_eq!((own.name.as_str(), own.url.as_str()), ("Mine", url));
+        d.say(Msg::OwnChecked(own.clone(), Err(Error::LoginRequired)));
+        let (why, _) = i18n::source_problem(d.app.settings.lang, &Error::LoginRequired);
+        assert!(d.shows(why) && d.app.settings.search.own.is_empty());
+        d.click(t.add);
+        d.say(Msg::OwnChecked(own, Ok(())));
+        assert!(d.shows(t.own_added) && d.shows("Mine") && d.app.look.own.url.is_empty());
+        assert_eq!(store::load(&d.app.home).0.search.own.len(), 1);
+
+        d.app.settings.search.archive = false;
+        d.app.settings.search.academic = false;
+        d.say(Msg::Go(Page::Search));
+        d.say(Msg::LookFor("x".into()));
+        d.enter(SEARCH_BOX.into());
+        assert!(d.shows("Mine") && !d.shows("Internet Archive"));
+        d.say(Msg::DropOwn(0));
+        d.app.settings.search.free = false;
+        d.say(Msg::Look);
+        assert!(d.shows(t.no_sources));
+    });
+}
+
+#[test]
+fn files_that_changed_at_their_source() {
+    both(|mut d, t| {
+        d.say(Msg::Pasted {
+            text: Some(magnet()),
+            in_box: false,
+        });
+        let id = d.app.list.items[0].id;
+        d.swarm(id, Phase::Downloading);
+        let mut p = d.item(id).live.as_ref().unwrap().progress.clone();
+        p.web = true;
+        p.connections = 0;
+        p.lost = Arc::new(vec![1, 3]);
+        d.say(Msg::Progress(id, p.clone()));
+        assert!(d.shows(&i18n::lost(d.app.settings.lang, 2)) && d.shows(t.from_web));
+        d.picture("lost");
+        d.click(t.leave_out);
+        assert_eq!(d.item(id).torrent.as_ref().unwrap().only, Some(vec![0, 2]));
+        p.lost = Arc::new(vec![0, 2]);
+        d.say(Msg::Progress(id, p));
+        d.click(t.leave_out);
+        assert!(d.shows(t.one_file), "never nothing at all");
+    });
+}
+
+#[test]
+fn a_link_that_turns_out_to_be_a_magnet() {
+    let mut d = Desk::new(Lang::En);
+    let id = d.add("download.php");
+    d.ends(id, Error::IsMagnet(magnet()));
+    let i = d.item(id);
+    assert_eq!(
+        (i.name.as_str(), i.status.clone()),
+        ("Sintel", Status::Running)
+    );
+    assert_eq!(i.torrent.as_ref().unwrap().hash, HASH);
+}

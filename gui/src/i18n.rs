@@ -194,6 +194,36 @@ pub struct T {
     pub pick_about: &'static str,
     pub bad_torrent: &'static str,
     pub given: &'static str,
+    pub look_for: &'static str,
+    pub look_title: &'static str,
+    pub look_about: &'static str,
+    pub look_own: &'static str,
+    pub look_fair: &'static str,
+    pub looking: &'static str,
+    pub books: &'static str,
+    pub data: &'static str,
+    pub others: &'static str,
+    pub sort_by: &'static str,
+    pub best: &'static str,
+    pub people: &'static str,
+    pub nobody: &'static str,
+    pub on_web: &'static str,
+    pub in_list: &'static str,
+    pub taken: &'static str,
+    pub no_sources: &'static str,
+    pub sources: &'static str,
+    pub archive_about: &'static str,
+    pub academic_about: &'static str,
+    pub free_about: &'static str,
+    pub own_title: &'static str,
+    pub own_about: &'static str,
+    pub own_name: &'static str,
+    pub own_url: &'static str,
+    pub own_key: &'static str,
+    pub own_added: &'static str,
+    pub add: &'static str,
+    pub from_web: &'static str,
+    pub leave_out: &'static str,
 }
 
 pub const EN: T = T {
@@ -381,6 +411,36 @@ pub const EN: T = T {
     pick_about: "You can also drop it on the window, or paste a magnet link.",
     bad_torrent: "This torrent file cannot be read",
     given: "Given to others",
+    look_for: "Search for films, music, books, programs…",
+    look_title: "Find free and public torrents",
+    look_about: "Wasl asks the Internet Archive, Academic Torrents and FOSS Torrents.",
+    look_own: "Add your own sources in Settings > Torrents.",
+    look_fair: "Only download what you are allowed to.",
+    looking: "Searching…",
+    books: "Books",
+    data: "Data",
+    others: "Other",
+    sort_by: "Order:",
+    best: "Best",
+    people: "People sharing",
+    nobody: "Nobody shares it now",
+    on_web: "Always available",
+    in_list: "In your list",
+    taken: "Added to your downloads",
+    no_sources: "Switch on a search source in Settings > Torrents first",
+    sources: "Search sources",
+    archive_about: "Films, music, books and programs. Your search words go to archive.org.",
+    academic_about: "Data sets, papers and courses. Searched on this computer.",
+    free_about: "Linux and other free programs. Searched on this computer.",
+    own_title: "Add your own source",
+    own_about: "Any address that speaks Torznab, for example from Jackett or Prowlarr. Wasl checks it first.",
+    own_name: "Name",
+    own_url: "Address",
+    own_key: "Key",
+    own_added: "The source works and was added",
+    add: "Add",
+    from_web: "from a web server",
+    leave_out: "Go on without them",
 };
 
 pub const AR: T = T {
@@ -568,6 +628,36 @@ pub const AR: T = T {
     pick_about: "يمكنك أيضاً إفلاته على النافذة، أو لصق رابط مغناطيس.",
     bad_torrent: "لا يمكن قراءة ملف التورنت هذا",
     given: "أُرسل إلى الآخرين",
+    look_for: "ابحث عن أفلام أو موسيقى أو كتب أو برامج…",
+    look_title: "اعثر على تورنت مجاني وعام",
+    look_about: "يبحث وصل في أرشيف الإنترنت وAcademic Torrents وFOSS Torrents.",
+    look_own: "أضف مصادرك الخاصة من الإعدادات ثم التورنت.",
+    look_fair: "نزّل فقط ما يُسمح لك بتنزيله.",
+    looking: "جارٍ البحث…",
+    books: "كتب",
+    data: "بيانات",
+    others: "أخرى",
+    sort_by: "الترتيب:",
+    best: "الأفضل",
+    people: "المشاركون",
+    nobody: "لا أحد يشاركه الآن",
+    on_web: "متاح دائماً",
+    in_list: "في قائمتك",
+    taken: "أُضيف إلى تنزيلاتك",
+    no_sources: "فعّل مصدر بحث أولاً من الإعدادات ثم التورنت",
+    sources: "مصادر البحث",
+    archive_about: "أفلام وموسيقى وكتب وبرامج. تُرسل كلمات بحثك إلى archive.org.",
+    academic_about: "بيانات وأبحاث ودورات. يجري البحث على هذا الحاسوب.",
+    free_about: "لينكس وبرامج حرة أخرى. يجري البحث على هذا الحاسوب.",
+    own_title: "أضف مصدراً خاصاً بك",
+    own_about: "أي عنوان يدعم Torznab، مثل Jackett أو Prowlarr. يتحقق منه وصل أولاً.",
+    own_name: "الاسم",
+    own_url: "العنوان",
+    own_key: "المفتاح",
+    own_added: "المصدر يعمل وتمت إضافته",
+    add: "إضافة",
+    from_web: "من خادم ويب",
+    leave_out: "المتابعة بدونها",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -646,6 +736,41 @@ pub fn people(l: Lang, n: usize) -> String {
         (Lang::Ar, 3..=10) => format!("{n} أشخاص"),
         (Lang::Ar, n) => format!("{n} شخصاً"),
     }
+}
+
+pub fn sharing_now(l: Lang, n: usize) -> String {
+    match l {
+        Lang::En => format!("{} sharing", people(l, n)),
+        Lang::Ar => format!("يشاركه {}", people(l, n)),
+    }
+}
+
+/// Files of a torrent that changed at their source.
+pub fn lost(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, 1) => "One file was changed at its source and cannot be completed".into(),
+        (Lang::En, n) => format!("{n} files were changed at their source and cannot be completed"),
+        (Lang::Ar, 1) => "تغيّر ملف واحد في مصدره ولا يمكن إكماله".into(),
+        (Lang::Ar, 2) => "تغيّر ملفان في مصدرهما ولا يمكن إكمالهما".into(),
+        (Lang::Ar, 3..=10) => format!("تغيّرت {n} ملفات في مصدرها ولا يمكن إكمالها"),
+        (Lang::Ar, n) => format!("تغيّر {n} ملفاً في مصدرها ولا يمكن إكمالها"),
+    }
+}
+
+/// Why a search source gave nothing. The second part is the error's code.
+pub fn source_problem(l: Lang, e: &wasl::Error) -> (&'static str, &'static str) {
+    use wasl::Error::*;
+    let words = match (l, e) {
+        (Lang::En, LoginRequired | Refused(_)) => "The source does not accept the key",
+        (Lang::Ar, LoginRequired | Refused(_)) => "لا يقبل المصدر هذا المفتاح",
+        (Lang::En, Unreachable(_)) => "The source cannot be reached right now",
+        (Lang::Ar, Unreachable(_)) => "يتعذّر الوصول إلى المصدر الآن",
+        (Lang::En, ServerTrouble(_)) => "The source has a problem. Try again later.",
+        (Lang::Ar, ServerTrouble(_)) => "يواجه المصدر مشكلة. حاول لاحقاً.",
+        (Lang::En, _) => "This address does not answer like a search source",
+        (Lang::Ar, _) => "لا يجيب هذا العنوان كمصدر بحث",
+    };
+    (words, e.code())
 }
 
 pub fn files_of(l: Lang, chosen: usize, all: usize) -> String {

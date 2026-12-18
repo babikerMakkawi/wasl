@@ -198,10 +198,23 @@ accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
 - A torrent nobody has right now does not take a place in the queue.
 - No open port unless asked: it changes the router and makes Windows ask.
 
+## Fifth round: torrent search
+- **Sources.** The Internet Archive has an open search that also gives the
+  fingerprint of each torrent. Academic Torrents asks programs, in a note on its
+  search page, to use its daily file instead; FOSS Torrents has a feed made for
+  programs. DistroWatch was left out (only the 25 newest). Everything else comes
+  in through Torznab, the standard that Jackett and Prowlarr speak.
+- **Web seeds were necessary.** archive.org does not share its torrents, it only
+  offers the files on its web servers, and `librqbit` cannot use those. Its
+  interface has no way to hand in pieces, so `src/webseed.rs` plays a peer that has
+  everything. Pieces are checked before they are passed on.
+- Archive torrents carry notes (`_meta.xml` and others) that change later and then
+  never fit. They are left out unless somebody ticks them.
+- A result is a magnet link with the address of its torrent file (`xs`), because
+  nobody could answer a plain one.
+
 ## Next
-1. Torrent search: legal sources built in (Internet Archive, Linux releases,
-   Academic Torrents) and any Torznab address people add themselves. Then
-   playing while it downloads; `librqbit` can stream.
+1. Playing while it downloads; `librqbit` can stream.
 2. Links and videos from web pages. The research, with sources and traps, is in
    `docs/extension-research.md`. In short: Firefox and "links of this page"
    first, then a detector for plain media files, then HLS in the engine, then
@@ -211,3 +224,6 @@ accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
    is lost when the browser puts the worker to sleep.
 4. Installer and code signing, and a license file. Without one nobody may use
    the code.
+5. Last: reorganize files and folders, split the biggest files, README with
+   pictures, contributing guide, changelog, releases. The owner wants to discuss
+   the structure with ChatGPT first.

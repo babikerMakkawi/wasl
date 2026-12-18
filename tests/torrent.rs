@@ -194,7 +194,7 @@ async fn a_single_file_from_a_torrent_file() {
     let files = [("film.mkv", 900_000)];
     let s = seeder(&files, true, None).await;
     let h = here();
-    let link = h.all.adopt(&s.bytes).unwrap();
+    let link = h.all.adopt(&s.bytes, None).unwrap();
     assert_eq!(hash_of(&link), hash_of(&s.link));
     assert!(link.contains("dn=film%2Emkv"), "{link}");
     // The peer is only known from the magnet link here.
@@ -210,7 +210,7 @@ async fn only_the_chosen_files() {
     let s = seeder(&FILES, false, None).await;
     let h = here();
     // By name: the order inside a torrent is not ours.
-    let t = h.all.adopt(&s.bytes).map(|_| ()).is_ok();
+    let t = h.all.adopt(&s.bytes, None).map(|_| ()).is_ok();
     assert!(t);
     let first = h.get(&s.link, Some(vec![0]));
     let p = until(&first, |p| !p.files.is_empty()).await;
@@ -421,4 +421,167 @@ async fn sharing_gives_and_never_writes() {
     let left = all_in(&h.dir.path().join("home"));
     assert!(left.is_empty(), "{left:?}");
     assert!(f.path.join("zero.bin").exists());
+}
+
+// ------------------------------------------------------------- web servers
+
+/// A plain web server for what is in `files`; counts the answers.
+struct Web {
+    at: String,
+    files: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+    most: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+async fn web(ranges: bool) -> Web {
+    use std::sync::atomic::Ordering::SeqCst;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let w = Web {
+        at: format!("http://{}", l.local_addr().unwrap()),
+        files: Default::default(),
+        most: Default::default(),
+    };
+    let (files, most) = (w.files.clone(), w.most.clone());
+    let open = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    tokio::spawn(async move {
+        loop {
+            let (mut c, _) = l.accept().await.unwrap();
+            let (files, most, open) = (files.clone(), most.clone(), open.clone());
+            tokio::spawn(async move {
+                most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
+                let (r, mut w) = c.split();
+                let mut lines = BufReader::new(r).lines();
+                'next: loop {
+                    let Ok(Some(first)) = lines.next_line().await else {
+                        break;
+                    };
+                    let mut range = None;
+                    loop {
+                        let Ok(Some(h)) = lines.next_line().await else {
+                            break 'next;
+                        };
+                        if h.is_empty() {
+                            break;
+                        }
+                        if let Some(v) = h.to_lowercase().strip_prefix("range: bytes=") {
+                            let (a, b) = v.split_once('-').unwrap();
+                            range = Some((a.parse().unwrap(), b.parse::<usize>().ok()));
+                        }
+                    }
+                    let path = first.split(' ').nth(1).unwrap();
+                    let body = files.lock().unwrap().get(path).cloned();
+                    let (head, body) = match (body, range.filter(|_| ranges)) {
+                        (None, _) => ("404 Not Found\r\n".to_string(), vec![]),
+                        (Some(b), _) if b.starts_with(b"magnet:") => {
+                            let to = String::from_utf8(b).unwrap();
+                            (format!("302 Found\r\nLocation: {to}\r\n"), vec![])
+                        }
+                        (Some(b), Some((x, y))) => {
+                            let n = b.len();
+                            let y = y.unwrap_or(n - 1);
+                            let h = format!("206 Partial\r\nContent-Range: bytes {x}-{y}/{n}\r\n");
+                            (h, b[x..=y].to_vec())
+                        }
+                        (Some(b), None) => ("200 OK\r\n".to_string(), b),
+                    };
+                    let head = format!("HTTP/1.1 {head}Content-Length: {}\r\n\r\n", body.len());
+                    if w.write_all(head.as_bytes()).await.is_err()
+                        || w.write_all(&body).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                open.fetch_sub(1, SeqCst);
+            });
+        }
+    });
+    w
+}
+
+impl Web {
+    /// The torrent of a seeder who is gone; only this server has the files.
+    /// Gives a magnet link that says where the torrent file lies.
+    async fn takes_over(&self, s: Seeder, files: &[(&str, usize)]) -> String {
+        let mut t = s.bytes.clone();
+        assert_eq!(t.pop(), Some(b'e'));
+        let server = format!("{}/d/", self.at);
+        t.extend(format!("8:url-list{}:{server}e", server.len()).bytes());
+        let mut all = self.files.lock().unwrap();
+        for (i, (name, n)) in files.iter().enumerate() {
+            all.insert(format!("/d/Holiday/{name}"), noise(i as u64 + 1, *n));
+        }
+        all.insert("/t.torrent".into(), t);
+        s.session.cancellation_token().cancel();
+        let hash = hash_of(&s.link).unwrap();
+        wasl::torrent::magnet(&hash, "Holiday", &format!("{}/t.torrent", self.at)).unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_web_server_has_it() {
+    for ranges in [true, false] {
+        let w = web(ranges).await;
+        let link = w
+            .takes_over(seeder(&FILES, false, None).await, &FILES)
+            .await;
+        let h = here();
+        let get = h.get(&link, None);
+        let seen = until(&get, |p| {
+            p.phase == Phase::Downloading || p.phase == Phase::Done
+        })
+        .await;
+        assert!(seen.web || seen.phase == Phase::Done);
+        assert_eq!(seen.connections, 0, "a web server is not a person");
+        let f = wait(get).await.unwrap();
+        same(&f.path, &FILES);
+        assert_eq!(all_in(&h.out()).len(), 5);
+        let most = w.most.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(most <= 8, "{most} connections at once");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_changed_on_the_web_server() {
+    let w = web(true).await;
+    let link = w
+        .takes_over(seeder(&FILES, false, None).await, &FILES)
+        .await;
+    // The same length, other bytes; only the fingerprint can tell.
+    let name = "/d/Holiday/one.bin";
+    w.files
+        .lock()
+        .unwrap()
+        .insert(name.into(), noise(99, 700_000));
+    let h = here();
+    let get = h.get(&link, None);
+    let p = until(&get, |p| !p.lost.is_empty()).await;
+    let one = p.files.iter().position(|f| f.path == "one.bin").unwrap();
+    assert!(p.lost.contains(&one), "{:?}", p.lost);
+    // Nobody can complete it. Without the lost files the rest is fine.
+    let rest: Vec<usize> = (0..5).filter(|i| !p.lost.contains(i)).collect();
+    h.all.choose(&hash_of(&link).unwrap(), &rest);
+    let f = wait(get).await.unwrap();
+    let got = all_in(&f.path);
+    assert!(
+        got.len() == rest.len() && !got.contains(&"one.bin".to_string()),
+        "{got:?}"
+    );
+    for (i, (name, n)) in FILES.iter().enumerate() {
+        if got.contains(&name.to_string()) {
+            assert!(std::fs::read(f.path.join(name)).unwrap() == noise(i as u64 + 1, *n));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_leads_to_a_magnet_link() {
+    let w = web(true).await;
+    let link = format!("magnet:?xt=urn:btih:{}", "ab".repeat(20));
+    w.files
+        .lock()
+        .unwrap()
+        .insert("/get".into(), link.clone().into_bytes());
+    let h = here();
+    let r = wait(download(Job::Get(format!("{}/get", w.at)), h.opts())).await;
+    assert_eq!(r, Err(Error::IsMagnet(link)));
 }

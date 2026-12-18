@@ -415,6 +415,9 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     if let Status::Problem { code, text } = &i.status {
         all = all.push(problem(app, k, i, code, text));
     }
+    if let Some(e) = lost(k, i) {
+        all = all.push(e);
+    }
     if app.more == Some(i.id) {
         all = all.push(more_row(app, k, i));
     }
@@ -560,6 +563,7 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                         v.push(muted(
                             k,
                             match &i.torrent {
+                                Some(_) if p.web && n == 0 => t.from_web.to_string(),
                                 Some(_) => i18n::people(k.l, n),
                                 None => i18n::conns(k.l, n),
                             },
@@ -685,6 +689,34 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
         .padding(4)
         .style(style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0)))
         .into()
+}
+
+/// Files that can never be complete, and the way out.
+pub fn lost<'a>(k: Kit, i: &Item) -> Option<El<'a>> {
+    let n = i.live.as_ref().map_or(0, |l| l.progress.lost.len());
+    if n == 0 {
+        return None;
+    }
+    let parts = vec![
+        glyph(icon::ALERT, 15.0).color(k.p.warn).into(),
+        wide(k, text(i18n::lost(k.l, n)).size(13)),
+    ];
+    let go = act(
+        k,
+        Kind::Plain,
+        icon::CHECK,
+        k.t.leave_out,
+        Msg::LeaveOut(i.id),
+    );
+    let row = k.flow(vec![line(k.rtl, parts).spacing(9).into(), go.into()]);
+    let look = style::boxed(k.p.warn_soft, k.p.warn_soft, k.p.round.min(12.0));
+    Some(
+        container(row)
+            .padding([8, 12])
+            .width(Fill)
+            .style(look)
+            .into(),
+    )
 }
 
 /// What is inside a torrent, to choose from.

@@ -23,6 +23,8 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
 - **Torrents** sit in the same list: paste a magnet link, drop a `.torrent`
   file, or click a link to one. Open "More" to choose the files you want, also
   while it runs or after it finished. See "Torrents" below.
+- **Search** finds torrents in three free collections (Internet Archive,
+  Academic Torrents, FOSS Torrents) and in sources you add yourself. See below.
 - **History** keeps what you downloaded after the list is cleared.
 
 ### Torrents
@@ -36,8 +38,24 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   sharing, unless you choose otherwise in Settings > Torrents.
 - The speed limit counts for torrents and the web together.
 - Magnet links can open in Wasl by themselves: Settings > Torrents > Set up.
+- **Web seeds**: many torrents also lie on a web server. Wasl fetches pieces from
+  there too, so a torrent works even when nobody shares it. The Internet Archive
+  works only this way.
+- Files that changed on that server cannot be completed. Wasl says so and offers
+  to go on without them.
 - Not there yet: torrents that only have the newer v2 format, and people who
   only accept encrypted connections.
+
+### Search
+
+- The lists of Academic Torrents and FOSS Torrents are fetched once a day, as both
+  ask programs to do, and searched on your computer. Words for the Internet
+  Archive go to archive.org.
+- Your own sources: any address that speaks Torznab, for example from Jackett or
+  Prowlarr, in Settings > Torrents. The key is kept in Wasl's settings file on
+  your computer and goes only to that address.
+- Only download what you are allowed to.
+- On the command line: `wasl search <words>`.
 
 ### Make it yours
 
@@ -106,6 +124,8 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 |---|---|
 | `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
+| `src/webseed.rs` | Torrent pieces from web servers |
+| `src/search.rs` | Search sources: what they are asked and what they answer |
 | `gui/src/main.rs` | What the window does |
 | `gui/src/frame.rs`, `gui/src/view.rs` | The four templates, and the parts they share |
 | `gui/src/prefs.rs`, `gui/src/look.rs` | Settings pages; colours and everything else to choose |
