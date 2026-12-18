@@ -123,7 +123,7 @@ impl Client {
             let ua = session.and_then(|s| s.user_agent.as_deref());
             r = r.header(
                 h::USER_AGENT,
-                ua.unwrap_or(concat!("Wasl/", env!("CARGO_PKG_VERSION"))),
+                ua.unwrap_or(concat!("Thrust/", env!("CARGO_PKG_VERSION"))),
             );
             if let Some(s) = session
                 && origin(&at) == home

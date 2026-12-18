@@ -1,4 +1,4 @@
-//! How browsers, and a second start of Wasl, talk to the open window.
+//! How browsers, and a second start of Thrust, talk to the open window.
 //!
 //! Browser extension -> (native messaging) -> this same program in "host mode"
 //! -> (named pipe, or a socket outside Windows) -> the open window.
@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 
 /// Fixed by the "key" in extension/manifest.json.
 pub const EXTENSION: &str = "ickncnhnkemffnihekiehfaebpfoifjk";
-const HOST: &str = "com.wasl.host";
+const HOST: &str = "com.thrust.host";
 /// Says to a start: come up in the background.
 pub const QUIET: &str = "--quiet";
 /// Longest message from a browser. Cookies and lists of films can be long, files
@@ -51,7 +51,7 @@ pub enum Ask {
     /// Is all of it here?
     Check {
         #[serde(flatten)]
-        kept: wasl::kept::Kept,
+        kept: thrust::kept::Kept,
         seconds: f64,
     },
     Forget {
@@ -76,7 +76,7 @@ pub struct Offer {
     /// A film that only its page has: a list that was written there, or the
     /// files its player has loaded. The link is then that of the page.
     #[serde(flatten)]
-    pub film: wasl::parts::Given,
+    pub film: thrust::parts::Given,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -87,7 +87,7 @@ impl fmt::Debug for Offer {
 }
 
 impl Offer {
-    pub fn session(&self) -> wasl::net::Session {
+    pub fn session(&self) -> thrust::net::Session {
         // A line break in a value would smuggle in another header.
         let ok = |s: &&String| !s.is_empty() && !s.contains(char::is_control);
         let mut headers = vec![];
@@ -97,7 +97,7 @@ impl Offer {
         if let Some(r) = Some(&self.referrer).filter(ok) {
             headers.push(("Referer".to_string(), r.clone()));
         }
-        wasl::net::Session {
+        thrust::net::Session {
             headers,
             user_agent: Some(&self.user_agent).filter(ok).cloned(),
         }
@@ -110,7 +110,7 @@ pub enum Answer {
     Ok {
         version: String,
     },
-    /// Wasl has it; the browser may cancel its own.
+    /// Thrust has it; the browser may cancel its own.
     Accepted,
     /// So many new ones are in the list.
     Added {
@@ -173,7 +173,7 @@ fn address(home: &Path) -> String {
     for b in home.to_string_lossy().to_lowercase().bytes() {
         hash = (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
     }
-    format!(r"\\.\pipe\wasl-{hash:016x}")
+    format!(r"\\.\pipe\thrust-{hash:016x}")
 }
 
 #[cfg(windows)]
@@ -246,7 +246,7 @@ fn call(home: &Path) -> io::Result<std::fs::File> {
         .write(true)
         .open(address(home))?;
     // Another program could have taken the name first, to collect cookies.
-    if is_wasl(&f) {
+    if is_thrust(&f) {
         Ok(f)
     } else {
         Err(io::ErrorKind::PermissionDenied.into())
@@ -254,7 +254,7 @@ fn call(home: &Path) -> io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn is_wasl(pipe: &std::fs::File) -> bool {
+fn is_thrust(pipe: &std::fs::File) -> bool {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
@@ -414,7 +414,7 @@ fn command() -> io::Result<String> {
     Ok(format!("\"{}\" \"%1\"", std::env::current_exe()?.display()))
 }
 
-/// Open magnet links and torrent files with Wasl. Only on the person's click,
+/// Open magnet links and torrent files with Thrust. Only on the person's click,
 /// and only for this Windows user.
 #[cfg(windows)]
 pub fn take_magnets() -> io::Result<()> {
@@ -428,16 +428,16 @@ pub fn take_magnets() -> io::Result<()> {
     set("magnet", "", "URL:magnet")?;
     set("magnet", "URL Protocol", "")?;
     set(r"magnet\shell\open\command", "", &command()?)?;
-    set("Wasl.torrent", "", "Torrent")?;
-    set(r"Wasl.torrent\shell\open\command", "", &command()?)?;
-    set(r".torrent\OpenWithProgids", "Wasl.torrent", "")?;
+    set("Thrust.torrent", "", "Torrent")?;
+    set(r"Thrust.torrent\shell\open\command", "", &command()?)?;
+    set(r".torrent\OpenWithProgids", "Thrust.torrent", "")?;
     // Another program may have these files already; then Windows asks.
     let free = classes
         .open(".torrent")
         .and_then(|k| k.get_string(""))
         .map_or(true, |s| s.is_empty());
     if free {
-        set(".torrent", "", "Wasl.torrent")?;
+        set(".torrent", "", "Thrust.torrent")?;
     }
     Ok(())
 }
@@ -510,7 +510,7 @@ pub fn extension_folder(home: &Path) -> PathBuf {
     home.join("extension")
 }
 
-/// Tell Chrome, Edge, Brave and Chromium where Wasl is, and put the extension
+/// Tell Chrome, Edge, Brave and Chromium where Thrust is, and put the extension
 /// in a folder they can load. Only on the person's click.
 pub fn connect(home: &Path) -> io::Result<()> {
     write_files(home)?;
@@ -519,7 +519,16 @@ pub fn connect(home: &Path) -> io::Result<()> {
 
 /// After an update or a move: refresh our own files, if there are any.
 pub fn refresh(home: &Path) {
-    if connected(home) {
+    // Somebody had connected browsers when this program was still called Wasl.
+    let old = home.join("com.wasl.host.json");
+    if old.exists() && connect(home).is_ok() {
+        let _ = std::fs::remove_file(old);
+        #[cfg(windows)]
+        for browser in BROWSERS {
+            let key = format!(r"Software\{browser}\NativeMessagingHosts\com.wasl.host");
+            let _ = windows_registry::CURRENT_USER.remove_tree(key);
+        }
+    } else if connected(home) {
         let _ = write_files(home);
     }
 }
@@ -537,7 +546,7 @@ fn write_files(home: &Path) -> io::Result<()> {
     }
     let manifest = serde_json::json!({
         "name": HOST,
-        "description": "Wasl download manager",
+        "description": "Thrust download manager",
         "path": std::env::current_exe()?,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION}/")],
@@ -546,14 +555,17 @@ fn write_files(home: &Path) -> io::Result<()> {
 }
 
 #[cfg(windows)]
+const BROWSERS: [&str; 4] = [
+    r"Google\Chrome",
+    r"Microsoft\Edge",
+    r"BraveSoftware\Brave-Browser",
+    "Chromium",
+];
+
+#[cfg(windows)]
 fn tell_browsers(manifest: &Path) -> io::Result<()> {
     let manifest = std::path::absolute(manifest)?;
-    for browser in [
-        r"Google\Chrome",
-        r"Microsoft\Edge",
-        r"BraveSoftware\Brave-Browser",
-        "Chromium",
-    ] {
+    for browser in BROWSERS {
         windows_registry::CURRENT_USER
             .create(format!(r"Software\{browser}\NativeMessagingHosts\{HOST}"))
             .and_then(|k| k.set_string("", manifest.to_string_lossy()))

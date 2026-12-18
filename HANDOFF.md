@@ -1,4 +1,4 @@
-# Wasl: design decisions and next steps
+# Thrust: design decisions and next steps
 
 The engine and the window app work. This file keeps the reasons behind the
 design, and what comes next.
@@ -18,14 +18,14 @@ design, and what comes next.
   for the window icon (`iced::window::icon::from_rgba`).
 - `gui/src/i18n.rs` holds every English and Arabic string, including Arabic
   versions of all engine errors (by `Error::code()`).
-- Engine already reports what a window needs: `wasl::download()` returns a
+- Engine already reports what a window needs: `thrust::download()` returns a
   handle with a progress channel (four times a second), including the file's
   full `path` and a 64-cell piece map.
 
 ## Done
 - The engine starts with 8 connections. Doing so uncovered a real bug: a mirror
   that joined while the main server was full never got work. Fixed.
-- One speed limit for all downloads (`wasl::Limiter`), changeable while they run.
+- One speed limit for all downloads (`thrust::Limiter`), changeable while they run.
 - The window: everything in the design below, in both languages, with tests.
 - A rare bug that could mark a file complete with one piece missing: a piece
   finished by a racing connection was forgotten when its row was split. Fixed.
@@ -110,9 +110,9 @@ sounds. So:
   folder picker, `rfd`), downloads at the same time (1-5, default 3),
   connections per download (Auto, 4, 8, 16), speed limit (Off, 1, 5, 10 MB/s),
   appearance (System, Light, Dark), language, "Continue unfinished downloads
-  when Wasl opens" (on), "Offer links I copy" (on).
+  when Thrust opens" (on), "Offer links I copy" (on).
 - **Arabic:** mirror every row (reverse children) and right-align text.
-- **Title bar** shows progress when downloading, e.g. "45% · 12 MB/s - Wasl".
+- **Title bar** shows progress when downloading, e.g. "45% · 12 MB/s - Thrust".
 
 ### Colours
 | | Light | Dark |
@@ -151,7 +151,7 @@ shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
   `Ended(id, Result<Finished, Error>)`.
 - `Error::Cancelled` means paused. Pause = `stopper.cancel()`.
 - Queue: at most N running; start the next queued one whenever one ends.
-- Save the list as JSON in `%APPDATA%\Wasl\state.json` (write to a temp
+- Save the list as JSON in `%APPDATA%\Thrust\state.json` (write to a temp
   file, then rename). On start, items that were running are queued again if
   "Continue unfinished downloads" is on, otherwise shown as paused.
 - Closing: turn off `exit_on_close_request`, pause everything, save, then
@@ -189,7 +189,7 @@ creates every file of a torrent, also the unticked ones, writes over files with
 the same name when asked to continue, and after a restart only spot-checks. It
 accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
 
-- Pieces reach over file borders. Bytes for unticked files wait in Wasl's own
+- Pieces reach over file borders. Bytes for unticked files wait in Thrust's own
   folder (`torrents/<hash>.rest`), and move if the file is ticked later.
 - After a restart everything here is read and compared again. That costs time
   for very big torrents, but a wrong file is worse.
@@ -261,8 +261,8 @@ The owner asked for IDM's "Download File Info" and progress windows.
   which window it draws. Events arrive as `Msg::In(window, ..)`.
 - **The question is always on top**: Windows gives the front to nobody in the
   background. A start by a browser keeps the main window minimized.
-- **Chrome's own "Save as"** waits (`onDeterminingFilename`) until Wasl answered.
-- A start at a time needs Wasl and the computer to be on; nothing wakes it yet.
+- **Chrome's own "Save as"** waits (`onDeterminingFilename`) until Thrust answered.
+- A start at a time needs Thrust and the computer to be on; nothing wakes it yet.
 
 ## Ninth round: a top bar of our own
 The grey bar of Windows did not fit. Ours is part of the page, shows how far
@@ -288,11 +288,11 @@ The research is in `docs/extension-research.md`; this is what came of it.
 - Other kinds of pictures or sound in MPEG-TS are saved as `.ts`.
 - **On the internet**: Apple's example (fragmented MP4, separate sound) and Mux's
   test stream (MPEG-TS), ten minutes each, play from beginning to end. Apple's had
-  Dolby sound that many computers cannot play; at the same size Wasl now takes
+  Dolby sound that many computers cannot play; at the same size Thrust now takes
   H.264 with AAC. Film sites themselves were not tried.
 
 **Brave** matters to the owner. All twelve checks pass there too, with the real
-Wasl (Brave 159). Edge was not tried.
+Thrust (Brave 159). Edge was not tried.
 
 ## Eleventh round: large sites, with our own code only
 The owner wants no other program (no yt-dlp), so each site was looked at in a real
@@ -312,17 +312,29 @@ browser first (18 December 2026, signed out).
   the player can be told that only H.264 and AAC are supported (up to 1080p there).
 - **Moving on**: the film jumps to just before the first missing second. An ad has
   another length than the film and is left to play.
-- **Two opinions**: the page says when it believes to have all; `wasl::kept` reads
+- **Two opinions**: the page says when it believes to have all; `thrust::kept` reads
   the pieces and names the second that is missing. It is then played again.
 - Pieces go from the browser to its messenger, which writes them to
   `<home>/kept/<id>`. Folders that nobody needs go away after a day.
 - **Measured** (18 December 2026, Big Buck Bunny, nothing saved): 62 seconds of
   1080p arrived in about 7. After 60 seconds YouTube stops every browser that is
-  driven by a program, with or without Wasl. That was not worked around, so a whole
+  driven by a program, with or without Thrust. That was not worked around, so a whole
   film from YouTube has not been tried by a program; a person has to.
 - A page that nobody has looked at yet loads no video, so the tab has to be seen once.
 - Not built: going on with a half-kept film after its page was closed; choosing a
-  smaller size; showing the progress in Wasl's own window.
+  smaller size; showing the progress in Thrust's own window.
+
+## Thirteenth round: the name Thrust
+- Until 18 December 2026 the working name was Wasl, which many delivery apps share.
+  The owner wanted one English word about speed and Rust: th**rust**.
+- **The logo** is a rocket's flame that is also the arrow of a download. Large it is
+  made of dots, up to 48 pixels it is one shape. `design/logo.py` draws both and
+  writes all icon files.
+- **What was there comes along**: `store.rs` renames the folder `%APPDATA%\Wasl`,
+  `bridge.rs` tells the browsers the new name. The extension keeps its id.
+- **Known about the name**: NVIDIA has a C++ library called Thrust; thrust.app and
+  thrust.dev are taken. Trademarks were not looked up. That comes before a release.
+- Idea, not built: the flame in the window burns with the speed of the downloads.
 
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other

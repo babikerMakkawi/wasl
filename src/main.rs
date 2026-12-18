@@ -6,12 +6,12 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use wasl::search::{Finder, Place};
-use wasl::{Error, Finished, Job, Options, Phase, Progress, Torrents, download, engine, torrent};
+use thrust::search::{Finder, Place};
+use thrust::{Error, Finished, Job, Options, Phase, Progress, Torrents, download, engine, torrent};
 
 #[derive(Parser)]
 #[command(
-    name = "wasl",
+    name = "thrust",
     version,
     about = "Downloads files reliably. Run it without arguments to be asked for a link."
 )]
@@ -197,7 +197,7 @@ fn home() -> PathBuf {
         .iter()
         .find_map(std::env::var_os)
         .map_or_else(std::env::temp_dir, PathBuf::from);
-    home.join("Wasl")
+    home.join("Thrust")
 }
 
 fn torrents() -> Arc<Torrents> {
@@ -205,7 +205,7 @@ fn torrents() -> Arc<Torrents> {
     Arc::new(Torrents::new(dir, Default::default()))
 }
 
-async fn run(job: Job, mut opts: Options, json: bool) -> wasl::Result<Finished> {
+async fn run(job: Job, mut opts: Options, json: bool) -> thrust::Result<Finished> {
     let mut job = job;
     if let Job::Get(link) = &job {
         let file = Path::new(link);
@@ -329,7 +329,7 @@ fn time(s: u64) -> String {
     }
 }
 
-fn report(r: wasl::Result<Finished>, json: bool) -> u8 {
+fn report(r: thrust::Result<Finished>, json: bool) -> u8 {
     match r {
         Ok(f) => {
             if json {
@@ -413,7 +413,7 @@ fn downloads_folder() -> PathBuf {
 async fn interactive() -> u8 {
     let dir = downloads_folder();
     println!(
-        "Wasl {}  -  files are saved in {}\n",
+        "Thrust {}  -  files are saved in {}\n",
         env!("CARGO_PKG_VERSION"),
         dir.display()
     );

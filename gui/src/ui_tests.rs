@@ -1,11 +1,11 @@
 //! Clicks and types in the real view, without a window and without a network.
-//! WASL_PICTURES=<folder> also saves a picture of every state in both languages.
+//! THRUST_PICTURES=<folder> also saves a picture of every state in both languages.
 
 use super::*;
 use crate::list::Item;
 use iced::keyboard::key::Named;
 use iced_test::Simulator;
-use wasl::Phase;
+use thrust::Phase;
 
 struct Desk {
     app: App,
@@ -132,7 +132,7 @@ impl Desk {
     }
 
     fn picture(&self, name: &str) {
-        let Some(to) = std::env::var_os("WASL_PICTURES") else {
+        let Some(to) = std::env::var_os("THRUST_PICTURES") else {
             return;
         };
         let file = format!("{name}-{:?}", self.app.settings.lang);
@@ -426,7 +426,7 @@ fn a_browser_hears_accepted_only_when_the_file_comes() {
 }
 
 #[test]
-fn a_browser_gets_back_what_wasl_cannot_have() {
+fn a_browser_gets_back_what_thrust_cannot_have() {
     let url = "https://example.com/film.mkv";
     let mut d = Desk::new(Lang::En);
     let (id, mut answer) = d.offered(url);
@@ -798,7 +798,7 @@ impl Desk {
             ("Subtitles/Sintel.ar.srt", 60 << 10),
             ("poster.jpg", 2 << 20),
         ];
-        let files = files.map(|(path, size)| wasl::TorrentFile {
+        let files = files.map(|(path, size)| thrust::TorrentFile {
             path: path.into(),
             size,
             pad: false,
@@ -878,7 +878,7 @@ fn a_magnet_link_and_its_files() {
         let i = d.item(id);
         assert_eq!(i.status, Status::Running);
         assert_eq!(i.torrent.as_ref().unwrap().had, [0, 1, 2]);
-        let wasl::Job::Torrent(j) = i.job() else {
+        let thrust::Job::Torrent(j) = i.job() else {
             panic!("not a torrent")
         };
         assert!(j.more && j.only.is_none() && j.target.is_some());
@@ -1024,7 +1024,7 @@ fn hit(title: &str, n: u8, kind: HitKind, size: u64, seeds: Option<u32>) -> Hit 
     let hash = format!("{n:02x}").repeat(20);
     Hit {
         title: title.into(),
-        link: wasl::torrent::magnet(&hash, title, "").unwrap(),
+        link: thrust::torrent::magnet(&hash, title, "").unwrap(),
         page: Some("https://example.org/page".into()),
         size: Some(size),
         seeds,
@@ -1347,7 +1347,7 @@ impl Desk {
         }
     }
     fn pane_picture(&self, which: Pane, name: &str) {
-        let Some(to) = std::env::var_os("WASL_PICTURES") else {
+        let Some(to) = std::env::var_os("THRUST_PICTURES") else {
             return;
         };
         let path = PathBuf::from(to).join(format!("{name}-{:?}", self.app.settings.lang));
@@ -1410,8 +1410,8 @@ fn another_name_and_folder() {
         // The engine stops, the parts move, and it goes on over there.
         assert!(d.item(id).live.as_ref().unwrap().stop.is_cancelled());
         let old = d.item(id).path.clone().unwrap();
-        std::fs::write(wasl::storage::part_path(&old), "x").unwrap();
-        std::fs::write(wasl::storage::journal_path(&old), "x").unwrap();
+        std::fs::write(thrust::storage::part_path(&old), "x").unwrap();
+        std::fs::write(thrust::storage::journal_path(&old), "x").unwrap();
         d.ends(id, Error::Cancelled);
         assert!(d.item(id).moving.is_some() && d.item(id).live.is_none());
         let new = there.join("my_ film.mkv");
@@ -1424,7 +1424,7 @@ fn another_name_and_folder() {
                 .to_string_lossy()
                 .ends_with(".mkv")
         );
-        let to = wasl::storage::relocate(&old, d.item(id).wish.as_ref().unwrap()).unwrap();
+        let to = thrust::storage::relocate(&old, d.item(id).wish.as_ref().unwrap()).unwrap();
         d.say(Msg::Moved(id, Some(to.clone())));
         let i = d.item(id);
         assert!(i.live.is_some() && i.path == Some(to) && i.wish.is_none());
@@ -1498,7 +1498,7 @@ fn no_leaves_nothing_behind() {
         d.say(Msg::Small(Do::Name("letter.pdf".into())));
         d.pane_click(Pane::Ask, t.start);
         let (from, to) = (d.item(id).path.clone().unwrap(), d.item(id).wish.clone());
-        let to = wasl::storage::relocate(&from, &to.unwrap()).unwrap();
+        let to = thrust::storage::relocate(&from, &to.unwrap()).unwrap();
         d.say(Msg::Moved(id, Some(to.clone())));
         assert!(d.item(id).name == "letter.pdf" && d.app.history[0].path == to);
     });
@@ -1528,7 +1528,7 @@ fn the_progress_window() {
     both(|mut d, t| {
         let id = d.comes("film.mkv");
         d.pane_click(Pane::Ask, t.start);
-        let lane = |n: u64, host: Option<&str>| wasl::Lane {
+        let lane = |n: u64, host: Option<&str>| thrust::Lane {
             id: n,
             host: host.map(str::to_string),
             from: n << 28,
@@ -1702,7 +1702,7 @@ fn a_streamed_film() {
         let id = d.app.list.items[0].id;
         assert_eq!(d.item(id).title.as_deref(), Some("Old_ Film"));
         let begins = |d: &mut Desk, height: u32| {
-            let quality = |height| wasl::hls::Quality { height, rate: 9 };
+            let quality = |height| thrust::hls::Quality { height, rate: 9 };
             let p = Progress {
                 phase: Phase::Downloading,
                 name: "Old_ Film.mp4".into(),
@@ -1763,7 +1763,7 @@ fn a_film_without_a_link() {
     both(|mut d, t| {
         let page = "https://www.example.com/watch/7#film-174";
         let film = |list: &str| bridge::Offer {
-            film: wasl::parts::Given {
+            film: thrust::parts::Given {
                 manifest: Some(list.into()),
                 seconds: 44.5,
                 ..Default::default()
@@ -1797,16 +1797,16 @@ fn a_film_without_a_link() {
     });
 }
 
-/// A film that was kept while it played. Where its pieces lie is Wasl's business,
+/// A film that was kept while it played. Where its pieces lie is Thrust's business,
 /// and they go away together with it.
 #[test]
 fn a_film_kept_while_it_played() {
     both(|mut d, _| {
         let page = "https://www.example.com/watch?v=1#film-3300";
         let film = |id: &str| bridge::Offer {
-            film: wasl::parts::Given {
+            film: thrust::parts::Given {
                 seconds: 3.3,
-                kept: Some(wasl::kept::Kept {
+                kept: Some(thrust::kept::Kept {
                     id: id.into(),
                     folder: "C:/Windows".into(),
                     picture: vec!["v".into()],

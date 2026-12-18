@@ -210,10 +210,10 @@ const played = (port, path) =>
         await new Promise((r) => (m.onsourceopen = r));
         return [m, Object.fromEntries(["picture", "sound"].map((k) => [k, m.addSourceBuffer(types[k])]))];
       };
-      // One piece gets lost on its way to Wasl, and nobody says so.
+      // One piece gets lost on its way to Thrust, and nobody says so.
       let parcels = 0;
       window.lost = 0;
-      if (${path === "/lossy"}) addEventListener("wasl-kept", (e) => {
+      if (${path === "/lossy"}) addEventListener("thrust-kept", (e) => {
         if (!e.detail.startsWith("v2") || ![5, 6].includes(parcels++)) return;
         e.stopImmediatePropagation();
         lost++;
@@ -329,7 +329,7 @@ export function serve(port = 0) {
     const again = q.url.includes("once") && seen.filter((s) => s === `${host}${q.url}`).length > 1;
     if (again) return r.writeHead(403).end("used");
     const [code, head, body] = answer(host, q.url, server.address().port);
-    // Parts of files, as Wasl asks for them.
+    // Parts of files, as Thrust asks for them.
     const part = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? "");
     if (part && code === 200 && q.url.startsWith("/social/only-")) {
       const from = Number(part[1]);

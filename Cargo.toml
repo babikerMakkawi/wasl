@@ -1,5 +1,5 @@
 [package]
-name = "wasl"
+name = "thrust"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
@@ -9,7 +9,7 @@ description = "A reliable download engine: small pieces, safe resume, mirror swi
 members = [".", "gui"]
 
 [[bin]]
-name = "wasl"
+name = "thrust"
 path = "src/main.rs"
 
 [dependencies]

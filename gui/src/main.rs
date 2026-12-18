@@ -1,4 +1,4 @@
-//! Wasl's window: what it knows, what can happen, and how it drives the engine.
+//! Thrust's window: what it knows, what can happen, and how it drives the engine.
 //! Where things sit is in `frame.rs`, the rules of the list in `list.rs`.
 
 #![windows_subsystem = "windows"]
@@ -42,11 +42,11 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use store::Settings;
 use system::After;
+use thrust::play::Theatre;
+use thrust::search::{Finder, Hit, Kind as HitKind, Own};
+use thrust::torrent::{self, Setup, Torrents};
+use thrust::{Error, Finished, Homes, Job, Limiter, Options, Progress};
 use tokio_util::sync::CancellationToken;
-use wasl::play::Theatre;
-use wasl::search::{Finder, Hit, Kind as HitKind, Own};
-use wasl::torrent::{self, Setup, Torrents};
-use wasl::{Error, Finished, Homes, Job, Limiter, Options, Progress};
 
 const LOGO: &[u8] = include_bytes!("../assets/logo64.rgba");
 pub const PASTE_BOX: &str = "paste";
@@ -359,7 +359,7 @@ fn engine(id: u64, job: Job, opts: Options, stop: CancellationToken) -> Task<Msg
     Task::stream(iced::stream::channel(
         16,
         async move |mut out: futures::channel::mpsc::Sender<Msg>| {
-            let handle = wasl::download(job, opts);
+            let handle = thrust::download(job, opts);
             let mut progress = handle.progress.clone();
             let stopper = handle.stopper();
             let mut end = std::pin::pin!(handle.wait());
@@ -403,7 +403,7 @@ fn setup(s: &Settings) -> Setup {
         open_port: s.open_port,
         upload: s.upload.map(|kb| kb << 10),
         // For tests by hand: no strangers, only addresses in the link.
-        alone: std::env::var_os("WASL_ALONE").is_some(),
+        alone: std::env::var_os("THRUST_ALONE").is_some(),
     }
 }
 
@@ -580,10 +580,7 @@ impl App {
     }
 
     fn title(&self) -> String {
-        let name = match self.settings.lang {
-            Lang::En => "Wasl",
-            Lang::Ar => "وصل",
-        };
+        let name = "Thrust";
         let (share, speed) = self.list.total();
         if self.list.running() == 0 {
             return name.into();
@@ -694,7 +691,7 @@ impl App {
             && let Some((id, from, to)) = self.list.move_next()
         {
             all.push(Task::future(async move {
-                let go = move || wasl::storage::relocate(&from, &to).ok();
+                let go = move || thrust::storage::relocate(&from, &to).ok();
                 let to = tokio::task::spawn_blocking(go).await;
                 Msg::Moved(id, to.ok().flatten())
             }));
@@ -736,7 +733,7 @@ impl App {
     /// A small file that really is a torrent. `from`: the link it came from.
     fn read_torrent(&self, p: &std::path::Path, from: Option<&str>) -> Option<String> {
         let small = std::fs::metadata(p).is_ok_and(|m| m.len() <= torrent::LARGEST_FILE);
-        let named = wasl::filename::extension(&p.to_string_lossy()) == "torrent";
+        let named = thrust::filename::extension(&p.to_string_lossy()) == "torrent";
         let bytes = (small && named).then(|| std::fs::read(p).ok()).flatten()?;
         // A link with a question in it may hold a personal key.
         let from = from.filter(|l| !l.contains('?'));
@@ -844,7 +841,7 @@ impl App {
         let quality = self.settings.quality;
         if let Some(i) = self.list.get_mut(id) {
             i.session = o.session();
-            let name = wasl::filename::sanitize(&o.name);
+            let name = thrust::filename::sanitize(&o.name);
             i.title = name
                 .filter(|_| !o.name.trim().is_empty())
                 .or(i.title.take());
@@ -926,7 +923,7 @@ impl App {
         };
         self.checking.insert(id);
         Task::future(async move {
-            let sum = tokio::task::spawn_blocking(move || wasl::storage::sha256_file(&path));
+            let sum = tokio::task::spawn_blocking(move || thrust::storage::sha256_file(&path));
             Msg::Compared(id, sum.await.ok().and_then(|r| r.ok()))
         })
     }
@@ -955,7 +952,7 @@ impl App {
             return;
         };
         let live = || self.list.items.iter().filter_map(|i| i.live.as_ref());
-        let offline = |l: &list::Live| l.progress.phase == wasl::Phase::WaitingForInternet;
+        let offline = |l: &list::Live| l.progress.phase == thrust::Phase::WaitingForInternet;
         let moving = live().any(|l| !offline(l));
         // Without internet there is nothing to stay awake for.
         let watching = self.player.as_ref().is_some_and(|p| p.now.playing);
@@ -1609,7 +1606,7 @@ impl App {
                 return Task::batch([self.say(t.taken), self.changed()]);
             }
             Msg::OpenPage(p) => {
-                // Only web addresses get here; see `wasl::search`.
+                // Only web addresses get here; see `thrust::search`.
                 let _ = open::that_detached(p);
             }
             Msg::OwnName(s) => self.look.own.name = s,
@@ -1890,7 +1887,7 @@ impl App {
             Msg::Handle(h) => self.raw_window = Some(h),
             Msg::Unfocused => self.focused = false,
             Msg::Dropped(p) => {
-                if wasl::filename::extension(&p.to_string_lossy()) == "torrent" {
+                if thrust::filename::extension(&p.to_string_lossy()) == "torrent" {
                     return self.open_these(vec![p.to_string_lossy().into_owned()]);
                 }
                 // A text file with links, or a Windows "internet shortcut".

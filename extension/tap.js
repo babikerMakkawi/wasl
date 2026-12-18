@@ -3,12 +3,12 @@
 // with a list in them go to `player.js`, which keeps it until somebody wants the
 // film. (A browser puts each file into a page once, so this one stands alone.)
 (() => {
-  if (window[Symbol.for("wasl-tap")]) return;
-  Object.defineProperty(window, Symbol.for("wasl-tap"), { value: true });
+  if (window[Symbol.for("thrust-tap")]) return;
+  Object.defineProperty(window, Symbol.for("thrust-tap"), { value: true });
   const look = (text) => {
     // Nearly all answers end here.
     if (typeof text !== "string" || text.length > 12_000_000 || !/u003[cC]MPD|<MPD/.test(text)) return;
-    document.dispatchEvent(new CustomEvent("wasl-list", { detail: text }));
+    document.dispatchEvent(new CustomEvent("thrust-list", { detail: text }));
   };
 
   const send = XMLHttpRequest.prototype.send;

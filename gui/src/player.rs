@@ -1,5 +1,5 @@
 //! The player page: what plays, its controls and its subtitles. Picture and
-//! sound come from `cinema.rs`, the bytes from `wasl::play`.
+//! sound come from `cinema.rs`, the bytes from `thrust::play`.
 
 use crate::cinema::{Film, Now, Screen};
 use crate::list::{Item, Status};
@@ -10,7 +10,7 @@ use iced::widget::{Shader, button, column, container, mouse_area, slider, space,
 use iced::{Center, Color, Fill};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use wasl::play::From;
+use thrust::play::From;
 
 /// A film or song worth a "Play" button.
 pub fn is_media(name: &str) -> bool {
@@ -74,7 +74,7 @@ pub fn can_play(i: &Item) -> bool {
 /// Subtitles in the same torrent.
 fn subtitles(i: &Item) -> Vec<(usize, String, u64)> {
     let Some(s) = &i.torrent else { return vec![] };
-    let is = |p: &str| matches!(wasl::filename::extension(p).as_str(), "srt" | "vtt");
+    let is = |p: &str| matches!(thrust::filename::extension(p).as_str(), "srt" | "vtt");
     let all = s.shown().filter(|(n, f)| s.wants(*n) && is(&f.path));
     all.map(|(n, f)| (n, last(&f.path).to_string(), f.size))
         .collect()

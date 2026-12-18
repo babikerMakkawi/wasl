@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wasl templates</title>
+<title>Thrust templates</title>
 <meta name="claude:search" content="Four clickable design templates for a download manager, in black and phosphor green, with thousands of live dots that follow the cursor. Switch template, colours and language, and open downloads, torrents, search, player, history and settings. Also called a theme chooser, UI mockup or design options.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
 <style>
@@ -146,9 +146,9 @@ const listing=l=>t===2?tableOf(l):`<div class="list">${l.map(i=>card(D[i],i)).jo
 const sw=(n,on,s="")=>`<div class="set"><div>${n}${s?`<div class="d" style="font-size:13px">${s}</div>`:""}</div><button class="sw" role="switch" aria-checked="${on}" aria-label="${n}"></button></div>`;
 const pick=(n,o,s="")=>`<div class="set"><div>${n}${s?`<div class="d" style="font-size:13px">${s}</div>`:""}</div><select aria-label="${n}">${o.map(x=>`<option>${x}</option>`).join("")}</select></div>`;
 const PAGES={
- General:()=>pick("Download folder",["D:\\Downloads","Choose another…"])+sw("Sort files into folders by type",true,"Video, Music, Documents and so on")+pick("If the file already exists",["Add a number to the name","Ask me","Replace it","Skip it"])+pick("Keep unfinished files in",["The download folder","Another folder…"])+sw("Continue unfinished downloads when Wasl opens",true),
+ General:()=>pick("Download folder",["D:\\Downloads","Choose another…"])+sw("Sort files into folders by type",true,"Video, Music, Documents and so on")+pick("If the file already exists",["Add a number to the name","Ask me","Replace it","Skip it"])+pick("Keep unfinished files in",["The download folder","Another folder…"])+sw("Continue unfinished downloads when Thrust opens",true),
  Connection:()=>pick("Downloads at the same time",["3","1","2","5","10"])+pick("Connections per download",["Auto","4","8","16"])+pick("Speed limit",["Off","1 MB/s","5 MB/s","10 MB/s"])+pick("Proxy",["Same as Windows","None","Enter one…"]),
- Torrents:()=>sw("Open magnet links and .torrent files with Wasl",true)+pick("After a torrent is finished",["Share until ratio 1.0","Stop sharing","Share for one day"])+pick("Upload limit",["1 MB/s","Off","5 MB/s"])+pick("Connect through",["Any network","Only my VPN"],"If the VPN drops, torrents wait"),
+ Torrents:()=>sw("Open magnet links and .torrent files with Thrust",true)+pick("After a torrent is finished",["Share until ratio 1.0","Stop sharing","Share for one day"])+pick("Upload limit",["1 MB/s","Off","5 MB/s"])+pick("Connect through",["Any network","Only my VPN"],"If the VPN drops, torrents wait"),
  "Search sources":()=>sw("Internet Archive",true,"Public domain films, music, books")+sw("Linux and free software",true,"Official torrents of distributions")+sw("Academic Torrents",true,"Datasets and papers")+`<div class="set"><div>Your own sources<div class="d" style="font-size:13px">Any Torznab address, such as Jackett or Prowlarr</div></div><button class="o">Add a source</button></div>`,
  Schedule:()=>pick("Run the queue",["Any time","00:00 to 06:00","22:00 to 07:00","Choose hours…"])+pick("When everything is finished",["Do nothing","Sleep","Shut down"])+sw("Keep the computer awake while downloading",true),
  "Site logins":()=>`<div class="set"><div>No logins saved yet<div class="d" style="font-size:13px">Kept in the Windows credential store, sent only to that site</div></div><button class="o">Add a login</button></div>`,
@@ -166,7 +166,7 @@ const NAV=[["Downloads","down",3],["Torrents","mag",2],["Search","find"],["Playe
 const total=()=>D.reduce((a,d)=>a+(d.paused||d.done||d.bad?0:d.v),0);
 function draw(){
  app.dataset.t=t;app.dataset.view=view;document.documentElement.dir=rtl?"rtl":"ltr";
- $("side").innerHTML=`<div id="logo"><i></i><span>${rtl?"وصل":"Wasl"}</span></div><nav aria-label="Main">${NAV.map(([n,i,c])=>`<button data-go="${n}" title="${L(n)}" ${n===view?'aria-current="page"':""}>${ic(i)}<span>${L(n)}</span>${c?`<b>${c}</b>`:""}</button>`).join("")}</nav><div class="cats">${[["Video",1],["Archives",1],["Disc images",2],["Documents",1],["Music",0],["Programs",0]].map(c=>`<button>${L(c[0])}<b>${c[1]||""}</b></button>`).join("")}</div><div id="quick"><div class="row"><span class="d">${L("Speed limit")}</span><span class="sp"></span><span id="lim">${L("off")}</span></div><input type="range" min="1" max="60" value="60" id="limit" aria-label="Speed limit"></div>`;
+ $("side").innerHTML=`<div id="logo"><i></i><span>${rtl?"Thrust":"Thrust"}</span></div><nav aria-label="Main">${NAV.map(([n,i,c])=>`<button data-go="${n}" title="${L(n)}" ${n===view?'aria-current="page"':""}>${ic(i)}<span>${L(n)}</span>${c?`<b>${c}</b>`:""}</button>`).join("")}</nav><div class="cats">${[["Video",1],["Archives",1],["Disc images",2],["Documents",1],["Music",0],["Programs",0]].map(c=>`<button>${L(c[0])}<b>${c[1]||""}</b></button>`).join("")}</div><div id="quick"><div class="row"><span class="d">${L("Speed limit")}</span><span class="sp"></span><span id="lim">${L("off")}</span></div><input type="range" min="1" max="60" value="60" id="limit" aria-label="Speed limit"></div>`;
  const add=`<form id="add"><input id="url" placeholder="${L("Paste a link or a magnet")}" aria-label="Link"><button class="p">${L("Download")}</button></form>`;
  const big=`<div class="sum"><div class="big n" dir="ltr"><span id="spd"></span><small> MB/s</small></div></div>`;
  const line=`<div class="sum row d"><span id="act"></span></div>`;

@@ -2,7 +2,7 @@
 // their pages, as text within text. Beside the list there is often an ordinary
 // file of the same film. Gives [{ list, files }]. No browser calls, so Node can
 // test it.
-globalThis.waslLists = (text) => {
+globalThis.thrustLists = (text) => {
   const BEGIN = /(?:<|\\+u003[cC])MPD[\s\\]/g;
   const END = /(?:<|\\+u003[cC])\\*\/MPD(?:>|\\+u003[eE])/;
   const LONGEST = 500_000;

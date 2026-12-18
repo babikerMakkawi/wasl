@@ -9,8 +9,10 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use wasl::torrent::{Setup, hash_of};
-use wasl::{Error, Handle, Job, Limiter, Options, Phase, ShareJob, TorrentJob, Torrents, download};
+use thrust::torrent::{Setup, hash_of};
+use thrust::{
+    Error, Handle, Job, Limiter, Options, Phase, ShareJob, TorrentJob, Torrents, download,
+};
 
 fn noise(seed: u64, n: usize) -> Vec<u8> {
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -130,13 +132,13 @@ impl Here {
     }
 }
 
-async fn wait(h: Handle) -> wasl::Result<wasl::Finished> {
+async fn wait(h: Handle) -> thrust::Result<thrust::Finished> {
     tokio::time::timeout(Duration::from_secs(40), h.wait())
         .await
         .expect("took too long")
 }
 
-async fn until(h: &Handle, f: impl Fn(&wasl::Progress) -> bool) -> wasl::Progress {
+async fn until(h: &Handle, f: impl Fn(&thrust::Progress) -> bool) -> thrust::Progress {
     let mut rx = h.progress.clone();
     let r = tokio::time::timeout(Duration::from_secs(30), rx.wait_for(|p| f(p))).await;
     r.expect("took too long").expect("ended").clone()
@@ -418,7 +420,7 @@ async fn sharing_gives_and_never_writes() {
         b"my own text"
     );
 
-    // Forgotten: nothing of it stays in Wasl's own folder.
+    // Forgotten: nothing of it stays in Thrust's own folder.
     h.all.forget(&hash_of(&s.link).unwrap()).await;
     let left = all_in(&h.dir.path().join("home"));
     assert!(left.is_empty(), "{left:?}");
@@ -515,7 +517,7 @@ impl Web {
         all.insert("/t.torrent".into(), t);
         s.session.cancellation_token().cancel();
         let hash = hash_of(&s.link).unwrap();
-        wasl::torrent::magnet(&hash, "Holiday", &format!("{}/t.torrent", self.at)).unwrap()
+        thrust::torrent::magnet(&hash, "Holiday", &format!("{}/t.torrent", self.at)).unwrap()
     }
 }
 
@@ -590,7 +592,7 @@ async fn a_link_that_leads_to_a_magnet_link() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn playing_a_file_of_a_torrent() {
-    use wasl::play::{From, Theatre};
+    use thrust::play::{From, Theatre};
     let files = [("a.bin", 3_000_000), ("film.mkv", 6_000_000)];
     let s = seeder(&files, false, Some(2_000_000)).await;
     let h = here();

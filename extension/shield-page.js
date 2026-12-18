@@ -2,11 +2,11 @@
 // those), tells the extension which new tab was wanted, and takes away invisible
 // sheets that lie over the page to catch the first click.
 (() => {
-  if (globalThis.waslShieldPage) return;
-  globalThis.waslShieldPage = true;
+  if (globalThis.thrustShieldPage) return;
+  globalThis.thrustShieldPage = true;
 
   const send = (m) => chrome.runtime.sendMessage(m).catch(() => {});
-  document.addEventListener("wasl-popup", (e) => send({ do: "popup", url: String(e.detail).slice(0, 2000) }));
+  document.addEventListener("thrust-popup", (e) => send({ do: "popup", url: String(e.detail).slice(0, 2000) }));
 
   const linkAt = (e) => e.composedPath().find((n) => n instanceof HTMLAnchorElement && n.href);
   for (const type of ["click", "auxclick", "contextmenu"])

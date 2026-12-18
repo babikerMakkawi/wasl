@@ -245,7 +245,7 @@ pub fn part_path(target: &Path) -> PathBuf {
     with_suffix(target, ".part")
 }
 pub fn journal_path(target: &Path) -> PathBuf {
-    with_suffix(target, ".part.wasl")
+    with_suffix(target, ".part.thrust")
 }
 fn with_suffix(p: &Path, s: &str) -> PathBuf {
     let mut o = p.as_os_str().to_owned();

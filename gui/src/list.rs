@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio_util::sync::CancellationToken;
-use wasl::{
+use thrust::{
     Error, Finished, Job, Phase, Progress, ShareJob, TorrentFile, TorrentJob, storage, torrent,
 };
+use tokio_util::sync::CancellationToken;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Status {
@@ -121,7 +121,7 @@ pub struct Item {
     pub watched: std::collections::BTreeMap<usize, u32>,
     /// Cookies and such from the browser. In memory only, never saved.
     #[serde(skip)]
-    pub session: wasl::net::Session,
+    pub session: thrust::net::Session,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent: Option<Swarm>,
     /// Finished, and given to others right now.
@@ -141,7 +141,7 @@ pub struct Item {
     pub title: Option<String>,
     /// What a page knew about a film without a link. `link` is then the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub film: Option<wasl::parts::Given>,
+    pub film: Option<thrust::parts::Given>,
     /// A streamed film: it comes in pieces, and can be seen when it is whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stream: bool,
@@ -193,7 +193,7 @@ pub fn name_of(link: &str) -> String {
     if let Ok(m) = torrent::Magnet::parse(link) {
         return m.name.unwrap_or(m.hash);
     }
-    wasl::filename::from_url(&u)
+    thrust::filename::from_url(&u)
         .or_else(|| u.host_str().map(str::to_string))
         .unwrap_or_else(|| link.to_string())
 }
@@ -470,7 +470,7 @@ impl List {
                 s.given = s.before + p.uploaded;
             }
             // Data flows, so the engine has written the new link down itself.
-            if p.phase == wasl::Phase::Downloading && i.new_link.take().is_some() {
+            if p.phase == thrust::Phase::Downloading && i.new_link.take().is_some() {
                 save = true;
             }
         }
@@ -564,7 +564,7 @@ impl List {
         }
         if let Some(k) = i.film.and_then(|f| f.kept)
             && k.folder.ends_with(&k.id)
-            && wasl::kept::is_plain(&k.id)
+            && thrust::kept::is_plain(&k.id)
         {
             let _ = std::fs::remove_dir_all(&k.folder);
         }
@@ -1070,7 +1070,7 @@ mod tests {
     }
     fn moving(p: &Path, can_resume: bool) -> Progress {
         Progress {
-            phase: wasl::Phase::Downloading,
+            phase: thrust::Phase::Downloading,
             name: "a.zip".into(),
             path: Some(p.into()),
             size: Some(10),

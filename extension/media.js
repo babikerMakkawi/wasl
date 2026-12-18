@@ -126,7 +126,7 @@ export function add(list, found, where, now) {
 
 /**
  * What to show: newest first, and what cannot be used at the end. Loose parts of a
- * player are one entry; Wasl finds out which of them belong together.
+ * player are one entry; Thrust finds out which of them belong together.
  */
 export function shown(list) {
   const worth = { stream: 3, file: 2, parts: 1, dash: 0 };

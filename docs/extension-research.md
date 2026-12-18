@@ -1,4 +1,4 @@
-# Wasl browser extension and media capture: research (18 December 2026)
+# Thrust browser extension and media capture: research (18 December 2026)
 
 Marks used below:
 - **[V]** read in the linked source today.
@@ -22,15 +22,15 @@ Nothing here was run against a real video. No media file was joined or played du
 ### Four things that change the plan
 - **The Chrome Web Store names YouTube.** Its rejection guide lists "The extension is facilitating download of YouTube videos" as a common reason for removal, and advises unpublishing if that is the main function. [V, page dated 2026-12-12](https://developer.chrome.com/docs/webstore/troubleshooting). XDM therefore hard-blocks YouTube domains in its extension and gives the store as the reason in a code comment. [C](https://github.com/subhra74/xdm/blob/HEAD/browser-extension/chrome-extension/blocked-sites.js)
 - **`m3u8-rs` does not carry the key forward.** In 6.0.1 the `key` and `map` fields are filled only on the first segment after the tag, then reset to `None`. [C, parser.rs lines 394-459](https://github.com/rutgersc/m3u8-rs/blob/HEAD/src/parser.rs). RFC 8216 says the tag applies to all following segments. A naive reader would save encrypted bytes as if they were clear: a wrong file. Several KEY lines before one segment also collapse into the last one, which can hide a DRM line.
-- **A download manager can join audio + video in its own code.** XDM 9 says it muxes HLS and DASH to MP4 "without ffmpeg". [V](https://github.com/subhra74/xdm#readme). So Wasl does not have to ship ffmpeg.
+- **A download manager can join audio + video in its own code.** XDM 9 says it muxes HLS and DASH to MP4 "without ffmpeg". [V](https://github.com/subhra74/xdm#readme). So Thrust does not have to ship ffmpeg.
 - **Firefox gives `downloads.onCreated` less information.** `danger` is always `"safe"`, there is no `finalUrl`, and the size may be unknown. The danger check in `rules.js` would silently do nothing there. [C, Firefox source](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/parent/ext-downloads.js)
 
 ### Step 1a. Firefox build of today's extension
 - **How:** one source folder, two manifests made by a small script. Keep the code event-driven and free of DOM use, so it runs in a service worker and in an event page.
 - **Permissions:** as now, plus `webRequestBlocking` if the Firefox build decides at the response headers (below).
 - **Changes in `gui/src/bridge.rs`:**
-  - a second host manifest file with `allowed_extensions: ["wasl@..."]` instead of `allowed_origins`;
-  - registry key `HKCU\Software\Mozilla\NativeMessagingHosts\com.wasl.host`;
+  - a second host manifest file with `allowed_extensions: ["thrust@..."]` instead of `allowed_origins`;
+  - registry key `HKCU\Software\Mozilla\NativeMessagingHosts\com.thrust.host`;
   - `started_by_browser()` must also accept Firefox: argument 1 is the manifest **path**, argument 2 is the add-on ID. Today it accepts only `chrome-extension://<ID>/`, so under Firefox the program would not act as the messenger.
   - The "leave the job" flag already in `open_window()` is what MDN asks for in Firefox. Keep it.
 - **Main trap:** deciding on `onCreated` alone. Use `webRequest.onHeadersReceived` (main_frame, sub_frame) to remember size, type and `Content-Disposition`. Firefox still allows blocking there, so it can also decide before the save dialog, as Gopeed does. [C](https://github.com/GopeedLab/browser-extension/blob/HEAD/background/index.ts) Keep pause-then-hand-over as the fallback.
@@ -39,7 +39,7 @@ Nothing here was run against a real video. No media file was joined or played du
 
 ### Step 1b. "Send links from this page"
 - **How:** toolbar button or menu, then `chrome.scripting.executeScript` in the open tab, then an extension page with a filterable list, then the chosen links go to the app.
-- **Permissions:** add only `scripting`. `activeTab` is the least-permission pattern, but Wasl already holds `http(s)://*/*`, so it gains nothing today. If host access is ever made optional, this feature keeps working with `activeTab` + `scripting`.
+- **Permissions:** add only `scripting`. `activeTab` is the least-permission pattern, but Thrust already holds `http(s)://*/*`, so it gains nothing today. If host access is ever made optional, this feature keeps working with `activeTab` + `scripting`.
 - **Main trap:** message size. `bridge.rs` has `LONGEST = 256 KiB`, and `host()` ends on a longer message. 1,000 long signed links plus cookies can pass that. Send in batches, or raise the limit for this message only.
 - **Second trap:** cookies. Fetch them per link's own host in the background, never the page's cookies for all links.
 - **Test:** a local page with relative links, `<base href>`, `srcset` with commas in the URLs, a lazy image, shadow DOM, `download="name"`, links without endings, 5,000 links, the same link with a `#fragment`, `javascript:` and `blob:` links.
@@ -62,20 +62,20 @@ Nothing here was run against a real video. No media file was joined or played du
 
 ### Step 4. Audio + video joining, then DASH
 - **Joining:** `shiguredo_mp4` is the best fit I found: fMP4 reading and MP4 writing, zero dependencies, no I/O of its own, composition offsets and edit lists. MPEG-TS needs `mpeg2ts` for reading plus our own small conversion (Annex B to length-prefixed, ADTS header removal).
-- **DASH:** parse with `dash-mpd-core` (parser only) and download with Wasl's engine. Do not use `dash-mpd` itself: it brings its own HTTP stack, starts external programs to mux, and contains decryption support that does not belong in this product.
+- **DASH:** parse with `dash-mpd-core` (parser only) and download with Thrust's engine. Do not use `dash-mpd` itself: it brings its own HTTP stack, starts external programs to mux, and contains decryption support that does not belong in this product.
 - **Permissions:** none.
 - **Main trap:** timelines. Audio and video can start at different times, so honour `tfdt`, edit lists and `presentationTimeOffset`, or the result is out of sync.
 - **Test:** on the developer PC only, compare with ffprobe: duration, sample count, first and last timestamp per track; seek to 10 points; play in Windows Media Player, VLC and a browser.
 
 ### Step 5. yt-dlp helper (optional, in the app)
-- **How:** a setting "Use yt-dlp if I have installed it" with a path, off by default. Wasl asks yt-dlp for JSON, shows the formats, and downloads plain HTTP, HLS and DASH results itself. Drop every format with `has_drm`.
+- **How:** a setting "Use yt-dlp if I have installed it" with a path, off by default. Thrust asks yt-dlp for JSON, shows the formats, and downloads plain HTTP, HLS and DASH results itself. Drop every format with `has_drm`.
 - **Permissions:** none in the extension.
 - **Main trap:** command line safety and cookies. See B4 for a safe call.
 - **Test:** a fake `yt-dlp.exe` that prints saved JSON, hangs, prints 50 MB, exits 1, or returns a `file://` address.
 
 ### Step 6. Stores
 - **How:** sign a Firefox build through AMO, then Edge, then Chrome. "Load unpacked" keeps working for Chromium meanwhile.
-- **Build:** fixed YouTube block list, code as written (not minified), and plain privacy text saying cookies and links go only to the Wasl app on the same PC.
+- **Build:** fixed YouTube block list, code as written (not minified), and plain privacy text saying cookies and links go only to the Thrust app on the same PC.
 - **Main trap:** each store can give the extension another ID. `allowed_origins` and `started_by_browser()` must accept a list, not one constant.
 - **Test:** a clean Windows user account, following only the instructions written for the reviewer.
 
@@ -105,7 +105,7 @@ Verified points:
 - **hls-downloader** (MIT, active): `webRequest.onCompleted`, types `xmlhttprequest` and `media`, only 2xx, checks URL and content-type, stores tab title and playlist address. It ignores segments entirely. It has a block list (tiktok.com, douyin.com). [C](https://github.com/puemos/hls-downloader/blob/HEAD/src/background/src/listeners/addPlaylistListener.ts)
 - **cat-catch** (GPL-3.0, active): `onSendHeaders` + `onResponseStarted`; decides by file ending, then content-type, then `Content-Disposition`, and accepts every request of type `media`. Some requests (for example from service workers) arrive with `tabId` -1, so it guesses the tab from the initiator. An optional "deep search" wraps `JSON.parse`, Worker and others and also collects things that look like keys. [C](https://github.com/xifangczy/cat-catch/blob/HEAD/js/background.js) **Do not copy the key collecting.**
 - **XDM** (GPL-3.0, active): `onSendHeaders` + `onHeadersReceived`, GET and 2xx only. `resourceType` `media` means the element loaded a whole file, `xmlhttprequest` means script-fed segments. Holds an HLS response up to 1.5 s to attach the playlist text from a small MAIN-world hook. [C](https://github.com/subhra74/xdm/blob/HEAD/browser-extension/chrome-extension/request-watcher.js)
-- GPL-3.0 code must not be copied into Wasl unless Wasl takes that licence. Ideas are fine. [I]
+- GPL-3.0 code must not be copied into Thrust unless Thrust takes that licence. Ideas are fine. [I]
 
 **Recommended grouping rules [I]**
 1. The **manifest is the entry**. Never list `.ts`, `.m4s`, `video/mp2t`, or anything that a known manifest lists.
@@ -149,7 +149,7 @@ From [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216.txt) **[V]** unless marke
 - **Packed audio** (AAC, MP3, AC-3) has no init section and starts with an ID3 time tag.
 - **WebVTT** segments each have a header and may have `X-TIMESTAMP-MAP`. They must be merged with time correction, not simply joined.
 
-RFC 8216 is from 2017. The second edition is still an Internet-Draft, revision 22 (May 2026), protocol version 13. [V](https://datatracker.ietf.org/doc/draft-pantos-hls-rfc8216bis/) It adds optional `AES-256-GCM` and `SAMPLE-AES-CTR`, plus `EXT-X-DEFINE`, `EXT-X-GAP`, partial segments and `EXT-X-SKIP`. For Wasl: support `DEFINE`, treat `GAP` as a missing segment, ignore partial segments, never ask for delta updates, and answer "not supported" to any unknown METHOD.
+RFC 8216 is from 2017. The second edition is still an Internet-Draft, revision 22 (May 2026), protocol version 13. [V](https://datatracker.ietf.org/doc/draft-pantos-hls-rfc8216bis/) It adds optional `AES-256-GCM` and `SAMPLE-AES-CTR`, plus `EXT-X-DEFINE`, `EXT-X-GAP`, partial segments and `EXT-X-SKIP`. For Thrust: support `DEFINE`, treat `GAP` as a missing segment, ignore partial segments, never ask for delta updates, and answer "not supported" to any unknown METHOD.
 
 Live: offer "record from now" later as a separate mode. Complete videos first.
 
@@ -166,9 +166,9 @@ Live: offer "record from now" later as a separate mode. Complete videos first.
 - DASH: yt-dlp marks any AdaptationSet or Representation with a `ContentProtection` element as DRM. [C](https://github.com/yt-dlp/yt-dlp/blob/HEAD/yt_dlp/extractor/common.py)
 - System IDs: Widevine `edef8ba9-79d6-4ace-a3c8-27dcd51d21ed`, PlayReady `9a04f079-9840-4286-ab92-e65be0885f95`, FairPlay `94ce86fb-07ff-4f43-adb8-93d2fa968ca2`. [V, DASH-IF](https://dashif.org/identifiers/content_protection/)
 - Last safety net in the files: `pssh` boxes, or sample entries `encv` / `enca`. [I]
-- Simple rule for Wasl: allow METHOD NONE, or AES-128 with KEYFORMAT absent or `identity`. Refuse all else, also `SAMPLE-AES` with a plain key, so the line stays clear.
+- Simple rule for Thrust: allow METHOD NONE, or AES-128 with KEYFORMAT absent or `identity`. Refuse all else, also `SAMPLE-AES` with a plain key, so the line stays clear.
 - If the key server answers 401 or 403, stop. Do not look for keys elsewhere.
-- Wording: "This video is protected by its provider (DRM). Wasl does not download protected videos." Show it in the popup entry instead of hiding the entry.
+- Wording: "This video is protected by its provider (DRM). Thrust does not download protected videos." Show it in the popup entry instead of hiding the entry.
 
 #### Can segments be joined without ffmpeg?
 - **MPEG-TS:** yes for clean streams. Every segment has its own PAT and PMT (or a MAP), so decrypted segments written one after another form one `.ts`. [V for the PAT/PMT rule, RFC 8216 3.2; I for playback] Timestamp jumps at discontinuities can break duration and seeking.
@@ -204,7 +204,7 @@ This PC has Rust 1.100.1; the project says `rust-version = "1.89"`, so `shigured
 ### B4. Sites that hide or scramble their links
 
 **Is a user-installed yt-dlp the sensible route? Yes, as an option in the app.**
-- Sites change constantly; yt-dlp released on 6 and 12 December 2026. [V](https://github.com/yt-dlp/yt-dlp/releases) Wasl cannot follow that in its own releases.
+- Sites change constantly; yt-dlp released on 6 and 12 December 2026. [V](https://github.com/yt-dlp/yt-dlp/releases) Thrust cannot follow that in its own releases.
 - For YouTube it now also needs a JavaScript program: Deno 2.3+ (default), Node 22+, or QuickJS. [V](https://github.com/yt-dlp/yt-dlp/wiki/EJS) So it is not one small file.
 
 **What others do**
@@ -214,7 +214,7 @@ This PC has Rust 1.100.1; the project says `rust-version = "1.89"`, so `shigured
 - Video DownloadHelper's companion app `vdhcoapp` is archived on GitHub (GPL-2.0). [V](https://github.com/aclap-dev/vdhcoapp) I did not find out why.
 - I found no technical source for how IDM and DAM do it.
 
-**Licence [V](https://github.com/yt-dlp/yt-dlp#licensing):** the source code is Unlicense; the Windows `.exe` files contain GPLv3+ code and the combined work is GPLv3+. Starting a program the user installed does not mix code. [I] Shipping the `.exe` with Wasl brings GPL duties, so do not bundle it. The Rust crate named `yt-dlp` is GPL-3.0-only: do not link it.
+**Licence [V](https://github.com/yt-dlp/yt-dlp#licensing):** the source code is Unlicense; the Windows `.exe` files contain GPLv3+ code and the combined work is GPLv3+. Starting a program the user installed does not mix code. [I] Shipping the `.exe` with Thrust brings GPL duties, so do not bundle it. The Rust crate named `yt-dlp` is GPL-3.0-only: do not link it.
 
 **Output:** `-J` prints one JSON text per address, `-j` one per video. Useful fields: `formats[].url`, `protocol`, `ext`, `vcodec`, `acodec`, `height`, `tbr`, `filesize`, `http_headers`, `has_drm`, `fragments`. [V](https://github.com/yt-dlp/yt-dlp/blob/HEAD/yt_dlp/extractor/common.py)
 
@@ -238,10 +238,10 @@ yt-dlp --ignore-config --no-plugin-dirs --no-exec --no-playlist
 - "Do not encourage, facilitate, or enable the unauthorized access, download, or streaming of copyrighted content or media." Also no bypassing of paywalls or logins. [V, Malicious and Prohibited Products](https://developer.chrome.com/docs/webstore/program-policies/policies)
 - Codes **Blue Zinc, Blue Copper, Blue Lithium, Blue Magnesium** cover this; the listed reasons name YouTube. [V](https://developer.chrome.com/docs/webstore/troubleshooting) The policy page itself does not say "YouTube"; the guide does.
 - **Purple Potassium:** permissions not used or wider than needed. [V, same guide]
-- **Yellow Lithium / Minimum Functionality:** an extension that only starts another app is not allowed. [V] Wasl's should do visible work of its own: list, filters, rules, status. [I]
+- **Yellow Lithium / Minimum Functionality:** an extension that only starts another app is not allowed. [V] Thrust's should do visible work of its own: list, filters, rules, status. [I]
 - **Red Titanium:** no obfuscated code. Minified is allowed, but the review page asks to consider "submitting your code as authored". [V](https://developer.chrome.com/docs/webstore/review-process)
 - **Blue Argon:** no remote code. Remote settings are allowed as data if all logic is in the package. [V]
-- **Single purpose:** "send downloads and media from the browser to Wasl" is one purpose. Do not put torrent search into the extension. [I]
+- **Single purpose:** "send downloads and media from the browser to Thrust" is one purpose. Do not put torrent search into the extension. [I]
 - Review takes a few days for most, up to a few weeks. Broad host permissions, `cookies`, `webRequest` and `downloads` can make it longer. [V, review page]
 - Since **1 August 2026** data use must be strictly necessary and **all** collection prominently disclosed. [V](https://developer.chrome.com/blog/cws-policy-updates-2026) Disclose that cookies and addresses go to a local app. [I]
 - I found no separate ban on native messaging. It shows the warning "Communicate with cooperating native applications". [V](https://developer.chrome.com/docs/extensions/reference/permissions-list)
@@ -251,7 +251,7 @@ yt-dlp --ignore-config --no-plugin-dirs --no-exec --no-playlist
 - 1.2.3: may depend on other software, but the description must say so clearly.
 - 1.6: only needed permissions, no "future proofing". 1.1.7: no obfuscation.
 - 1.1.2: must not reference other browsers. So the Edge listing must not say "works with Chrome".
-- 1.3: must be testable, with steps. Give reviewers the Wasl installer and a test page.
+- 1.3: must be testable, with steps. Give reviewers the Thrust installer and a test page.
 - 1.5: privacy policy needed, written mainly about Edge.
 
 #### Firefox AMO ([policies](https://extensionworkshop.com/documentation/publish/add-on-policies/), updated 2026-12-01) [V]
@@ -268,7 +268,7 @@ yt-dlp --ignore-config --no-plugin-dirs --no-exec --no-playlist
 
 | Topic | Chrome, Edge, Brave | Firefox |
 |---|---|---|
-| Background | `service_worker` | `scripts` (event page); `service_worker` not supported. Both keys may be present from Chrome 121 and Firefox 121 [V](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background). Wasl's `minimum_chrome_version` is 120: raise it or use two manifests |
+| Background | `service_worker` | `scripts` (event page); `service_worker` not supported. Both keys may be present from Chrome 121 and Firefox 121 [V](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background). Thrust's `minimum_chrome_version` is 120: raise it or use two manifests |
 | ID | `key` in manifest | `browser_specific_settings.gecko.id` |
 | Data consent | form in the store | `data_collection_permissions` required for extensions new since 3 November 2025; needs Firefox 140+ [V](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) |
 | Host access | granted at install, user can limit | shown and granted at install from 127, before that not granted; the user can revoke it [V](https://extensionworkshop.com/documentation/develop/manifest-v3-migration-guide/). Check with `permissions.contains` |
@@ -287,14 +287,14 @@ For `data_collection_permissions` I suggest `browsingActivity`, `websiteContent`
 
 **Native host on Windows [V](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Native_manifests):** `HKCU\SOFTWARE\Mozilla\NativeMessagingHosts\<name>` (or HKLM), default value = full path of the JSON. The field `allowed_extensions` holds add-on IDs. Linux: `~/.mozilla/native-messaging-hosts/`. macOS: `~/Library/Application Support/Mozilla/NativeMessagingHosts/`. Use a separate JSON file for Firefox.
 
-**Message sizes:** app to browser 1 MB everywhere. Browser to app: Chrome says 64 MiB, Edge and MDN say 4 GB. Wasl's own limit (256 KiB) is far lower.
+**Message sizes:** app to browser 1 MB everywhere. Browser to app: Chrome says 64 MiB, Edge and MDN say 4 GB. Thrust's own limit (256 KiB) is far lower.
 
 **Signing [V](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/):** release and beta Firefox install only add-ons signed by Mozilla. Self-distribution ("unlisted") is possible and is also signed by Mozilla. Unsigned works only in Developer Edition, Nightly and ESR after changing a preference. So "load this folder", as in Chrome, is not a lasting option for normal Firefox users.
 
 **Edge detail [V](https://learn.microsoft.com/en-us/microsoft-edge/extensions-chromium/developer-guide/native-messaging):** Edge uses the first registry place it finds (Edge, then Chromium, then Chrome), so one host file must list the IDs of both stores.
 
 **Other browsers**
-- **Vivaldi and Brave:** feasible. KeePassXC registers both on Windows through the Google Chrome key. [C](https://github.com/keepassxreboot/keepassxc/blob/develop/src/browser/NativeMessageInstaller.cpp) Wasl already writes that key.
+- **Vivaldi and Brave:** feasible. KeePassXC registers both on Windows through the Google Chrome key. [C](https://github.com/keepassxreboot/keepassxc/blob/develop/src/browser/NativeMessageInstaller.cpp) Thrust already writes that key.
 - **Opera:** probable. Forum users report that it reads the Chrome key, and another doubts it. [seen only in search results](https://forums.opera.com/post/231401) Test it. It has its own store.
 - **Arc:** Chromium based, so likely the same, but I found no source for Windows. Untested.
 - **Safari:** not with this design. It has no `downloads` API [V](https://github.com/mdn/browser-compat-data/blob/main/webextensions/api/downloads.json), and native messages go only to the Mac app that contains the extension [I, Apple's page did not load]. It would be a separate project.

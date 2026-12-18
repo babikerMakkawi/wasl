@@ -78,7 +78,7 @@ fn save(target: &Path, p: &Plan) -> Result<()> {
 /// The unfinished stream of this link in a folder.
 fn find_started(dir: &Path, link: &str) -> Option<PathBuf> {
     let all = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path());
-    let mut all = all.filter(|p| p.to_string_lossy().ends_with(".part.wasl") && is_stream(p));
+    let mut all = all.filter(|p| p.to_string_lossy().ends_with(".part.thrust") && is_stream(p));
     all.find_map(|p| {
         let t = crate::engine::target_of(&p);
         load(&t).ok().filter(|p| p.link == link).map(|_| t)

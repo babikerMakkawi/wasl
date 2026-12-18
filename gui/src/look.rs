@@ -103,7 +103,7 @@ pub const PRESETS: [Preset; 8] = [
     preset("Amber", 0xFFB53D, 0xFF7A3D, 0xFF5C6C),
     preset("Violet", 0xB08CFF, 0x5C8CFF, 0xFF8A4C),
     preset("Rose", 0xFF7AB0, 0xFF9E6B, 0xFFC04D),
-    preset("Wasl", 0x7C86FF, 0x14B8A6, 0xFF8A4C),
+    preset("Indigo", 0x7C86FF, 0x14B8A6, 0xFF8A4C),
 ];
 
 /// Saved with the settings, and what "Copy my look" puts in the clipboard.

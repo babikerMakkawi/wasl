@@ -110,7 +110,7 @@ impl Error {
             IsMagnet(_) => "Open the link in your browser and copy the magnet link there.",
             BadTorrent(_) => "Look for another torrent of the same file.",
             Protected => {
-                "Wasl does not download copy-protected videos (DRM). Watch it on its own site."
+                "Thrust does not download copy-protected videos (DRM). Watch it on its own site."
             }
             LiveStream => "Wait until the broadcast is over, then try again.",
             BadStream(_) => "Choose another quality, or look for the video on another site.",

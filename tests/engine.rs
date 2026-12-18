@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
-use wasl::{Error, Finished, Handle, Job, Limiter, Options, Phase, download};
+use thrust::{Error, Finished, Handle, Job, Limiter, Options, Phase, download};
 
 const MB: usize = 1 << 20;
 
@@ -23,7 +23,7 @@ fn opts(dir: &Path) -> Options {
     }
 }
 
-async fn finish(h: Handle) -> wasl::Result<Finished> {
+async fn finish(h: Handle) -> thrust::Result<Finished> {
     tokio::time::timeout(Duration::from_secs(90), h.wait())
         .await
         .expect("stuck")
@@ -55,7 +55,7 @@ async fn until(h: &mut Handle, bytes: u64) {
 
 fn sha(d: &[u8]) -> String {
     use sha2::Digest;
-    wasl::storage::hex(&sha2::Sha256::digest(d))
+    thrust::storage::hex(&sha2::Sha256::digest(d))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -160,7 +160,7 @@ async fn pause_and_resume_keeps_everything() {
     until(&mut h, 8 * MB as u64).await;
     h.pause();
     assert_eq!(finish(h).await.unwrap_err(), Error::Cancelled);
-    assert_eq!(leftovers(d.path()), ["f.bin.part", "f.bin.part.wasl"]);
+    assert_eq!(leftovers(d.path()), ["f.bin.part", "f.bin.part.thrust"]);
     s.set(|r| r.rate = None);
     // The same link again is enough; nobody has to know the word "resume".
     let f = finish(download(Job::Get(s.url("f.bin")), opts(d.path())))
@@ -678,7 +678,7 @@ async fn cookies_stay_at_home() {
     let _ = finish(h).await;
     let j = leftovers(d.path())
         .into_iter()
-        .find(|n| n.ends_with(".wasl"))
+        .find(|n| n.ends_with(".thrust"))
         .unwrap();
     let j = std::fs::read_to_string(d.path().join(j)).unwrap();
     assert!(!j.contains("secret"));
@@ -749,7 +749,7 @@ async fn it_goes_on_after_moving() {
     let from = h.progress.borrow().path.clone().unwrap();
     h.pause();
     let _ = finish(h).await;
-    let to = wasl::storage::relocate(&from, &d.path().join("there/b.zip")).unwrap();
+    let to = thrust::storage::relocate(&from, &d.path().join("there/b.zip")).unwrap();
     let job = Job::Resume {
         file: to.clone(),
         new_link: None,
@@ -913,8 +913,8 @@ async fn clear_errors_for_bad_links() {
 /// Everything at once: cuts, errors, hangs, slow connections, random pauses.
 #[tokio::test(flavor = "multi_thread")]
 async fn total_chaos() {
-    // WASL_SEEDS=40 cargo test total_chaos   runs a longer soak.
-    let seeds = std::env::var("WASL_SEEDS")
+    // THRUST_SEEDS=40 cargo test total_chaos   runs a longer soak.
+    let seeds = std::env::var("THRUST_SEEDS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(4);
@@ -981,14 +981,14 @@ async fn playing_while_it_downloads() {
     let h = download(Job::Get(s.url("film.mp4")), opts(d.path()));
     let mut rx = h.progress.clone();
     let p = rx.wait_for(|p| p.view.is_some()).await.unwrap().clone();
-    let t = Arc::new(wasl::play::Theatre::new().unwrap());
+    let t = Arc::new(thrust::play::Theatre::new().unwrap());
     tokio::spawn(t.clone().serve());
     let size = data.len() as u64;
     let url = t.open(
         "1",
         "film.mp4",
         size,
-        wasl::play::From::Web(p.view.unwrap()),
+        thrust::play::From::Web(p.view.unwrap()),
     );
     let part = move |from: u64, to: u64| {
         let url = url.clone();
@@ -1024,7 +1024,7 @@ async fn playing_while_it_downloads() {
     // The file gets its final name in the middle of the film.
     let rest = part(3 * MB as u64, size);
     let f = finish(h).await.unwrap();
-    t.change("1", wasl::play::From::File(f.path.clone()));
+    t.change("1", thrust::play::From::File(f.path.clone()));
     assert!(rest.await.unwrap() == data[3 * MB..]);
     same(&f, &data);
 }

@@ -1,6 +1,6 @@
-//! Gives a file or folder as a torrent, only to this computer, to try Wasl
+//! Gives a file or folder as a torrent, only to this computer, to try Thrust
 //! without the internet: `cargo run --example seeder -- <path> [KB per second]`
-//! Then give the printed link to Wasl, started with WASL_ALONE=1.
+//! Then give the printed link to Thrust, started with THRUST_ALONE=1.
 
 use librqbit::{CreateTorrentOptions, ListenerOptions, Session, SessionOptions};
 use std::num::NonZeroU32;

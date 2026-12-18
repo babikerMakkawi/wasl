@@ -1,15 +1,14 @@
-# Wasl (وصل)
+# Thrust
 
 A download program that does not lose your progress. Written in Rust, made for
 Windows first, and the same code runs on Linux and macOS.
 
 **Status: early.** The window app, the browser extension, the download engine
-and a command-line program work. An installer comes next. "Wasl" is a working
-name.
+and a command-line program work. An installer comes next.
 
 ## Try it
 
-Open `wasl-gui.exe` and paste a link. One window, no pop-ups, in English and
+Open `thrust-gui.exe` and paste a link. One window, no pop-ups, in English and
 Arabic. Ctrl+V works anywhere in it, and a link you copied elsewhere is offered
 when you come back. Closing it is safe: unfinished downloads continue next time.
 
@@ -29,7 +28,7 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
 
 ### Downloads from the browser
 
-Click on a file in Chrome, Edge or Brave and Wasl takes it. A small window asks
+Click on a file in Chrome, Edge or Brave and Thrust takes it. A small window asks
 where it goes: name, size, free space, folder ("always save videos here"), and
 whether to start now, at a time, when its turn comes, or when you say so. It
 already downloads while you decide; "Cancel" leaves nothing behind. Several
@@ -37,28 +36,28 @@ downloads share one window, with "Start all".
 
 Then a small progress window shows speed, time left, every connection, and a
 speed limit for this download alone. Both windows can be switched off under
-Settings, General. What Wasl cannot get stays in the browser.
+Settings, General. What Thrust cannot get stays in the browser.
 
 ### Videos in web pages
 
-When a page plays a video, Wasl's button in the browser shows a number. Click it
+When a page plays a video, Thrust's button in the browser shows a number. Click it
 to see the videos, or move the mouse onto the video and press "Download with
-Wasl". You choose the quality in the window that opens.
+Thrust". You choose the quality in the window that opens.
 
 Streamed videos (HLS) come in hundreds of small pieces, often with the sound on
-its own. Wasl fetches them side by side, goes on after a pause, and joins them
+its own. Thrust fetches them side by side, goes on after a pause, and joins them
 into one ordinary MP4. Nothing is encoded again and no other program is needed.
 
 Not possible: copy-protected videos (DRM), and live broadcasts before they end.
 
-YouTube has no file to fetch. There Wasl keeps what the player receives **while it
+YouTube has no file to fetch. There Thrust keeps what the player receives **while it
 plays**: press the button, the page opens again, and a bar shows how far it is.
 Leave the tab open until then. Nothing is recorded from the screen, so the quality
 is what the site sent. YouTube's terms allow saving only with permission; whether
 you have it is up to you.
 
 Facebook, Instagram and others give their videos no link, and send picture and
-sound apart. Wasl reads the list that the open page carries, or finds the right
+sound apart. Thrust reads the list that the open page carries, or finds the right
 picture and sound among the files its player has loaded, and joins them. If the
 best quality is in a format that many computers cannot play, it takes the one that
 plays everywhere; the other can be chosen by hand.
@@ -66,7 +65,7 @@ plays everywhere; the other can be chosen by hand.
 ### Watching while it downloads
 
 Films and songs have a "Play" button, also while they download. What you watch is
-fetched first; jump ahead and Wasl fetches that part next. It goes on where you
+fetched first; jump ahead and Thrust fetches that part next. It goes on where you
 stopped last time, plays the next film of a series by itself, and shows subtitles
 that came with a torrent (SRT and WebVTT, also old Arabic files).
 
@@ -78,7 +77,7 @@ Keys: Space, arrows (10 seconds, volume), F11, Esc.
 
 ### Finding links in a page
 
-Click the Wasl button in the browser, then "Find links on this page" (or right
+Click the Thrust button in the browser, then "Find links on this page" (or right
 click on the page). You get a list in three parts:
 
 - **Files**: links that lead straight to a file, also when they were wrapped in an
@@ -88,26 +87,26 @@ click on the page). You get a list in three parts:
 - **Hidden**: fake download buttons, invisible sheets, ad frames, programs from
   strangers. You can open this part and see why.
 
-Choose some and send them to Wasl. "Ad shield on this site" stops pop-ups and
+Choose some and send them to Thrust. "Ad shield on this site" stops pop-ups and
 invisible sheets on sites where you switch it on; a link you really click still
 works. Captchas and sign-ins stay yours: open the page with the shield, do them,
-and the download goes to Wasl.
+and the download goes to Thrust.
 
 ### Torrents
 
 - Unfinished data is called `.part` like any download. Nothing you have is
   overwritten, and names inside a torrent are made safe for Windows.
-- Every piece is compared with its fingerprint. After a restart of Wasl the
+- Every piece is compared with its fingerprint. After a restart of Thrust the
   pieces on the disk are compared again, so a damaged file repairs itself.
 - While a torrent downloads, its parts also go to other people, who can see your
-  internet address; that is how torrents work. After finishing Wasl stops
+  internet address; that is how torrents work. After finishing Thrust stops
   sharing, unless you choose otherwise in Settings > Torrents.
 - The speed limit counts for torrents and the web together.
-- Magnet links can open in Wasl by themselves: Settings > Torrents > Set up.
-- **Web seeds**: many torrents also lie on a web server. Wasl fetches pieces from
+- Magnet links can open in Thrust by themselves: Settings > Torrents > Set up.
+- **Web seeds**: many torrents also lie on a web server. Thrust fetches pieces from
   there too, so a torrent works even when nobody shares it. The Internet Archive
   works only this way.
-- Files that changed on that server cannot be completed. Wasl says so and offers
+- Files that changed on that server cannot be completed. Thrust says so and offers
   to go on without them.
 - Not there yet: torrents that only have the newer v2 format, and people who
   only accept encrypted connections.
@@ -118,10 +117,10 @@ and the download goes to Wasl.
   ask programs to do, and searched on your computer. Words for the Internet
   Archive go to archive.org.
 - Your own sources: any address that speaks Torznab, for example from Jackett or
-  Prowlarr, in Settings > Torrents. The key is kept in Wasl's settings file on
+  Prowlarr, in Settings > Torrents. The key is kept in Thrust's settings file on
   your computer and goes only to that address.
 - Only download what you are allowed to.
-- On the command line: `wasl search <words>`.
+- On the command line: `thrust search <words>`.
 
 ### Make it yours
 
@@ -136,21 +135,21 @@ size of everything, corners and panels, then copy your look and share it.
 ### Chrome, Edge and Brave
 
 Settings > Connect browsers, then load the folder it shows as an unpacked
-extension. From then on the browser hands its downloads to Wasl, with the
-cookies they need. It keeps everything Wasl should not or cannot have: private
+extension. From then on the browser hands its downloads to Thrust, with the
+cookies they need. It keeps everything Thrust should not or cannot have: private
 windows, answers to forms, small files, files the browser warns about. If the
-site does not give Wasl the file, the browser simply goes on by itself.
+site does not give Thrust the file, the browser simply goes on by itself.
 
 There is also a program for the terminal:
 
 ```
-wasl get https://example.com/big.iso
-wasl get https://example.com/big.iso --mirror https://other.example/big.iso --sha256 <fingerprint>
-wasl resume big.iso --link https://example.com/new-link
-wasl list
+thrust get https://example.com/big.iso
+thrust get https://example.com/big.iso --mirror https://other.example/big.iso --sha256 <fingerprint>
+thrust resume big.iso --link https://example.com/new-link
+thrust list
 ```
 
-`wasl get --help` shows everything: speed limit, cookies, folder, connections.
+`thrust get --help` shows everything: speed limit, cookies, folder, connections.
 To continue a download, run the same command again.
 
 Windows may warn about an unknown publisher, because the program is not signed yet.
@@ -171,8 +170,8 @@ Windows may warn about an unknown publisher, because the program is not signed y
 
 Cookies and passwords go only to the site they belong to, never to mirrors or
 redirect targets, and are never written to disk. The download link itself is
-stored in the `.part.wasl` file until the download is finished. The window keeps
-its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
+stored in the `.part.thrust` file until the download is finished. The window keeps
+its list, with the links, in `%APPDATA%\Thrust` until you remove them from it.
 
 ## How it works
 
@@ -215,18 +214,18 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `src/storage.rs`, `src/filename.rs` | Disk writing, safe file names |
 | `src/error.rs` | Every error with a plain-words fix |
 
-Other Rust programs can use the engine too: `wasl::download()` returns a handle
+Other Rust programs can use the engine too: `thrust::download()` returns a handle
 that reports progress four times a second, including a map of the pieces. Any
-program can read `wasl get <link> --json`.
+program can read `thrust get <link> --json`.
 
 ## Build and test
 
 ```
-cargo run --release -p wasl-gui         # the window
+cargo run --release -p thrust-gui         # the window
 cargo build --release --workspace       # both programs, in target/release
 cargo test --workspace
 node --test extension/test.mjs
-WASL_SEEDS=30 cargo test total_chaos     # a longer torture run
+THRUST_SEEDS=30 cargo test total_chaos     # a longer torture run
 cargo run --release --example testserver # a local server to play with
 ```
 

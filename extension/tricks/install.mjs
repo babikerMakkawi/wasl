@@ -2,7 +2,7 @@
 // one, sleep, removing it, and installing it again. A new start of the browser
 // cannot be tried: what DevTools install is gone then, unlike by hand.
 //   node extension/tricks/install.mjs            CHROME=<brave.exe> for Brave
-//   WASL_REAL=1 ...                              also hands a file to the installed Wasl
+//   THRUST_REAL=1 ...                              also hands a file to the installed Thrust
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -18,7 +18,7 @@ const version = JSON.parse(readFileSync(join(here, "manifest.json"))).version;
 const FIRST = "42758b6";
 
 const web = await serve();
-const home = mkdtempSync(join(tmpdir(), "wasl-extension-"));
+const home = mkdtempSync(join(tmpdir(), "thrust-extension-"));
 const folder = join(home, "extension");
 const b = start();
 let failed = false;
@@ -128,13 +128,13 @@ await step("installed again, it is like new", async () => {
   assert.equal(await install(), id);
   const { p, t } = await works(id);
   assert.deepEqual(await p.run("chrome.storage.local.get('minSize')"), {});
-  if (process.env.WASL_REAL) {
-    assert.equal(await p.run("chrome.runtime.sendMessage({ do: 'hello' })"), true, "Wasl is not connected here");
+  if (process.env.THRUST_REAL) {
+    assert.equal(await p.run("chrome.runtime.sendMessage({ do: 'hello' })"), true, "Thrust is not connected here");
     await b.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: join(home, "files") });
     const url = `http://127.0.0.1:${web.port}/slow/holiday.zip`;
     await t.run(`location.href = ${JSON.stringify(url)}`);
-    const list = join(b.profile, "wasl", "state.json");
-    await until("Wasl has the file", async () => {
+    const list = join(b.profile, "thrust", "state.json");
+    await until("Thrust has the file", async () => {
       const items = existsSync(list) ? JSON.parse(readFileSync(list)).list.items : [];
       return items.some((i) => i.link === url && i.path);
     }, 30_000);
@@ -144,8 +144,8 @@ await step("installed again, it is like new", async () => {
 await b.stop();
 web.close();
 // The window that was opened for this test alone.
-if (process.env.WASL_REAL && process.platform === "win32") {
-  const mine = `Get-CimInstance Win32_Process -Filter "Name='wasl-gui.exe'" | Where-Object { $_.CommandLine -match '--quiet' -and $_.CreationDate -gt (Get-Date).AddSeconds(-${Math.ceil(process.uptime())}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+if (process.env.THRUST_REAL && process.platform === "win32") {
+  const mine = `Get-CimInstance Win32_Process -Filter "Name='thrust-gui.exe'" | Where-Object { $_.CommandLine -match '--quiet' -and $_.CreationDate -gt (Get-Date).AddSeconds(-${Math.ceil(process.uptime())}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
   spawnSync("powershell", ["-NoProfile", "-Command", mine]);
   await nap(500);
 }

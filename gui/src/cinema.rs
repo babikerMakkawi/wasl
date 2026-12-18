@@ -125,7 +125,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f }
 impl Pipeline for Projector {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("wasl film"),
+            label: Some("thrust film"),
             source: wgpu::ShaderSource::Wgsl(LIGHT.into()),
         });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
@@ -169,7 +169,7 @@ impl Pipeline for Projector {
         });
         Projector {
             pipeline: device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("wasl film"),
+                label: Some("thrust film"),
                 layout: Some(&all),
                 vertex: wgpu::VertexState {
                     module: &module,
@@ -251,7 +251,7 @@ impl Primitive for Shot {
         };
         if p.film.as_ref().is_none_or(|(_, _, s)| *s != f.size) {
             let t = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("wasl film"),
+                label: Some("thrust film"),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,

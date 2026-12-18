@@ -1,4 +1,4 @@
-// A small button on videos, when the mouse is on one that Wasl can save. It
+// A small button on videos, when the mouse is on one that Thrust can save. It
 // lives in a closed box of its own, so the page cannot restyle or read it.
 (() => {
   const SMALL = [200, 110];
@@ -15,12 +15,12 @@
     told.set(text, { seconds, id, files });
     if (told.size > 60) told.delete(told.keys().next().value);
   }
-  document.addEventListener("wasl-list", (e) => globalThis.waslLists(e.detail).forEach(keep));
+  document.addEventListener("thrust-list", (e) => globalThis.thrustLists(e.detail).forEach(keep));
   let read = 0;
   /** What was written into the page from the beginning. */
   function readPage() {
     const all = [...document.scripts].filter((s) => !s.src);
-    for (const s of all.slice(read)) if (/u003[cC]MPD|<MPD/.test(s.textContent)) globalThis.waslLists(s.textContent).forEach(keep);
+    for (const s of all.slice(read)) if (/u003[cC]MPD|<MPD/.test(s.textContent)) globalThis.thrustLists(s.textContent).forEach(keep);
     read = all.length;
   }
   /** Everything we know about this video. */
@@ -54,7 +54,7 @@
     const page = location.href.split("#")[0];
     const a = await ask({ do: "keep", page, seconds: film(v).seconds });
     if (a?.say !== "keep_start") return a;
-    sessionStorage.setItem("wasl-keep", JSON.stringify({ page, seconds: film(v).seconds, at: Date.now() }));
+    sessionStorage.setItem("thrust-keep", JSON.stringify({ page, seconds: film(v).seconds, at: Date.now() }));
     setTimeout(() => location.reload(), 300);
     return a;
   }
@@ -115,7 +115,7 @@
     "mousemove",
     async (e) => {
       const now = Date.now();
-      if (!e.isTrusted || now - last < 150 || globalThis.waslKeeping) return;
+      if (!e.isTrusted || now - last < 150 || globalThis.thrustKeeping) return;
       last = now;
       if (box && e.composedPath().includes(box)) return void clearTimeout(hide);
       const v = under(e.clientX, e.clientY);

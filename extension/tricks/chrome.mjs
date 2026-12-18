@@ -14,7 +14,7 @@ const real = truth(web.port);
 const { profile, send, targets, Tab, stop, forget } = start();
 
 let failed = false;
-const only = process.env.WASL_ONLY && new RegExp(process.env.WASL_ONLY); // "click|Chrome"
+const only = process.env.THRUST_ONLY && new RegExp(process.env.THRUST_ONLY); // "click|Chrome"
 async function test(name, f) {
   if (only && !only.test(name)) return;
   try {
@@ -28,13 +28,13 @@ async function test(name, f) {
 
 try {
   let path = fileURLToPath(new URL("..", import.meta.url));
-  // Another Wasl than the installed one, under another name: WASL_HOST=com.wasl.test
-  if (process.env.WASL_HOST) {
+  // Another Thrust than the installed one, under another name: THRUST_HOST=com.thrust.test
+  if (process.env.THRUST_HOST) {
     const copy = join(profile, "extension");
     cpSync(path, copy, { recursive: true, filter: (f) => !/tricks|\.mjs$/.test(f) });
     path = copy;
     const worker = join(copy, "background.js");
-    writeFileSync(worker, readFileSync(worker, "utf8").replace("com.wasl.host", process.env.WASL_HOST));
+    writeFileSync(worker, readFileSync(worker, "utf8").replace("com.thrust.host", process.env.THRUST_HOST));
   }
   const { id } = await send("Extensions.loadUnpacked", { path });
   const site = `http://films.localhost:${web.port}/`;
@@ -82,18 +82,18 @@ try {
     await list.picture("links-found");
   });
 
-  const wasl = await ask({ do: "hello" });
-  if (!wasl) await test("without Wasl it says so, and nothing is lost", async () => {
+  const thrust = await ask({ do: "hello" });
+  if (!thrust) await test("without Thrust it says so, and nothing is lost", async () => {
     await list.run("document.getElementById('send').click()");
     await until("the message", () => list.run("document.getElementById('told').className === 'bad'"), 70_000);
     assert.equal(await list.run("document.querySelectorAll('#files input:checked').length"), 3);
   });
 
-  // Is Wasl connected on this computer? Then all the way into its list. A window
-  // opens for a moment. WASL_REAL=1 asks for it.
-  if (wasl && process.env.WASL_REAL)
-    await test("the real Wasl gets them, in a list of its own", async () => {
-      const home = join(profile, "wasl");
+  // Is Thrust connected on this computer? Then all the way into its list. A window
+  // opens for a moment. THRUST_REAL=1 asks for it.
+  if (thrust && process.env.THRUST_REAL)
+    await test("the real Thrust gets them, in a list of its own", async () => {
+      const home = join(profile, "thrust");
       mkdirSync(home, { recursive: true });
       const settings = { dir: join(profile, "files"), watch_clipboard: false };
       writeFileSync(join(home, "state.json"), JSON.stringify({ settings, list: { next_id: 0, items: [] } }));
@@ -172,19 +172,19 @@ try {
 
   // The whole way of a download that somebody clicks on. Only browsers know
   // names like films.localhost, so the files have a plain address.
-  if (wasl && process.env.WASL_REAL) {
+  if (thrust && process.env.THRUST_REAL) {
     const files = join(profile, "browser-files");
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: files });
     const inChrome = (url) =>
       popup.run(`chrome.downloads.search({}).then((a) => a.find((d) => d.url === ${JSON.stringify(url)}) ?? null)`);
-    const inWasl = (url) => {
-      const f = join(profile, "wasl", "state.json");
+    const inThrust = (url) => {
+      const f = join(profile, "thrust", "state.json");
       return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path);
     };
-    await test("a click on a file goes to Wasl by itself", async () => {
+    await test("a click on a file goes to Thrust by itself", async () => {
       const url = `http://127.0.0.1:${web.port}/slow/holiday.zip`;
       await films.run(`location.href = ${JSON.stringify(url)}`);
-      await until("Wasl has it", async () => inWasl(url), 30_000);
+      await until("Thrust has it", async () => inThrust(url), 30_000);
       await until("Chrome has let go", async () => !(await inChrome(url)));
       assert.ok(!existsSync(join(files, "holiday.zip")), "nobody may download it twice");
     });
@@ -199,7 +199,7 @@ try {
       await film.click(x, y);
       const url = `http://127.0.0.1:${web.port}/stream/master.m3u8`;
       const item = await until("the film", async () => {
-        const i = inWasl(url);
+        const i = inThrust(url);
         return i?.status === "Finished" && i;
       }, 30_000);
       assert.equal(item.name, "Old Film, part 1.mp4");
@@ -219,7 +219,7 @@ try {
         const [x, y] = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
         await t.click(x, y);
         const item = await until(`the film of ${path}`, async () => {
-          const f = join(profile, "wasl", "state.json");
+          const f = join(profile, "thrust", "state.json");
           const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
           return all.find((i) => i.link.startsWith(`${page}#film-`) && i.status === "Finished");
         }, 30_000);
@@ -246,9 +246,9 @@ try {
       await until("the player", () => t.run("!!window.takes"));
       assert.deepEqual(await t.run("takes"), [true, true], "nothing changes before somebody asks");
       // The page alone cannot begin it, whatever it writes down.
-      await t.run(`sessionStorage.setItem("wasl-keep", JSON.stringify({ page: location.href, seconds: 3.3, at: Date.now() })); location.reload()`);
+      await t.run(`sessionStorage.setItem("thrust-keep", JSON.stringify({ page: location.href, seconds: 3.3, at: Date.now() })); location.reload()`);
       await nap(1500);
-      assert.ok(!existsSync(join(profile, "wasl", "kept")), "nobody has pressed the button");
+      assert.ok(!existsSync(join(profile, "thrust", "kept")), "nobody has pressed the button");
       await t.run("location.reload()");
       await nap(500);
       await press();
@@ -256,7 +256,7 @@ try {
       await nap(900);
       await t.picture("video-kept");
       const item = await until("the film", async () => {
-        const f = join(profile, "wasl", "state.json");
+        const f = join(profile, "thrust", "state.json");
         const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
         return all.find((i) => i.link.startsWith(page) && i.status === "Finished");
       }, 40_000);
@@ -266,15 +266,15 @@ try {
       const [broken, ad, quiet] = await t.run("[broken, adWasMovedTo, v.muted]");
       assert.ok(broken === 2 && ad < 2, `broken ${broken}, the ad was at ${ad}`);
       assert.equal(quiet, false, "its sound is on again");
-      assert.deepEqual(readdirSync(join(profile, "wasl", "kept")), [], "nothing is left behind");
+      assert.deepEqual(readdirSync(join(profile, "thrust", "kept")), [], "nothing is left behind");
       await t.close();
-      // Wasl misses what did not arrive, and has it played again.
+      // Thrust misses what did not arrive, and has it played again.
       const lossy = `http://played.localhost:${web.port}/lossy`;
       const second = await Tab.at(lossy);
       await until("the film", () => second.run("window.loaded > 0"));
       assert.deepEqual(await ask({ do: "video", tab: await tabOf(lossy), kind: "played", url: lossy }), { say: "keep_start" });
       const other = await until("the second film", async () => {
-        const all = JSON.parse(readFileSync(join(profile, "wasl", "state.json"))).list.items;
+        const all = JSON.parse(readFileSync(join(profile, "thrust", "state.json"))).list.items;
         return all.find((i) => i.link.startsWith(lossy) && i.status === "Finished");
       }, 40_000);
       assert.equal(await second.run("lost"), 2);
@@ -288,7 +288,7 @@ try {
       assert.deepEqual([row.kind, row.save], ["played", "Films of the sea"]);
       assert.deepEqual(await ask({ do: "video", tab, kind: "played", url: row.url }), { say: "keep_start" });
       await nap(3500);
-      assert.deepEqual(readdirSync(join(profile, "wasl", "kept")), [], "what is protected is not kept");
+      assert.deepEqual(readdirSync(join(profile, "thrust", "kept")), [], "what is protected is not kept");
       await locked.close();
     });
     await test("a protected video is refused in plain words", async () => {
@@ -299,10 +299,10 @@ try {
       const url = `http://127.0.0.1:${web.port}/stream/drm.m3u8`;
       await until("the video", async () => (await ask({ do: "videos", tab })).length);
       assert.deepEqual(await ask({ do: "video", tab, url, kind: "stream" }), { say: "video_protected" });
-      assert.ok(!inWasl(url));
+      assert.ok(!inThrust(url));
       await film.close();
     });
-    await test("what Wasl cannot get stays in Chrome, with its name", async () => {
+    await test("what Thrust cannot get stays in Chrome, with its name", async () => {
       const url = `http://127.0.0.1:${web.port}/slow/once.zip`;
       await films.run(`location.href = ${JSON.stringify(url)}`);
       const d = await until("Chrome finished it", async () => {
@@ -311,8 +311,8 @@ try {
       }, 30_000);
       assert.equal(d.fileSize, 6_000_000);
       assert.match(d.filename, /once\.zip$/);
-      assert.ok(web.seen.filter((s) => s.endsWith("/once.zip")).length > 1, "Wasl never tried");
-      assert.ok(!inWasl(url), "and it is in only one list");
+      assert.ok(web.seen.filter((s) => s.endsWith("/once.zip")).length > 1, "Thrust never tried");
+      assert.ok(!inThrust(url), "and it is in only one list");
     });
   }
 
@@ -374,8 +374,8 @@ try {
   await stop();
   web.close();
   // The window that was opened for this test alone.
-  if (process.env.WASL_REAL && process.platform === "win32") {
-    const mine = `Get-CimInstance Win32_Process -Filter "Name='wasl-gui.exe'" | Where-Object { $_.CommandLine -match '--quiet' -and $_.CreationDate -gt (Get-Date).AddSeconds(-${Math.ceil(process.uptime())}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+  if (process.env.THRUST_REAL && process.platform === "win32") {
+    const mine = `Get-CimInstance Win32_Process -Filter "Name='thrust-gui.exe'" | Where-Object { $_.CommandLine -match '--quiet' -and $_.CreationDate -gt (Get-Date).AddSeconds(-${Math.ceil(process.uptime())}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
     spawnSync("powershell", ["-NoProfile", "-Command", mine]);
   }
   forget();

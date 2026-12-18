@@ -15,7 +15,7 @@ const links = sort(scan.items, scan.page);
 const chosen = new Set();
 let kind = null;
 
-document.title = `${t("linksOn", scan.page.title || scan.page.url)} · Wasl`;
+document.title = `${t("linksOn", scan.page.title || scan.page.url)} · Thrust`;
 $("title").textContent = t("linksOn", scan.page.title || new URL(scan.page.url).hostname);
 $("from").textContent = scan.page.url;
 
@@ -63,7 +63,7 @@ async function chase(start, tell) {
       const person = wantsPerson(html);
       if (person) return { person, url: at };
       const doc = new DOMParser().parseFromString(html, "text/html");
-      const page = globalThis.waslCollect(doc, r.url, false);
+      const page = globalThis.thrustCollect(doc, r.url, false);
       been.add(r.url);
       const next = sort(page.items, page).filter((l) => !been.has(l.url) && !been.has(l.first));
       const one = onward(next);
@@ -136,7 +136,7 @@ async function find(l) {
 }
 
 /** The page itself, with the ad shield on. What the person starts there goes to
- *  Wasl like any other download. */
+ *  Thrust like any other download. */
 const openSafely = (url) => chrome.runtime.sendMessage({ do: "open", url });
 
 // --------------------------------------------------------------- drawing

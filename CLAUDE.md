@@ -1,7 +1,8 @@
-# Wasl: notes for Claude Code
+# Thrust: notes for Claude Code
 
-Wasl is a download manager written fully in Rust. Windows comes first; the same
-code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
+Thrust is a download manager written fully in Rust. Windows comes first; the same
+code must keep building for Linux and macOS. It was called Wasl until
+December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 
 ## What the owner wants
 - **Fully Rust and very fast**, both the app and the download speed. No web view,
@@ -15,7 +16,7 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - Plain, short explanations. The owner reads Arabic and English.
 
 ## Layout
-- `src/` is the download engine (library `wasl`) plus a command-line program
+- `src/` is the download engine (library `thrust`) plus a command-line program
   (`src/main.rs`). Tested and working. Read `README.md` for how it works.
 - `tests/engine.rs` runs real downloads against a server that misbehaves on
   purpose (`tests/common/mod.rs`). Keep every test passing.
@@ -80,27 +81,29 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   its sizes or pieces.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
+- `design/logo.py` draws the logo and writes every icon file. Never edit those by hand.
+  The name is written "Th" + bold "rust", also in Arabic.
 - `HANDOFF.md` has the design decisions and what comes next.
 
 ## Commands
 ```
 cargo test --workspace                    # everything (about 1.5 minutes)
-cargo test -p wasl-gui                    # the window only (seconds)
-WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
+cargo test -p thrust-gui                    # the window only (seconds)
+THRUST_PICTURES=<folder> cargo test -p thrust-gui   # also saves a picture of every state
 node --test extension/*.test.mjs extension/test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
 CHROME=<brave.exe> node extension/tricks/chrome.mjs   # the same in Brave, which the owner uses
-WASL_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Wasl
-WASL_HOST=com.wasl.test WASL_REAL=1 node extension/tricks/chrome.mjs  # with a new build that is registered under that name, not installed
-node extension/tricks/install.mjs         # install, update, sleep, remove, install again; CHROME and WASL_REAL as above
+THRUST_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Thrust
+THRUST_HOST=com.thrust.test THRUST_REAL=1 node extension/tricks/chrome.mjs  # with a new build that is registered under that name, not installed
+node extension/tricks/install.mjs         # install, update, sleep, remove, install again; CHROME and THRUST_REAL as above
 node extension/tricks/serve.mjs           # the page of ad tricks, to look at
-cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
+cargo run --release -p thrust-gui           # the window; THRUST_HOME=<folder> for a separate list
 cargo test --test engine <name>           # one engine test
-WASL_SEEDS=30 cargo test total_chaos      # long torture run
+THRUST_SEEDS=30 cargo test total_chaos      # long torture run
 cargo run --release -- get <link>         # command-line program
 cargo run --release --example testserver  # local misbehaving server on :8099
-cargo run --release --example seeder -- <path>  # a local torrent; start Wasl with WASL_ALONE=1
-wasl-gui --play <link>                    # play it as soon as possible
+cargo run --release --example seeder -- <path>  # a local torrent; start Thrust with THRUST_ALONE=1
+thrust-gui --play <link>                    # play it as soon as possible
 ```
 
 ## Rules for the engine
@@ -108,14 +111,14 @@ wasl-gui --play <link>                    # play it as soon as possible
 - Never lose finished pieces. The journal must stay crash-safe.
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
-- A page on the web may not lead Wasl to private network addresses (`guard`).
+- A page on the web may not lead Thrust to private network addresses (`guard`).
 - At the same size, and by default, take what plays everywhere (H.264, AAC): the
   owner's Windows has no VP9, AV1 or HEVC.
 - Other servers of a stream hear only from which site it is watched (the site, not
   the page), as browsers tell them too.
 - Copy protection (DRM) is refused, never worked around. The only keys in use are
   those that the list itself hands out. If a key is refused, stop.
-- Sites in `PLAYED` (`media.js`) are never asked for anything by Wasl: only what
+- Sites in `PLAYED` (`media.js`) are never asked for anything by Thrust: only what
   their own player receives is kept. Ads play as they are, checks of the site are
   not worked around. A version for a browser's store has to go without it.
 - Do not add more connections than help; servers must be treated fairly.
@@ -130,9 +133,9 @@ wasl-gui --play <link>                    # play it as soon as possible
 - Arabic text must not get `align_x` or `center` together with a wider width:
   iced 0.14 then draws it in the wrong place. Put it in a `container` that does
   the aligning (`wide()` in `view.rs`), and look at the picture.
-- The window program is `wasl-gui.exe`. "Wasl.exe" would be the same file as
-  `wasl.exe`, the command-line program, on Windows.
-- A browser hears "accepted" only when the site has really given Wasl the file.
+- The window program is `thrust-gui.exe`. "Thrust.exe" would be the same file as
+  `thrust.exe`, the command-line program, on Windows.
+- A browser hears "accepted" only when the site has really given Thrust the file.
   Until then its own download is paused, not cancelled. Keep it that way.
 - The link finder visits nothing before the person asks, sends no cookies while it
   looks, and stops at captchas, sign-ins and refusals. No rules for single sites.
@@ -141,7 +144,7 @@ wasl-gui --play <link>                    # play it as soon as possible
   rest while the window is not in front. Keep both.
 - A change must work in all four templates, light and dark, both languages:
   `every_template_shows_everything` checks that. For pictures with the dots:
-  `WASL_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p wasl-gui`.
+  `THRUST_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p thrust-gui`.
 - No sounds, and no windows beside the main one except the two in `small.rs`.
   Never more than one of each, and both can be switched off. Nothing starts
   without the person asking for it; a click on a file in the browser is asking.

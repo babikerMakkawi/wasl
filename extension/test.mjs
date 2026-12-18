@@ -85,7 +85,7 @@ test("handing over never loses or doubles a download", async () => {
   assert.deepEqual(await run(["refused", "accepted"]), [true, "pause, ask 1, ask 2, cancel, erase"]);
   assert.deepEqual(await run(["refused", "refused"]), [false, "pause, ask 1, ask 2, resume"]);
   assert.deepEqual(await run(["dead"]), [false, "pause, ask 1, resume"]);
-  // It was over before we could pause it: Wasl must not even hear of it.
+  // It was over before we could pause it: Thrust must not even hear of it.
   assert.deepEqual(await run(["accepted"], { pause: true }), [false, "pause"]);
   // It finished anyway: the file in the browser's list is left alone.
   assert.deepEqual(await run(["accepted"], { finished: true }), [true, "pause, ask 1, cancel"]);

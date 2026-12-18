@@ -13,7 +13,7 @@ const program = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].find((p) => p && existsSync(p));
 assert.ok(program, "no Chrome here; set CHROME");
-export const language = process.env.WASL_LANG ?? "en";
+export const language = process.env.THRUST_LANG ?? "en";
 export const pictures = process.argv[2];
 export const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(what, f, ms = 15_000) {
@@ -27,7 +27,7 @@ export async function until(what, f, ms = 15_000) {
 }
 
 /** `profile`: an old one, to start the same browser again. */
-export function start(profile = mkdtempSync(join(tmpdir(), "wasl-chrome-"))) {
+export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-"))) {
   const browser = spawn(
     program,
     [
@@ -45,8 +45,8 @@ export function start(profile = mkdtempSync(join(tmpdir(), "wasl-chrome-"))) {
     ],
     {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-      // If Wasl is connected here, it must use a list of its own, not yours.
-      env: { ...process.env, WASL_HOME: join(profile, "wasl"), LANGUAGE: language },
+      // If Thrust is connected here, it must use a list of its own, not yours.
+      env: { ...process.env, THRUST_HOME: join(profile, "thrust"), LANGUAGE: language },
     },
   );
   // ---- the DevTools protocol, over the pipe

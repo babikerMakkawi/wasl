@@ -12,7 +12,7 @@ use iced::widget::{
     Shader, button, column, container, row, scrollable, slider, space, stack, text, text_input,
 };
 use iced::{Center, Fill, FillPortion};
-use wasl::Phase;
+use thrust::Phase;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Page {
@@ -403,14 +403,15 @@ fn with_page<'a>(
 // ------------------------------------------------------------------ parts
 
 fn logo(app: &App, k: Kit) -> El<'_> {
-    let name = if k.rtl { "وصل" } else { "Wasl" };
+    // The word hides what the program is made of. The same in both languages.
+    let name = iced::widget::row![
+        text("Th").size(18),
+        text("rust").size(18).font(SEMIBOLD).color(k.p.accent)
+    ];
     let mark = iced::widget::image(app.logo.clone()).width(26).height(26);
-    line(
-        k.rtl,
-        vec![mark.into(), text(name).size(18).font(SEMIBOLD).into()],
-    )
-    .spacing(10)
-    .into()
+    line(k.rtl, vec![mark.into(), name.into()])
+        .spacing(10)
+        .into()
 }
 
 fn pages(app: &App, k: Kit) -> Vec<(Page, char, &'static str)> {

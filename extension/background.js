@@ -1,7 +1,7 @@
 import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./media.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
 
-const HOST = "com.wasl.host";
+const HOST = "com.thrust.host";
 
 // ---- answers to forms: remember where forms were sent, for five minutes
 // The browser stops this worker after 30 quiet seconds, so it is written down.
@@ -29,11 +29,11 @@ chrome.webRequest.onBeforeRequest.addListener(
 
 const settings = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) });
 
-/** One question to Wasl. The open port also keeps this worker alive. */
+/** One question to Thrust. The open port also keeps this worker alive. */
 function ask(message) {
   return new Promise((done, failed) => {
     const port = chrome.runtime.connectNative(HOST);
-    // Wasl itself decides within 20 seconds; this is only for a hung one.
+    // Thrust itself decides within 20 seconds; this is only for a hung one.
     const late = setTimeout(() => {
       port.disconnect();
       failed(new Error("no answer"));
@@ -71,7 +71,7 @@ const api = {
   find: async (id) => (await chrome.downloads.search({ id }))[0],
 };
 
-const deciding = new Map(); // download -> Wasl's answer, still on its way
+const deciding = new Map(); // download -> Thrust's answer, still on its way
 async function decide(item) {
   await remembered;
   if (staysHere(item, await settings(), posted)) return;
@@ -95,7 +95,7 @@ chrome.downloads.onDeterminingFilename?.addListener((item, suggest) => {
 // ---- right click on a link
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
-    id: "wasl",
+    id: "thrust",
     title: chrome.i18n.getMessage("menu"),
     contexts: ["link", "image", "video", "audio"],
     targetUrlPatterns: ["http://*/*", "https://*/*"],
@@ -114,7 +114,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.linkUrl ?? info.srcUrl;
   if (!url) return;
   const answer = await ask({ do: "add", ...(await offer(url, info.pageUrl)) }).catch(() => null);
-  // Wasl could not get it: the browser, which is signed in, tries itself.
+  // Thrust could not get it: the browser, which is signed in, tries itself.
   if (answer?.answer !== "accepted") await chrome.downloads.download({ url });
 });
 
@@ -125,7 +125,7 @@ async function scan(tabId) {
   await chrome.scripting.executeScript({ target, files: ["collect.js"] });
   const all = await chrome.scripting.executeScript({
     target,
-    func: () => globalThis.waslCollect(document, document.baseURI, true),
+    func: () => globalThis.thrustCollect(document, document.baseURI, true),
   });
   const top = all.find((f) => f.frameId === 0)?.result;
   if (!top) throw new Error("no page");
@@ -307,7 +307,7 @@ chrome.storage.onChanged.addListener((c, where) => {
 });
 
 // ---- films without any file: kept while they play, see keep.js
-/** Somebody pressed the button. The page loads again, and may then speak to Wasl. */
+/** Somebody pressed the button. The page loads again, and may then speak to Thrust. */
 async function orderKeep(m, from) {
   if (!(m.seconds > 0)) return { say: "video_live_stream" };
   if (!(await jobs.hello())) return { say: "video_missing" };
@@ -321,7 +321,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const { tab, frameId, url } = port.sender;
   const id = crypto.randomUUID();
   const early = [];
-  const expected = []; // what to do with the next answers of Wasl, in their order
+  const expected = []; // what to do with the next answers of Thrust, in their order
   let host = null;
   let clock;
   let finished = false;
@@ -329,7 +329,7 @@ chrome.runtime.onConnect.addListener((port) => {
     port.postMessage({ say });
     close();
   };
-  /** Nobody needs the pieces any more, unless Wasl has taken the film. */
+  /** Nobody needs the pieces any more, unless Thrust has taken the film. */
   function close() {
     clearInterval(clock);
     if (!host) return;

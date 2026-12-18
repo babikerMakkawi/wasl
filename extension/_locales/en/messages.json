@@ -1,24 +1,24 @@
 {
   "name": {
-    "message": "Wasl"
+    "message": "Thrust"
   },
   "about": {
-    "message": "Finds the real download links of a page and sends downloads to the Wasl download manager."
+    "message": "Finds the real download links of a page and sends downloads to the Thrust download manager."
   },
   "menu": {
-    "message": "Download with Wasl"
+    "message": "Download with Thrust"
   },
   "looking": {
-    "message": "Looking for Wasl…"
+    "message": "Looking for Thrust…"
   },
   "connected": {
-    "message": "Connected to Wasl"
+    "message": "Connected to Thrust"
   },
   "missing": {
-    "message": "Wasl was not found. Open Wasl, then Settings, then \"Connect browsers\"."
+    "message": "Thrust was not found. Open Thrust, then Settings, then \"Connect browsers\"."
   },
   "send": {
-    "message": "Send downloads to Wasl"
+    "message": "Send downloads to Thrust"
   },
   "from": {
     "message": "Only files larger than"
@@ -27,10 +27,10 @@
     "message": "Any size"
   },
   "privacy": {
-    "message": "Cookies go only to Wasl on this computer, and only for the file you download."
+    "message": "Cookies go only to Thrust on this computer, and only for the file you download."
   },
   "menuLinks": {
-    "message": "Show all links of this page in Wasl"
+    "message": "Show all links of this page in Thrust"
   },
   "links": {
     "message": "Find links on this page"
@@ -71,7 +71,7 @@
     "message": "Could lead to a file"
   },
   "maybeAbout": {
-    "message": "A page is in between. Wasl can look behind it, without visiting it in your name."
+    "message": "A page is in between. Thrust can look behind it, without visiting it in your name."
   },
   "images": {
     "message": "Pictures"
@@ -114,13 +114,13 @@
     "message": "This page has several. Choose one:"
   },
   "person_captcha": {
-    "message": "A captcha is in the way. Solve it yourself; the download then goes to Wasl."
+    "message": "A captcha is in the way. Solve it yourself; the download then goes to Thrust."
   },
   "person_login": {
     "message": "This page wants you to sign in first."
   },
   "person_refused": {
-    "message": "The site does not let Wasl look. Open it yourself."
+    "message": "The site does not let Thrust look. Open it yourself."
   },
   "person_nothing": {
     "message": "No file link was found behind it. Open it to look yourself."
@@ -132,7 +132,7 @@
     "message": "This link does not work any more"
   },
   "sendSome": {
-    "message": "Send to Wasl ($A$)",
+    "message": "Send to Thrust ($A$)",
     "placeholders": {
       "a": {
         "content": "$1"
@@ -146,7 +146,7 @@
     "message": "Sending…"
   },
   "sent": {
-    "message": "Sent to Wasl: $A$.",
+    "message": "Sent to Thrust: $A$.",
     "placeholders": {
       "a": {
         "content": "$1"
@@ -231,13 +231,13 @@
     "message": "Download"
   },
   "saveVideo": {
-    "message": "Download with Wasl"
+    "message": "Download with Thrust"
   },
   "videoButton": {
     "message": "Button on videos"
   },
   "video_accepted": {
-    "message": "Wasl has it"
+    "message": "Thrust has it"
   },
   "video_protected": {
     "message": "Copy-protected: cannot be saved"
@@ -252,16 +252,16 @@
     "message": "The site wants you to sign in"
   },
   "video_missing": {
-    "message": "Wasl was not found"
+    "message": "Thrust was not found"
   },
   "video_failed": {
-    "message": "Wasl could not get it"
+    "message": "Thrust could not get it"
   },
   "allSizes": {
     "message": "All qualities"
   },
   "joined": {
-    "message": "Picture and sound, joined by Wasl"
+    "message": "Picture and sound, joined by Thrust"
   },
   "video_bad_stream": {
     "message": "Let it play a moment, then try again"
@@ -273,10 +273,10 @@
     "message": "The page opens again…"
   },
   "keep_saving": {
-    "message": "Wasl is keeping this video: $1%"
+    "message": "Thrust is keeping this video: $1%"
   },
   "keep_waits": {
-    "message": "An ad is playing. Wasl goes on after it."
+    "message": "An ad is playing. Thrust goes on after it."
   },
   "keep_checks": {
     "message": "Looking whether all of it is here…"
@@ -294,7 +294,7 @@
     "message": "The site stopped this video, so it was not saved."
   },
   "keep_format": {
-    "message": "The site sends only a format that Wasl cannot join."
+    "message": "The site sends only a format that Thrust cannot join."
   },
   "video_disk_full": {
     "message": "The disk is almost full"

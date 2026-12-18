@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 #[serde(default)]
 pub struct Kept {
     pub id: String,
-    /// Filled in by Wasl itself, never by a browser.
+    /// Filled in by Thrust itself, never by a browser.
     pub folder: PathBuf,
     pub picture: Vec<String>,
     pub sound: Vec<String>,

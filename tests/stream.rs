@@ -4,10 +4,10 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use thrust::mp4;
+use thrust::{Error, Finished, Job, Options, Phase, download};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use wasl::mp4;
-use wasl::{Error, Finished, Job, Options, Phase, download};
 
 type Say = dyn Fn(&str, &str, usize) -> Reply + Send + Sync;
 
@@ -542,7 +542,7 @@ async fn a_list_written_in_the_page() {
         form("3", 0, "mp4a.40.2", "/v/sound.mp4", a1, a2),
     );
     let given = |manifest: &str| {
-        Some(wasl::parts::Given {
+        Some(thrust::parts::Given {
             manifest: Some(manifest.into()),
             ..Default::default()
         })
@@ -592,7 +592,7 @@ async fn loose_ends_of_a_page() {
     })
     .await;
     let given = |files: &[&str], seconds: f64| {
-        Some(wasl::parts::Given {
+        Some(thrust::parts::Given {
             files: files.iter().map(|f| s.url(f)).collect(),
             seconds,
             ..Default::default()
@@ -637,7 +637,7 @@ async fn no_way_into_the_home_network() {
         Some("<MPD><Period><AdaptationSet><Representation mimeType=\"video/mp4\"><BaseURL>http://192.168.1.1/reboot</BaseURL></Representation></AdaptationSet></Period></MPD>".to_string()),
         None,
     ] {
-        o.given = Some(wasl::parts::Given {
+        o.given = Some(thrust::parts::Given {
             files: vec!["http://127.0.0.1:9/x.mp4".into()],
             manifest,
             ..Default::default()
@@ -666,7 +666,7 @@ async fn what_plays_everywhere_comes_first() {
     let d = tempfile::tempdir().unwrap();
     let mut o = opts(d.path());
     let given = |manifest: Option<String>, files: &[&str]| {
-        Some(wasl::parts::Given {
+        Some(thrust::parts::Given {
             manifest,
             files: files.iter().map(|f| s.url(f)).collect(),
             seconds,
@@ -732,9 +732,9 @@ async fn kept_while_it_played() {
     let mut o = opts(&to);
     o.name = Some("A film: فيلم".into());
     let given = |seconds: f64| {
-        Some(wasl::parts::Given {
+        Some(thrust::parts::Given {
             seconds,
-            kept: Some(wasl::kept::Kept {
+            kept: Some(thrust::kept::Kept {
                 id: "x".into(),
                 folder: folder.clone(),
                 picture: vec!["v".into()],

@@ -382,7 +382,7 @@ struct Slot {
 
 /// The files of one torrent. They are created when the first byte arrives, so
 /// files nobody chose never appear. Pieces can reach into such a file; those
-/// bytes wait in `rest`, a folder of Wasl's own.
+/// bytes wait in `rest`, a folder of Thrust's own.
 struct Store {
     root: PathBuf,
     rest: PathBuf,
@@ -774,7 +774,7 @@ impl Torrents {
                 enable_upnp_port_forwarding: !setup.alone,
                 ..Default::default()
             }),
-            client_name_and_version: Some(concat!("Wasl ", env!("CARGO_PKG_VERSION")).into()),
+            client_name_and_version: Some(concat!("Thrust ", env!("CARGO_PKG_VERSION")).into()),
             ..Default::default()
         };
         let new = Session::new_with_opts(self.home.clone(), opts)

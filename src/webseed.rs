@@ -517,7 +517,8 @@ async fn talk(c: TcpStream, shared: Arc<Shared>) -> std::io::Result<()> {
     mine.extend_from_slice(HELLO);
     mine.extend_from_slice(&[0; 8]);
     mine.extend_from_slice(&shared.s.hash);
-    mine.extend_from_slice(b"-WASLWEB-");
+    // Twenty bytes together, whatever the program is called.
+    mine.extend_from_slice(b"-THRUWEB-");
     mine.extend_from_slice(&[b'0'; 11]);
     let n = shared.pieces();
     let mut have = vec![0u8; n.div_ceil(8) as usize];

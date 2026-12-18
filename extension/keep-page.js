@@ -1,20 +1,20 @@
 // The other half of `keep.js`, outside the page's own scripts: carries the pieces to
-// Wasl and shows how far it is. The page cannot start it: `background.js` knows
+// Thrust and shows how far it is. The page cannot start it: `background.js` knows
 // whether a person has asked for it in this very tab, and closes the line if not.
 (() => {
   let order = null;
   try {
-    order = JSON.parse(sessionStorage.getItem("wasl-keep"));
+    order = JSON.parse(sessionStorage.getItem("thrust-keep"));
   } catch {
     /* no order */
   }
   if (!order) return;
-  addEventListener("DOMContentLoaded", () => sessionStorage.removeItem("wasl-keep"));
+  addEventListener("DOMContentLoaded", () => sessionStorage.removeItem("thrust-keep"));
   if (order.page !== location.href.split("#")[0] || Date.now() - order.at > 60_000) return;
 
-  globalThis.waslKeeping = true;
+  globalThis.thrustKeeping = true;
   const t = (k, ...a) => chrome.i18n.getMessage(k, a.map(String));
-  const tell = (m) => document.dispatchEvent(new CustomEvent("wasl-keep-do", { detail: JSON.stringify(m) }));
+  const tell = (m) => document.dispatchEvent(new CustomEvent("thrust-keep-do", { detail: JSON.stringify(m) }));
   const port = chrome.runtime.connect({ name: "keep" });
   let over = false;
 
@@ -45,7 +45,7 @@
     if (!key) return box.remove();
     if (over) return;
     over = true;
-    globalThis.waslKeeping = false;
+    globalThis.thrustKeeping = false;
     tell({ end: key });
     words.textContent = t(key) || t("keep_failed");
     stop.textContent = t("keep_close");
@@ -53,12 +53,12 @@
     port.disconnect();
   }
 
-  document.addEventListener("wasl-kept", (e) => {
+  document.addEventListener("thrust-kept", (e) => {
     if (over) return;
     const at = e.detail.indexOf(" ");
     port.postMessage({ part: e.detail.slice(0, at), data: e.detail.slice(at + 1) });
   });
-  document.addEventListener("wasl-keep-state", (e) => {
+  document.addEventListener("thrust-keep-state", (e) => {
     if (over) return;
     const s = JSON.parse(e.detail);
     if (s.end) return finish(s.end);

@@ -418,10 +418,10 @@ async fn begin(
     }
 }
 
-/// Accept `a.zip`, `a.zip.part` or `a.zip.part.wasl`.
+/// Accept `a.zip`, `a.zip.part` or `a.zip.part.thrust`.
 pub fn target_of(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
-    let s = s.strip_suffix(".wasl").unwrap_or(&s);
+    let s = s.strip_suffix(".thrust").unwrap_or(&s);
     PathBuf::from(s.strip_suffix(".part").unwrap_or(s))
 }
 
@@ -430,7 +430,7 @@ pub fn unfinished(dir: &Path) -> Vec<(PathBuf, Header, f64)> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
-        if !p.to_string_lossy().ends_with(".part.wasl") {
+        if !p.to_string_lossy().ends_with(".part.thrust") {
             continue;
         }
         let t = target_of(&p);

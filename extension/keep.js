@@ -1,5 +1,5 @@
 // Inside the page, on sites whose videos have no file to fetch. It does nothing at
-// all until somebody has pressed Wasl's button and the page has loaded again for it.
+// all until somebody has pressed Thrust's button and the page has loaded again for it.
 // Then it copies what the site's own player gives to the browser, piece by piece,
 // and moves the player on to what is still missing. Ads play as they are, and what
 // is copy-protected is left alone. Its other half is `keep-page.js`.
@@ -7,16 +7,16 @@
   const here = () => location.href.split("#")[0];
   let order = null;
   try {
-    order = JSON.parse(sessionStorage.getItem("wasl-keep"));
+    order = JSON.parse(sessionStorage.getItem("thrust-keep"));
   } catch {
     /* no order */
   }
   if (!order || order.page !== here() || Date.now() - order.at > 60_000) return;
-  if (window[Symbol.for("wasl-keep")]) return;
-  Object.defineProperty(window, Symbol.for("wasl-keep"), { value: true });
+  if (window[Symbol.for("thrust-keep")]) return;
+  Object.defineProperty(window, Symbol.for("thrust-keep"), { value: true });
 
   const say = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
-  const state = (s) => say("wasl-keep-state", JSON.stringify(s));
+  const state = (s) => say("thrust-keep-state", JSON.stringify(s));
 
   // ---- ask for what plays everywhere: H.264 and AAC
   const other = (t) => /webm|vp0?[89]|av01|opus|hev1|hvc1|dvh/i.test(String(t));
@@ -56,7 +56,7 @@
     for (let at = 0; at < b.length; at += CUT) {
       const some = b.subarray(at, at + CUT);
       sent += some.length;
-      say("wasl-kept", `${name} ${text(some)}`);
+      say("thrust-kept", `${name} ${text(some)}`);
     }
   }
   /** Put a range into a list of ranges. */
@@ -192,7 +192,7 @@
       return state({ whole: { seconds: v.duration, picture: files(false), sound: files(true) } });
     }
     if (now - since > 60_000) return end("keep_failed");
-    // Wasl writes more slowly than it comes: wait.
+    // Thrust writes more slowly than it comes: wait.
     if (sent - done > 24_000_000) return void v.pause();
     if (v.paused) v.play().catch(() => {});
     const far = at - v.currentTime > 5 || v.currentTime > at + 0.3;
@@ -202,7 +202,7 @@
     }
   }
 
-  document.addEventListener("wasl-keep-do", (e) => {
+  document.addEventListener("thrust-keep-do", (e) => {
     const m = JSON.parse(e.detail);
     if (m.done) done = m.done;
     if (m.end) end(m.end);

@@ -1,4 +1,4 @@
-//! What Wasl remembers between two runs: the settings and the list.
+//! What Thrust remembers between two runs: the settings and the list.
 
 use crate::i18n::Lang;
 use crate::list::{List, Past};
@@ -101,12 +101,26 @@ struct In {
     list: List,
 }
 
-/// `%APPDATA%\Wasl`. WASL_HOME puts it somewhere else, for tests.
+/// `%APPDATA%\Thrust`. THRUST_HOME puts it somewhere else, for tests.
 pub fn home() -> PathBuf {
-    std::env::var_os("WASL_HOME")
-        .map(PathBuf::from)
-        .or_else(|| dirs::config_dir().map(|d| d.join("Wasl")))
-        .unwrap_or_else(|| "Wasl".into())
+    if let Some(h) = std::env::var_os("THRUST_HOME") {
+        return h.into();
+    }
+    match dirs::config_dir() {
+        Some(d) => from_old_name(&d),
+        None => "Thrust".into(),
+    }
+}
+
+/// Until December 2026 this program was called Wasl. Its folder comes along, once.
+fn from_old_name(base: &Path) -> PathBuf {
+    let (old, new) = (base.join("Wasl"), base.join("Thrust"));
+    let wanted = !new.exists() && state(&old).exists();
+    // It fails while the old program is open, and then the list stays where it is.
+    if wanted && std::fs::rename(&old, &new).is_err() {
+        return old;
+    }
+    new
 }
 
 fn state(home: &Path) -> PathBuf {
@@ -222,6 +236,23 @@ mod tests {
         std::fs::write(state(d.path()), r#"{"settings":{"at_once":5}}"#).unwrap();
         let s = load(d.path()).0;
         assert!(s.at_once == 5 && s.resume_on_start);
+    }
+
+    #[test]
+    fn the_folder_of_the_old_name_comes_along_once() {
+        let d = tempfile::tempdir().unwrap();
+        let (old, new) = (d.path().join("Wasl"), d.path().join("Thrust"));
+        assert_eq!(from_old_name(d.path()), new);
+        assert!(!new.exists());
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(state(&old), "{}").unwrap();
+        assert_eq!(from_old_name(d.path()), new);
+        assert!(state(&new).exists() && !old.exists());
+        // A second one never replaces what is there.
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(state(&old), "other").unwrap();
+        assert_eq!(from_old_name(d.path()), new);
+        assert_eq!(std::fs::read(state(&new)).unwrap(), b"{}");
     }
 
     #[test]

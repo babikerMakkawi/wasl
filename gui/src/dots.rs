@@ -245,17 +245,17 @@ fn cloud() -> Vec<[f32; 4]> {
 impl Pipeline for Painter {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("wasl dots"),
+            label: Some("thrust dots"),
             source: wgpu::ShaderSource::Wgsl(include_str!("dots.wgsl").into()),
         });
         let scene = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("wasl scene"),
+            label: Some("thrust scene"),
             size: 9 * 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let dots = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("wasl cloud"),
+            label: Some("thrust cloud"),
             contents: &bytes(&cloud()),
             usage: wgpu::BufferUsages::VERTEX,
         });
@@ -292,7 +292,7 @@ impl Pipeline for Painter {
                 operation: wgpu::BlendOperation::Add,
             };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("wasl dots"),
+                label: Some("thrust dots"),
                 layout: Some(&all),
                 vertex: wgpu::VertexState {
                     module: &module,

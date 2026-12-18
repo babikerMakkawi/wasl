@@ -52,7 +52,11 @@ pub struct Palette {
 impl Palette {
     pub fn theme(&self) -> Theme {
         Theme::custom(
-            if self.dark { "Wasl dark" } else { "Wasl light" },
+            if self.dark {
+                "Thrust dark"
+            } else {
+                "Thrust light"
+            },
             iced::theme::Palette {
                 background: self.back,
                 text: self.text,
@@ -277,7 +281,7 @@ pub fn scroll_style(p: Palette) -> impl Fn(&Theme, scrollable::Status) -> scroll
 
 /// What kind of file a name promises: its icon and colour.
 pub fn file_type(name: &str, dark: bool) -> (char, Color) {
-    let ext = wasl::filename::extension(name);
+    let ext = thrust::filename::extension(name);
     let (c, light, night) =
         match ext.as_str() {
             "mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "flv" | "m4v" | "mpg" | "mpeg"

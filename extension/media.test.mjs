@@ -108,7 +108,7 @@ test("picture and sound in files of their own", () => {
 test("lists inside other data", async () => {
   await import("./lists.js");
   const mpd = '<MPD type="static" mediaPresentationDuration="PT44.4S"><Period id="0"><BaseURL>https://a.com/v.mp4?a=1&amp;b=2</BaseURL></Period></MPD>';
-  const lists = (t) => globalThis.waslLists(t).map((x) => x.list);
+  const lists = (t) => globalThis.thrustLists(t).map((x) => x.list);
   assert.deepEqual(lists(`<?xml version="1.0"?>${mpd}`), [mpd]);
   // As text in data, with and without the escapes that PHP and others write.
   const json = JSON.stringify({ a: "x\"y", list: `<?xml version="1.0"?>${mpd}`, b: 2 });
@@ -118,7 +118,7 @@ test("lists inside other data", async () => {
   // The ordinary file beside it, but not those of the list itself.
   const beside = careful.replace("{", '{"hd_url":"https:\\/\\/a.com\\/hd.mp4?x=1\\u0026y=2","page":"https:\\/\\/a.com\\/w",');
   for (const text of [beside, JSON.stringify({ inner: beside })])
-    assert.deepEqual(globalThis.waslLists(text)[0].files, ["https://a.com/hd.mp4?x=1&y=2"]);
+    assert.deepEqual(globalThis.thrustLists(text)[0].files, ["https://a.com/hd.mp4?x=1&y=2"]);
   for (const junk of ["", "no <MPD here", '"\\u003CMPD ', '{"a":"<MPD x', null, "<MPD ".repeat(3000)]) assert.deepEqual(lists(junk), []);
 });
 

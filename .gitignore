@@ -1,4 +1,4 @@
 /target
 *.part
-*.part.wasl
+*.part.thrust
 /gui/target

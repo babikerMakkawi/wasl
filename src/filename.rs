@@ -4,7 +4,7 @@
 use percent_encoding::percent_decode_str;
 use url::Url;
 
-const MAX_BYTES: usize = 180; // leaves room for " (12)" and ".part.wasl"
+const MAX_BYTES: usize = 180; // leaves room for " (12)" and ".part.thrust"
 
 pub fn sanitize(raw: &str) -> Option<String> {
     // Only the last path component, whichever separator was used.

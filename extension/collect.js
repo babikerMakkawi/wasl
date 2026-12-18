@@ -1,7 +1,7 @@
 // Reads every address out of a page, with what finder.js needs to judge it. It
 // only looks: nothing is clicked, changed or loaded. Runs inside the page (and
 // its frames), and in links.js on pages that were fetched.
-globalThis.waslCollect = (doc, base, live) => {
+globalThis.thrustCollect = (doc, base, live) => {
   const MOST = 5000;
   const out = [];
   const seen = new Set();

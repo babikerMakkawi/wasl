@@ -8,9 +8,9 @@ use crate::{App, Msg, SEARCH_BOX};
 use iced::widget::{Column, button, column, container, space, text, text_input};
 use iced::{Center, Fill};
 use serde::{Deserialize, Serialize};
-use wasl::Error;
-use wasl::search::{Hit, Kind, Own, Place};
-use wasl::torrent::hash_of;
+use thrust::Error;
+use thrust::search::{Hit, Kind, Own, Place};
+use thrust::torrent::hash_of;
 
 /// Where to search. Part of the settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

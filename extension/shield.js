@@ -2,7 +2,7 @@
 // open. Only on sites where the person switched it on. There are three ways to
 // open one: window.open, a click made by a script, and a form sent by a script.
 (() => {
-  const MARK = Symbol.for("wasl-shield");
+  const MARK = Symbol.for("thrust-shield");
   if (window[MARK]) return;
   Object.defineProperty(window, MARK, { value: true });
 
@@ -17,7 +17,7 @@
       return true;
     }
   };
-  const tell = (url) => document.dispatchEvent(new CustomEvent("wasl-popup", { detail: String(url ?? "") }));
+  const tell = (url) => document.dispatchEvent(new CustomEvent("thrust-popup", { detail: String(url ?? "") }));
 
   // Pages check whether their pop-up is there; this one looks alive.
   const decoy = () => {

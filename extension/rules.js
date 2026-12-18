@@ -1,10 +1,10 @@
-// Which downloads may go to Wasl, and how they are handed over without ever
+// Which downloads may go to Thrust, and how they are handed over without ever
 // being lost or downloaded twice. No browser calls are made directly, so this
 // file can be tested with plain Node (see test.mjs).
 
 export const DEFAULTS = { on: true, minSize: 1024 * 1024, button: true };
 
-/** Why a download stays in the browser, or null if Wasl may have it. */
+/** Why a download stays in the browser, or null if Thrust may have it. */
 export function staysHere(item, settings, posted) {
   if (!settings.on) return "off";
   const url = item.finalUrl || item.url || "";
@@ -42,12 +42,12 @@ export function cookieHeader(cookies) {
 /**
  * Hand one download over.
  *  1. Pause it in the browser, so it cannot finish meanwhile.
- *  2. Wasl asks the site. It says "accepted" only when the file really comes.
+ *  2. Thrust asks the site. It says "accepted" only when the file really comes.
  *  3. Only then is the browser's own download cancelled.
  * Whatever goes wrong, the browser continues its own.
  *
  * `api`: { pause, resume, cancel, erase, find, ask } - all return promises.
- * Returns true if Wasl has it now.
+ * Returns true if Thrust has it now.
  */
 export async function handOver(item, offers, api) {
   try {
@@ -61,7 +61,7 @@ export async function handOver(item, offers, api) {
       const a = await api.ask({ do: "add", ...offer });
       accepted = a?.answer === "accepted";
     } catch {
-      break; // Wasl cannot be reached at all
+      break; // Thrust cannot be reached at all
     }
     if (accepted) break;
   }
@@ -76,7 +76,7 @@ export async function handOver(item, offers, api) {
   return true;
 }
 
-/** Many links go in several messages: a message to Wasl has a longest size. */
+/** Many links go in several messages: a message to Thrust has a longest size. */
 export function batches(offers, most = 150_000) {
   const out = [];
   let size = Infinity;

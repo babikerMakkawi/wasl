@@ -16,8 +16,8 @@ use iced::widget::{Column, button, checkbox, column, container, scrollable, spac
 use iced::{Fill, Size, Task, window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use wasl::hls::Quality;
-use wasl::{Phase, storage};
+use thrust::hls::Quality;
+use thrust::{Phase, storage};
 
 pub const NAME_BOX: &str = "file-name";
 const ASK_WIDTH: f32 = 560.0;
@@ -102,8 +102,8 @@ impl Question {
     /// Where it should go. The ending of the name stays: without it Windows
     /// would not know what to do with the file.
     pub fn target(&self, i: &Item) -> PathBuf {
-        let name = wasl::filename::sanitize(&self.name).unwrap_or_else(|| i.name.clone());
-        let ending = wasl::filename::split_ext(&i.name).1;
+        let name = thrust::filename::sanitize(&self.name).unwrap_or_else(|| i.name.clone());
+        let ending = thrust::filename::split_ext(&i.name).1;
         let has = name.to_lowercase().ends_with(&ending.to_lowercase());
         let name = if has { name } else { name + ending };
         self.dir.join(name)
@@ -774,7 +774,7 @@ fn progress(app: &App, k: Kit) -> El<'_> {
         Some(p) if p.path.is_some() && !p.can_resume => text(t.no).size(13).color(k.p.warn),
         _ => text(t.yes).size(13).color(k.p.good),
     };
-    let speed = |p: &wasl::Progress| text(format!("{}/s", size(p.speed as u64))).size(13);
+    let speed = |p: &thrust::Progress| text(format!("{}/s", size(p.speed as u64))).size(13);
     let rows = [
         (t.status, state),
         (t.got, view::amount(k, i)),
@@ -898,7 +898,7 @@ fn details<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
 }
 
 /// One connection: its number, how far it is in its own part, and its speed.
-fn lane<'a>(k: Kit, n: usize, l: &wasl::Lane) -> El<'a> {
+fn lane<'a>(k: Kit, n: usize, l: &thrust::Lane) -> El<'a> {
     let part = (l.to - l.from).max(1) as f32;
     let share = (l.at - l.from) as f32 / part;
     let track = if k.dotted { k.p.border } else { k.p.raised };

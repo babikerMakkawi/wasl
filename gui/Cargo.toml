@@ -1,18 +1,18 @@
 [package]
-name = "wasl-gui"
+name = "thrust-gui"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Wasl desktop app"
+description = "Thrust desktop app"
 build = "build.rs"
 
-# Not "Wasl": Windows would take it for wasl.exe, the command-line program.
+# Not "Thrust": Windows would take it for thrust.exe, the command-line program.
 [[bin]]
-name = "wasl-gui"
+name = "thrust-gui"
 path = "src/main.rs"
 
 [dependencies]
-wasl = { path = ".." }
+thrust = { path = ".." }
 iced = { version = "0.14", default-features = false, features = [
     "wgpu", "tiny-skia", "tokio", "x11", "wayland", "thread-pool", "crisp",
     "web-colors", "linux-theme-detection", "advanced", "image-without-codecs",

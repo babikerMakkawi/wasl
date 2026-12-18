@@ -11,7 +11,7 @@ use iced::widget::{
     Column, button, column, container, image, scrollable, space, text, text_input, tooltip,
 };
 use iced::{Center, Color, Element, Fill};
-use wasl::Phase;
+use thrust::Phase;
 
 pub const CARDS: &str = "cards";
 pub type El<'a> = Element<'a, Msg>;

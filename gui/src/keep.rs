@@ -1,14 +1,14 @@
-//! Films that the browser keeps while they play, see `wasl::kept`. Their pieces do
+//! Films that the browser keeps while they play, see `thrust::kept`. Their pieces do
 //! not go through the window: the browser's messenger, this same program, writes
-//! them into a folder of Wasl, and only the finished film is an offer.
+//! them into a folder of Thrust, and only the finished film is an offer.
 
 use crate::bridge::Answer;
 use base64::Engine as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wasl::kept::{Kept, is_plain};
-use wasl::storage::check_space;
+use thrust::kept::{Kept, is_plain};
+use thrust::storage::check_space;
 
 /// The disk of somebody's computer is never filled up to the last byte.
 const SPARE: u64 = 1 << 30;
@@ -47,7 +47,7 @@ pub fn check(home: &Path, mut k: Kept, seconds: f64) -> Answer {
         return Answer::refused("unclear");
     };
     k.folder = dir;
-    match wasl::kept::missing(&k, seconds) {
+    match thrust::kept::missing(&k, seconds) {
         Ok(None) => Answer::ok(),
         Ok(Some(at)) => Answer::Missing { at },
         Err(e) => Answer::refused(e.code()),
