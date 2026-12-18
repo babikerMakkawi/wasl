@@ -350,6 +350,21 @@ browser first (18 December 2026, signed out).
   Its arms are wide in a small window and slim in a large one, and it turns as a whole: when the middle was faster, the arms wound
   up into thin lines within minutes.
 
+## Fifteenth round: a search page to look around on
+- The owner asked for the results of MediaGet. Most of what that finds is shared without
+  permission, so it is not built in. Its comfort is: shelves, pictures, one entry for all
+  versions of a title, quality marks, a closer look, play at once.
+- **Shelves** are searches in the Internet Archive that keep to a collection and to what
+  is marked as free (`Finder::shelf`), the open films of the Blender Studio (a PeerTube
+  site), and FOSS Torrents. Packs above 30 GB are left out.
+- **PeerTube** gives only a page; `Finder::film` asks the site for the file when somebody
+  takes it. Its index of all sites was tried and left out, see CLAUDE.md.
+- **Own addresses**: feeds were chosen over reading pages of single sites. They are made
+  for programs, and no site needs rules of its own.
+- Pictures are fetched when they can be seen, six at a time, and made small.
+- The window library puts long Arabic texts that wrap in the wrong place. Each sentence
+  of an explanation has a line of its own.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

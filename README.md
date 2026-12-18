@@ -28,8 +28,9 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
 - **Torrents** sit in the same list: paste a magnet link, drop a `.torrent`
   file, or click a link to one. Open "More" to choose the files you want, also
   while it runs or after it finished. See "Torrents" below.
-- **Search** finds torrents in three free collections (Internet Archive,
-  Academic Torrents, FOSS Torrents) and in sources you add yourself. See below.
+- **Search** has shelves to look around on (open films, old films, cartoons, music,
+  audiobooks, books, free programs) with pictures, finds things in free collections,
+  and takes addresses of your own. See below.
 - **History** keeps what you downloaded after the list is cleared.
 
 ### Downloads from the browser
@@ -119,12 +120,21 @@ and the download goes to Thrust.
 
 ### Search
 
+- Four free collections are built in: the Internet Archive, Academic Torrents, FOSS
+  Torrents, and the films of the Blender Studio. Versions of the same title are one
+  entry. **Play** starts as soon as enough of a film is here.
+- **Add a source** takes any address, and Thrust finds out by itself what it is:
+  - a feed (RSS, Atom, a podcast), or a page that names its feed;
+  - a PeerTube site, such as `framatube.org`;
+  - a search source that speaks Torznab, for example from Jackett or Prowlarr. Its key
+    stays in the settings file on your computer and goes only to that address;
+  - an address with `{q}` in it, where the words go: `https://site/rss?search={q}`.
+
+  **Paste a list** adds many at once, one in each line.
 - The lists of Academic Torrents and FOSS Torrents are fetched once a day, as both
-  ask programs to do, and searched on your computer. Words for the Internet
-  Archive go to archive.org.
-- Your own sources: any address that speaks Torznab, for example from Jackett or
-  Prowlarr, in Settings > Torrents. The key is kept in Thrust's settings file on
-  your computer and goes only to that address.
+  ask programs to do, and searched on your computer. Your words go to the Internet
+  Archive, the Blender Studio, and the sources you have added. Opening the page asks for
+  its shelves and pictures.
 - Only download what you are allowed to.
 - On the command line: `thrust search <words>`.
 

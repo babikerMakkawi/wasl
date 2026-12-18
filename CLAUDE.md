@@ -130,7 +130,10 @@ thrust-gui --play <link>                    # play it as soon as possible
 - Torrents: never write into files that were there before, never share without
   the person's choice, and keep tests away from the internet (`Setup::alone`).
 - Built-in search sources are free and legal collections only, asked the way they
-  want to be asked. Keys of own sources never go into a magnet link, an error
+  want to be asked. The index of all PeerTube sites is not one of them: many entries
+  there carry a false licence, and adult films are not marked. People add addresses of
+  their own; `Finder::detect` tells feeds, Torznab, PeerTube and `{q}` apart, and knows
+  no single site. Keys of own sources never go into a magnet link, an error
   text or another site.
 
 ## Rules for the window

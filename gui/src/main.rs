@@ -45,7 +45,7 @@ use std::time::Duration;
 use store::Settings;
 use system::After;
 use thrust::play::Theatre;
-use thrust::search::{Finder, Hit, Kind as HitKind, Own};
+use thrust::search::{Finder, Hit, Kind as HitKind, Own, Shelf};
 use thrust::torrent::{self, Setup, Torrents};
 use thrust::{Error, Finished, Homes, Job, Limiter, Options, Progress};
 use tokio_util::sync::CancellationToken;
@@ -164,14 +164,26 @@ pub enum Msg {
     Found(u64, usize, Result<Vec<Hit>, Error>),
     HitKind(Option<HitKind>),
     Order(Order),
-    /// Download a result.
-    Take(String),
+    /// Download a result, and play it as soon as possible if somebody wants to watch.
+    Take(Box<Hit>, bool),
+    /// The same for a film of a PeerTube site: here is its file.
+    FilmAt(Box<Hit>, bool, Result<String, Error>),
+    OnShelf(Shelf, Result<Vec<Hit>, Error>),
+    OpenShelf(Shelf),
+    Peek(Box<Hit>),
+    LookBack,
+    WantPicture(String),
+    Picture(String, Option<iced::widget::image::Handle>),
+    AddPlace,
     OpenPage(String),
-    OwnName(String),
     OwnUrl(String),
     OwnKey(String),
     AddOwn,
-    OwnChecked(Own, Result<(), Error>),
+    /// What somebody typed, and what it turned out to be.
+    OwnChecked(String, Result<Own, Error>),
+    /// Many addresses at once, one in each line.
+    PasteOwn,
+    PastedOwn(Option<String>),
     DropOwn(usize),
     /// Go on without the files that can never be complete.
     LeaveOut(u64),
@@ -330,6 +342,9 @@ fn main() -> iced::Result {
         .run()
 }
 
+fn to_top() -> Task<Msg> {
+    iced::widget::operation::snap_to(view::CARDS, scrollable::RelativeOffset::START)
+}
 fn main_window() -> window::Settings {
     window::Settings {
         size: iced::Size::new(1000.0, 700.0 + bar::HEIGHT),
@@ -734,6 +749,34 @@ impl App {
             self.watch_soon = self.list.with_link(l).map(|i| i.id);
         }
         done
+    }
+
+    /// Ask for the shelves of the search page that are not there yet.
+    fn fill_shelves(&mut self) -> Task<Msg> {
+        let new = self.look.missing(&self.settings.search);
+        Task::batch(new.into_iter().map(|s| {
+            let finder = self.finder.clone();
+            Task::future(async move { Msg::OnShelf(s, finder.shelf(s).await) })
+        }))
+    }
+
+    /// Find out what these addresses are.
+    fn look_at(&mut self, all: Vec<Own>) -> Task<Msg> {
+        if self.look.checking > 0 {
+            return Task::none();
+        }
+        let all = all.into_iter().filter(|o| !o.url.trim().is_empty());
+        let all: Vec<_> = all.collect();
+        self.look.wrong.clear();
+        self.look.checking = all.len();
+        Task::batch(all.into_iter().map(|mut own| {
+            own.url = own.url.trim().to_string();
+            let finder = self.finder.clone();
+            Task::future(async move {
+                let r = finder.detect(&own).await;
+                Msg::OwnChecked(own.url, r)
+            })
+        }))
     }
 
     /// A small file that really is a torrent. `from`: the link it came from.
@@ -1483,7 +1526,8 @@ impl App {
                 self.page = p;
                 self.editing = None;
                 if p == Page::Search {
-                    return iced::widget::operation::focus(SEARCH_BOX);
+                    let focus = iced::widget::operation::focus(SEARCH_BOX);
+                    return Task::batch([focus, self.fill_shelves()]);
                 }
             }
             Msg::Kind(k) => {
@@ -1603,10 +1647,88 @@ impl App {
             Msg::Found(round, place, r) => self.look.answer(round, place, r),
             Msg::HitKind(k) => self.look.kind = k,
             Msg::Order(o) => self.look.order = o,
-            Msg::Take(link) => {
+            Msg::Take(hit, watch) if hit.film => {
+                let (finder, page) = (self.finder.clone(), hit.link.clone());
+                self.look.taken.insert(page.clone());
+                return Task::future(async move {
+                    let at = finder.film(&page).await;
+                    Msg::FilmAt(hit, watch, at)
+                });
+            }
+            Msg::FilmAt(hit, _, Err(e)) => {
+                self.look.taken.remove(&hit.link);
+                return self.say(i18n::source_problem(self.settings.lang, &e).0);
+            }
+            Msg::FilmAt(hit, watch, Ok(link)) => {
                 let Some(id) = self.list.add(&link, &self.settings.dir) else {
                     return self.say(t.already);
                 };
+                let quality = self.settings.quality;
+                if let Some(i) = self.list.get_mut(id) {
+                    let at = url::Url::parse(&link).ok();
+                    let end = at.map(|u| thrust::filename::extension(u.path()));
+                    // A stream gets its ending when it is joined.
+                    let end = end.filter(|e| !e.is_empty() && e != "m3u8");
+                    let end = end.map(|e| format!(".{e}")).unwrap_or_default();
+                    i.title = thrust::filename::sanitize(&format!("{}{end}", hit.title));
+                    i.quality = i.quality.or(quality);
+                }
+                self.watch_soon = watch.then_some(id).or(self.watch_soon);
+                return Task::batch([self.say(t.taken), self.changed()]);
+            }
+            Msg::OnShelf(s, r) => {
+                if let Some(x) = self.look.shelves.iter_mut().find(|x| x.0 == s) {
+                    x.1 = Some(r);
+                }
+            }
+            Msg::OpenShelf(s) => {
+                self.look.open = Some(s);
+                return to_top();
+            }
+            Msg::Peek(h) => {
+                self.look.peek = Some(*h);
+                return to_top();
+            }
+            Msg::LookBack => {
+                self.look.back();
+                return Task::batch([to_top(), self.fill_shelves()]);
+            }
+            Msg::WantPicture(url) => {
+                let all = &mut self.look.pictures;
+                if all.contains_key(&url) {
+                    return Task::none();
+                }
+                // What scrolled away long ago can be fetched again.
+                if all.len() >= 400 {
+                    all.clear();
+                }
+                all.insert(url.clone(), search::Pic::Asked);
+                let finder = self.finder.clone();
+                return Task::future(async move {
+                    // A few at a time: they all come from the same place.
+                    static FEW: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+                    let _one = FEW.acquire().await;
+                    let bytes = finder.picture(&url).await.unwrap_or_default();
+                    let small = tokio::task::spawn_blocking(move || search::small_picture(&bytes));
+                    Msg::Picture(url, small.await.ok().flatten())
+                });
+            }
+            Msg::Picture(url, p) => {
+                let p = p.map_or(search::Pic::None, search::Pic::Here);
+                self.look.pictures.insert(url, p);
+            }
+            Msg::AddPlace => {
+                self.look.adding = !self.look.adding;
+                self.look.wrong.clear();
+                if self.look.adding {
+                    return iced::widget::operation::focus(search::OWN_URL);
+                }
+            }
+            Msg::Take(hit, watch) => {
+                let Some(id) = self.list.add(&hit.link, &self.settings.dir) else {
+                    return self.say(t.already);
+                };
+                self.watch_soon = watch.then_some(id).or(self.watch_soon);
                 // Its files can be chosen right away on the first page.
                 self.more = Some(id);
                 return Task::batch([self.say(t.taken), self.changed()]);
@@ -1615,34 +1737,40 @@ impl App {
                 // Only web addresses get here; see `thrust::search`.
                 let _ = open::that_detached(p);
             }
-            Msg::OwnName(s) => self.look.own.name = s,
             Msg::OwnUrl(s) => self.look.own.url = s,
             Msg::OwnKey(s) => self.look.own.key = s,
             Msg::AddOwn => {
-                let mut own = self.look.own.clone();
-                own.url = own.url.trim().to_string();
-                if own.url.is_empty() || self.look.checking {
-                    return Task::none();
-                }
-                if own.name.trim().is_empty() {
-                    let u = url::Url::parse(&own.url).ok();
-                    let host = u.and_then(|u| u.host_str().map(str::to_string));
-                    own.name = host.unwrap_or_else(|| own.url.clone());
-                }
-                self.look.checking = true;
-                let finder = self.finder.clone();
-                return Task::future(async move {
-                    let r = finder.check(&own).await;
-                    Msg::OwnChecked(own, r)
-                });
+                let own = self.look.own.clone();
+                return self.look_at(vec![own]);
             }
-            Msg::OwnChecked(own, r) => {
-                self.look.checking = false;
-                if let Err(e) = r {
-                    let (why, _) = i18n::source_problem(self.settings.lang, &e);
-                    return self.say(why);
+            Msg::PasteOwn => return iced::clipboard::read().map(Msg::PastedOwn),
+            Msg::PastedOwn(text) => {
+                let text = text.unwrap_or_default();
+                let all = text.lines().map(str::trim);
+                let all = all.filter(|l| !l.contains(' ') && (l.contains('.') || l.contains(':')));
+                let all = all.take(30).map(|l| Own {
+                    url: l.to_string(),
+                    ..Own::default()
+                });
+                let all: Vec<_> = all.collect();
+                if all.is_empty() {
+                    return self.say(t.own_paste_about);
                 }
-                self.look.own = Own::default();
+                return self.look_at(all);
+            }
+            Msg::OwnChecked(typed, r) => {
+                self.look.checking = self.look.checking.saturating_sub(1);
+                let own = match r {
+                    Ok(own) => own,
+                    Err(e) => {
+                        let (why, _) = i18n::source_problem(self.settings.lang, &e);
+                        self.look.wrong.push((typed, why));
+                        return Task::none();
+                    }
+                };
+                if self.look.own.url.trim() == typed {
+                    self.look.own = Own::default();
+                }
                 self.settings.search.own.retain(|o| o.url != own.url);
                 self.settings.search.own.push(own);
                 return Task::batch([self.say(t.own_added), self.save()]);

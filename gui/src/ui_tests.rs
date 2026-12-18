@@ -1076,6 +1076,7 @@ fn hit(title: &str, n: u8, kind: HitKind, size: u64, seeds: Option<u32>) -> Hit 
         web: seeds.is_none(),
         kind,
         year: Some(1968),
+        ..Default::default()
     }
 }
 
@@ -1165,38 +1166,171 @@ fn searching_and_taking() {
 
 #[test]
 fn own_search_sources() {
+    use thrust::search::Speaks;
     both(|mut d, t| {
-        d.app.height = 1400.0;
-        d.say(Msg::Go(Page::Settings));
-        d.click(t.torrents);
-        let url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/";
-        d.type_in(search::OWN_NAME.into(), "Mine");
-        d.type_in(search::OWN_URL.into(), url);
+        let url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab";
+        d.say(Msg::Go(Page::Search));
+        assert!(!d.shows(t.own_title));
+        d.click(t.add_source);
+        assert!(d.shows(t.own_title) && d.shows(t.own_about));
+        d.type_in(search::OWN_URL.into(), &format!(" {url} "));
         d.type_in(search::OWN_KEY.into(), "secret-key");
         assert!(!d.shows("secret-key"));
-        d.picture("search-sources");
+        d.picture("search-add");
         d.click(t.add);
-        assert!(d.app.look.checking && d.app.settings.search.own.is_empty());
-        let own = d.app.look.own.clone();
-        assert_eq!((own.name.as_str(), own.url.as_str()), ("Mine", url));
-        d.say(Msg::OwnChecked(own.clone(), Err(Error::LoginRequired)));
-        let (why, _) = i18n::source_problem(d.app.settings.lang, &Error::LoginRequired);
+        assert!(d.shows(t.own_checking) && d.app.look.checking == 1);
+        let l = d.app.settings.lang;
+        d.say(Msg::OwnChecked(url.into(), Err(Error::LoginRequired)));
+        let (why, _) = i18n::source_problem(l, &Error::LoginRequired);
         assert!(d.shows(why) && d.app.settings.search.own.is_empty());
+        assert!(!d.app.look.own.url.is_empty(), "to correct it");
         d.click(t.add);
-        d.say(Msg::OwnChecked(own, Ok(())));
-        assert!(d.shows(t.own_added) && d.shows("Mine") && d.app.look.own.url.is_empty());
-        assert_eq!(store::load(&d.app.home).0.search.own.len(), 1);
+        let own = |name: &str, url: &str, speaks| Own {
+            name: name.into(),
+            url: url.into(),
+            key: String::new(),
+            speaks,
+        };
+        d.say(Msg::OwnChecked(
+            url.into(),
+            Ok(own("Mine", url, Speaks::Torznab)),
+        ));
+        assert!(d.shows(t.own_added) && d.shows("Mine") && !d.shows(why));
+        assert!(d.app.look.own.url.is_empty() && d.app.look.checking == 0);
 
-        d.app.settings.search.archive = false;
-        d.app.settings.search.academic = false;
-        d.say(Msg::Go(Page::Search));
-        d.say(Msg::LookFor("x".into()));
-        d.enter(SEARCH_BOX.into());
-        assert!(d.shows("Mine") && !d.shows("Internet Archive"));
+        // A whole list: what works is added, what does not is named.
+        d.say(Msg::PastedOwn(Some("no address here".into())));
+        assert_eq!(d.app.look.checking, 0);
+        let list = "https://a.example/feed\n\n  talks.example \nhttps://b.example";
+        d.say(Msg::PastedOwn(Some(list.into())));
+        assert_eq!(d.app.look.checking, 3);
+        let feed = own("Talks", "https://talks.example/rss", Speaks::Feed);
+        d.say(Msg::OwnChecked("talks.example".into(), Ok(feed)));
+        let bad = Err(Error::BadServer("x".into()));
+        d.say(Msg::OwnChecked("https://b.example".into(), bad));
+        assert!(d.shows("Talks") && d.shows(t.a_feed) && d.shows("https://b.example"));
+        d.picture("search-sources");
+        assert_eq!(d.app.settings.search.places().len(), 6);
         d.say(Msg::DropOwn(0));
-        d.app.settings.search.free = false;
+        assert!(!d.shows("Mine") && d.shows("Talks"));
+        let saved = store::load(&d.app.home).0.search.own;
+        assert_eq!((saved.len(), saved[0].speaks), (1, Speaks::Feed));
+        // The same place is in the settings.
+        d.say(Msg::Go(Page::Settings));
+        d.say(Msg::Pref(prefs::Pref::Torrents));
+        assert!(d.shows(t.own_title) && d.shows("Talks") && d.shows("Blender Studio"));
+        d.say(Msg::DropOwn(0));
+        let all = &mut d.app.settings.search;
+        (all.archive, all.academic, all.free, all.films) = (false, false, false, false);
+        d.say(Msg::LookFor("x".into()));
         d.say(Msg::Look);
         assert!(d.shows(t.no_sources));
+    });
+}
+
+/// Shelves, a closer look, versions, pictures, and films that are only a page.
+#[test]
+fn looking_around() {
+    use iced::widget::image::Handle;
+    use thrust::search::Shelf;
+    both(|mut d, t| {
+        d.app.width = 1100.0;
+        d.say(Msg::Go(Page::Search));
+        assert_eq!(d.app.look.shelves.len(), Shelf::ALL.len());
+        assert!(d.shows(t.open_films) && d.shows(t.audio_books));
+        let many = |name: &str, kind| -> Vec<Hit> {
+            let one = |n: u8| Hit {
+                picture: Some(format!("https://p.example/{name}{n}.jpg")),
+                ..hit(&format!("{name} {n}"), n, kind, 700 << 20, None)
+            };
+            (1..=30).map(one).collect()
+        };
+        let mut films = many("Open film", HitKind::Video);
+        films[0].film = true;
+        films[0].link = "https://films.example/videos/watch/a1".into();
+        d.say(Msg::OnShelf(Shelf::OpenFilms, Ok(films)));
+        d.say(Msg::OnShelf(
+            Shelf::Music,
+            Ok(many("Quiet song", HitKind::Music)),
+        ));
+        d.say(Msg::OnShelf(Shelf::Cartoons, Ok(vec![])));
+        let gone = Err(Error::Unreachable("x".into()));
+        d.say(Msg::OnShelf(Shelf::Books, gone));
+        assert!(d.shows("Open film 1") && d.shows("Quiet song 2") && !d.shows("Open film 20"));
+        assert!(!d.shows(t.cartoons), "an empty shelf takes no room");
+        for n in 1..=6u8 {
+            let colours = [40 * n, 90, 200 - 30 * n, 255];
+            let p = Handle::from_rgba(64, 48, colours.repeat(64 * 48));
+            let url = format!("https://p.example/Open film{n}.jpg");
+            d.say(Msg::WantPicture(url.clone()));
+            d.say(Msg::Picture(url, Some(p)));
+        }
+        d.say(Msg::Picture(
+            "https://p.example/Quiet song1.jpg".into(),
+            None,
+        ));
+        d.picture("shelves");
+        d.click(t.see_all);
+        assert!(d.shows("Open film 20") && !d.shows("Quiet song 1"));
+        d.picture("shelf");
+
+        // Only the site knows where the film is. Watching it starts by itself.
+        d.click("Open film 1");
+        assert!(d.shows(t.play) && d.shows(t.open_in_browser));
+        d.picture("closely");
+        d.click(t.play);
+        assert!(d.shows(t.in_list) && d.app.list.items.is_empty());
+        let film = Box::new(d.app.look.peek.clone().unwrap());
+        let no = Err(Error::BadServer("x".into()));
+        d.say(Msg::FilmAt(film.clone(), true, no));
+        assert!(d.shows(t.play), "it can be tried again");
+        let file = "https://films.example/static/77-1080.mp4".to_string();
+        d.say(Msg::FilmAt(film, true, Ok(file)));
+        let i = &d.app.list.items[0];
+        assert_eq!(i.title.as_deref(), Some("Open film 1.mp4"));
+        assert_eq!(i.link, "https://films.example/static/77-1080.mp4");
+        d.click(t.back);
+        d.click(t.back);
+        assert!(d.shows(t.look_title) && d.shows(t.open_films));
+        // What did not answer was asked again.
+        let state = |d: &Desk| {
+            let all = &d.app.look.shelves;
+            all.iter()
+                .find(|s| s.0 == Shelf::Books)
+                .unwrap()
+                .1
+                .is_none()
+        };
+        assert!(state(&d));
+
+        // Three versions of one film are one entry, until somebody looks closely.
+        d.type_in(SEARCH_BOX.into(), "old film");
+        d.enter(SEARCH_BOX.into());
+        let round = d.app.look.round;
+        let versions = [
+            ("Old Film (1968) 1080p", 41, 9),
+            ("Old.Film.1968.2160p", 42, 3),
+            ("old film", 43, 1),
+        ];
+        let versions = versions.map(|(name, n, s)| hit(name, n, HitKind::Video, 1 << 30, Some(s)));
+        d.say(Msg::Found(round, 0, Ok(versions.to_vec())));
+        let n = i18n::versions(d.app.settings.lang, 3);
+        assert!(d.shows("Old Film (1968) 1080p") && !d.shows("Old.Film.1968.2160p"));
+        assert!(d.shows(&n) && d.shows("1080p"));
+        d.click("Old Film (1968) 1080p");
+        assert!(d.shows("Old.Film.1968.2160p") && d.shows("4K"));
+        d.picture("versions");
+        d.click(t.back);
+        assert!(d.shows(&n));
+        d.click(t.back);
+        assert!(d.shows(t.look_title) && d.app.look.text.is_empty());
+        // The smallest window, in every template.
+        (d.app.width, d.app.height) = (740.0, 480.0);
+        for (v, _) in look::Template::ALL {
+            d.app.settings.looks.template = v;
+            assert!(d.shows(t.look_title) && d.shows("Open film 2"));
+        }
+        d.picture("shelves-small");
     });
 }
 

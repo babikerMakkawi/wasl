@@ -396,6 +396,11 @@ fn torrents<'a>(app: &'a App, k: Kit) -> El<'a> {
             t.free_about,
             switch(app, s.search.free, |n, v| n.search.free = v),
         ),
+        (
+            "Blender Studio",
+            t.films_about,
+            switch(app, s.search.films, |n, v| n.search.films = v),
+        ),
     ];
     let mut from = vec![wide(k, text(t.sources).size(15).font(SEMIBOLD))];
     from.extend(places.map(|(name, about, on)| set(k, name, Some(about), on)));

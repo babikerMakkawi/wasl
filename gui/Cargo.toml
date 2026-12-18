@@ -35,6 +35,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
 # Pieces of films from the browser.
 base64 = "0.22"
+# Small pictures of search results; iced brings the same one without the formats.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # Subtitles in old encodings.
 chardetng = "1"
 
