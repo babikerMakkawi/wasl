@@ -48,8 +48,8 @@ stored in the `.part.wasl` file until the download is finished.
 - Pieces go straight to their final place on disk, so nothing is joined at 99%.
 - A small journal records each finished piece with a fingerprint, after the data
   is safely on disk. A half-written line is detected and ignored.
-- It starts with 4 connections and adds more only while the total gets faster
-  (at most 8 per server, 16 in total).
+- It starts with 8 connections and adds more only while the total gets faster
+  (at most 8 per server, 16 in total, so more than 8 needs a mirror).
 - A resume starts slightly early and compares the overlap with what is on disk,
   which proves it is the same file even with a link that works only once.
 

@@ -21,7 +21,7 @@ use url::Url;
 
 const BLOCK: usize = 256 * 1024;
 const SAMPLE: u64 = 32 * 1024;
-const START_CONNECTIONS: usize = 4;
+const START_CONNECTIONS: usize = 8;
 /// A resume starts this much early, to compare with what is already here.
 const OVERLAP: u64 = 64 * 1024;
 
@@ -45,8 +45,10 @@ pub struct Options {
     pub sha256: Option<String>,
     pub max_connections: usize,
     pub per_server: usize,
-    /// Bytes per second.
+    /// Bytes per second, for this download alone.
     pub limit: Option<u64>,
+    /// One limit shared by several downloads; used instead of `limit`.
+    pub limiter: Option<Arc<Limiter>>,
     pub allow_html: bool,
     pub overwrite: bool,
     pub restart: bool,
@@ -70,6 +72,7 @@ impl Default for Options {
             max_connections: 16,
             per_server: 8,
             limit: None,
+            limiter: None,
             allow_html: false,
             overwrite: false,
             restart: false,
@@ -740,7 +743,7 @@ struct Engine {
     last_byte: Mutex<Instant>,
     live: AtomicUsize,
     wanted: AtomicUsize,
-    limiter: Limiter,
+    limiter: Arc<Limiter>,
     saving: Mutex<Option<mpsc::UnboundedSender<Entry>>>,
     mirrors_allowed: AtomicBool,
 }
@@ -801,7 +804,7 @@ impl Engine {
         });
         Arc::new(Engine {
             client,
-            limiter: Limiter::new(opts.limit),
+            limiter: Limiter::of(&opts),
             opts,
             header: Mutex::new(header),
             part,
@@ -951,6 +954,17 @@ impl Engine {
         })
     }
 
+    /// Never want more connections than the servers allow together.
+    fn room(&self) -> usize {
+        let all = self.sources.read().unwrap();
+        let caps = all
+            .iter()
+            .map(|s| s.st.lock().unwrap())
+            .filter(|s| s.dead.is_none())
+            .map(|s| s.cap);
+        caps.sum::<usize>().max(1)
+    }
+
     /// Download until every piece is there.
     async fn round(self: Arc<Self>, journal: Journal, used: usize) -> Result<Journal> {
         if self.pieces.lock().unwrap().finished() {
@@ -989,17 +1003,7 @@ impl Engine {
             if self.stop.is_cancelled() || self.pieces.lock().unwrap().finished() {
                 break;
             }
-            // Never want more connections than the servers allow together.
-            let room: usize = self
-                .sources
-                .read()
-                .unwrap()
-                .iter()
-                .map(|s| s.st.lock().unwrap())
-                .filter(|s| s.dead.is_none())
-                .map(|s| s.cap)
-                .sum();
-            tuner.max = ceiling.min(room.max(1));
+            tuner.max = ceiling.min(self.room());
             tuner.target = tuner.target.min(tuner.max);
             self.wanted.store(tuner.target, Relaxed);
             while self.live.load(Relaxed) < tuner.target {
@@ -1037,7 +1041,7 @@ impl Engine {
                 .iter()
                 .map(|s| s.st.lock().unwrap().active)
                 .sum();
-            let capped = self.opts.limit.is_some_and(|l| rate > l as f64 * 0.85);
+            let capped = self.limiter.is_busy();
             let servers = self
                 .sources
                 .read()
@@ -1046,6 +1050,8 @@ impl Engine {
                 .filter(|s| s.alive())
                 .count();
             if servers > known_servers && total > 0 {
+                // The ceiling first: the old one has no room for the newcomer.
+                tuner.max = ceiling.min(self.room());
                 tuner.server_joined(now, rate);
             }
             known_servers = servers;
@@ -1140,6 +1146,7 @@ impl Engine {
                 break;
             }
             // Leave when fewer connections are wanted.
+            #[allow(deprecated)] // the new name, try_update, needs a newer Rust
             let leave = self
                 .live
                 .fetch_update(Relaxed, Relaxed, |l| {
@@ -1439,20 +1446,22 @@ impl Engine {
                     return self.keep(c).await;
                 }
                 Ok(Ok(Some(b))) => {
-                    heard = now;
                     let n = b.len() as u64;
                     src.on_bytes(n);
+                    // Pay first: bytes count only once the limit allows them.
+                    tokio::select! {
+                        _ = over.cancelled() => {}
+                        _ = self.limiter.pay(n) => {}
+                    }
+                    // Waiting for our own limit is not silence.
+                    heard = Instant::now();
                     self.fetched.fetch_add(n, Relaxed);
-                    *self.last_byte.lock().unwrap() = now;
+                    *self.last_byte.lock().unwrap() = heard;
                     mark_bytes += n;
                     match self.take(c, b).await {
                         Ok(true) => {}
                         Ok(false) => return Outcome::Over,
                         Err(()) => return Outcome::Again,
-                    }
-                    tokio::select! {
-                        _ = over.cancelled() => {}
-                        _ = self.limiter.pay(n) => {}
                     }
                 }
             }
@@ -1625,10 +1634,13 @@ impl Engine {
                 Ok(Ok(Some(b))) => {
                     let n = b.len() as u64;
                     src.on_bytes(n);
+                    tokio::select! {
+                        _ = over.cancelled() => return,
+                        _ = self.limiter.pay(n) => {}
+                    }
                     self.fetched.fetch_add(n, Relaxed);
                     *self.last_byte.lock().unwrap() = Instant::now();
                     got.extend_from_slice(&b[..b.len().min(len - got.len())]);
-                    self.limiter.pay(n).await;
                 }
                 _ => return self.trouble(&src, generation, Trouble::Cut, over).await,
             }
@@ -2109,29 +2121,64 @@ impl Engine {
 
 // -------------------------------------------------------------- speed limit
 
-struct Limiter {
-    rate: Option<f64>,
+/// Keeps the total speed under a limit. It can be shared by many downloads and
+/// changed while they run.
+#[derive(Debug)]
+pub struct Limiter {
+    /// Bytes per second. 0: no limit.
+    rate: AtomicU64,
     next: Mutex<Instant>,
 }
 
 impl Limiter {
-    fn new(rate: Option<u64>) -> Self {
-        Limiter {
-            rate: rate.map(|r| r.max(1024) as f64),
+    pub fn new(rate: Option<u64>) -> Self {
+        let l = Limiter {
+            rate: AtomicU64::new(0),
             next: Mutex::new(Instant::now()),
-        }
+        };
+        l.set(rate);
+        l
     }
+
+    /// Bytes per second. Works at once, also for running downloads.
+    pub fn set(&self, rate: Option<u64>) {
+        self.rate
+            .store(rate.map_or(0, |r| r.max(1024)), Relaxed);
+        *self.next.lock().unwrap() = Instant::now();
+    }
+
+    fn of(opts: &Options) -> Arc<Self> {
+        opts.limiter
+            .clone()
+            .unwrap_or_else(|| Arc::new(Limiter::new(opts.limit)))
+    }
+
+    /// The limit is holding somebody back right now.
+    fn is_busy(&self) -> bool {
+        self.rate.load(Relaxed) > 0 && *self.next.lock().unwrap() > Instant::now()
+    }
+
     /// Pay for bytes already received; the pause slows the sender down.
     async fn pay(&self, n: u64) {
-        let Some(rate) = self.rate else { return };
+        let rate = self.rate.load(Relaxed);
+        if rate == 0 {
+            return;
+        }
         let until = {
             let mut next = self.next.lock().unwrap();
             let now = Instant::now();
             *next = (*next).max(now - Duration::from_millis(100))
-                + Duration::from_secs_f64(n as f64 / rate);
+                + Duration::from_secs_f64(n as f64 / rate as f64);
             *next
         };
-        tokio::time::sleep_until(until.into()).await;
+        // Short naps, so that a changed limit is noticed soon.
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.rate.load(Relaxed) != rate {
+                return;
+            }
+            tokio::time::sleep(left.min(Duration::from_millis(500))).await;
+        }
     }
 }
 
@@ -2166,7 +2213,7 @@ impl Simple {
         first: Option<Bytes>,
         path: &Path,
     ) -> Result<Finished> {
-        let limiter = Limiter::new(self.opts.limit);
+        let limiter = Limiter::of(&self.opts);
         let mut next = Some((opened, first));
         let mut fetched = 0;
         let mut tries = 0;
@@ -2288,15 +2335,15 @@ impl Simple {
                 return Ok((at, true));
             };
             let n = b.len() as u64;
+            tokio::select! {
+                _ = self.stop.cancelled() => return Err(Error::Cancelled),
+                _ = limiter.pay(n) => {}
+            }
             let p = part.clone();
             spawn_blocking(move || p.write_at(&b, at))
                 .await
                 .map_err(|e| Error::Disk(e.to_string()))??;
             at += n;
-            tokio::select! {
-                _ = self.stop.cancelled() => return Err(Error::Cancelled),
-                _ = limiter.pay(n) => {}
-            }
             if shown.elapsed() > Duration::from_millis(250) {
                 shown = Instant::now();
                 let v = at as f64 / began.elapsed().as_secs_f64();

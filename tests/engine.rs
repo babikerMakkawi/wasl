@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
-use wasl::{Error, Finished, Handle, Job, Options, Phase, download};
+use wasl::{Error, Finished, Handle, Job, Limiter, Options, Phase, download};
 
 const MB: usize = 1 << 20;
 
@@ -220,8 +220,8 @@ async fn temporary_addresses_renew_themselves() {
 async fn expired_link_then_a_new_one_from_another_server() {
     let data = noise(10 * MB, 7);
     let mut r = Rules::new(data.clone());
-    r.rate = Some(MB);
-    r.cut_after = Some(1_500_000);
+    r.rate = Some(MB / 3); // slow enough to still be running when the link dies
+    r.cut_after = Some(400_000);
     let s = Server::start(r).await;
     let d = tempfile::tempdir().unwrap();
     let mut h = download(Job::Get(s.url("link")), opts(d.path()));
@@ -719,6 +719,30 @@ async fn speed_limit_is_kept() {
     assert!((3.0..6.5).contains(&t), "{t}");
 }
 
+/// A window has one speed limit for everything, and it can change at any time.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_limit_for_all_downloads_that_can_change() {
+    let data = noise(4 * MB, 31);
+    let s = Server::start(Rules::new(data.clone())).await;
+    let d = tempfile::tempdir().unwrap();
+    let limiter = Arc::new(Limiter::new(Some(MB as u64)));
+    let mut o = opts(d.path());
+    o.limiter = Some(limiter.clone());
+    let t = Instant::now();
+    let a = download(Job::Get(s.url("a.bin")), o.clone());
+    let b = download(Job::Get(s.url("b.bin")), o);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let so_far = a.progress.borrow().received + b.progress.borrow().received;
+    assert!(
+        (MB as u64..5 * MB as u64).contains(&so_far),
+        "together they must keep 1 MB/s, got {so_far} in 3 s"
+    );
+    limiter.set(None);
+    same(&finish(a).await.unwrap(), &data);
+    same(&finish(b).await.unwrap(), &data);
+    assert!(t.elapsed() < Duration::from_secs(6), "{:?}", t.elapsed());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn more_connections_only_where_they_help() {
     let data = noise(24 * MB, 29);
@@ -778,39 +802,53 @@ async fn total_chaos() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(4);
+    // Each seed has its own server and folder, so a few can run side by side.
+    let room = Arc::new(tokio::sync::Semaphore::new(6));
+    let mut all = tokio::task::JoinSet::new();
     for seed in 0..seeds {
-        let data = noise(6 * MB + seed as usize * 77_777, 100 + seed);
-        let mut r = Rules::new(data.clone());
-        r.cut_after = Some(200_000 + seed as usize * 90_000);
-        r.fail_every = Some((3 + seed % 4, if seed % 2 == 0 { 500 } else { 502 }));
-        r.hang = vec![4 + seed, 9];
-        r.rotating_etag = seed % 3 == 0;
-        r.uses_per_token = Some(2 + seed % 5);
-        r.rate = Some(3 * MB);
-        let s = Server::start(r).await;
-        let d = tempfile::tempdir().unwrap();
-        let mut rounds = 0;
-        let f = loop {
-            rounds += 1;
-            assert!(rounds < 30, "seed {seed}: no end");
-            let mut o = opts(d.path());
-            o.silence_timeout = Duration::from_secs(2);
-            o.longest_pause = Duration::from_millis(600);
-            let h = download(Job::Get(s.url("link")), o);
-            let stop = h.stopper();
-            if rounds < 4 {
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(400 + 150 * (seed % 5))).await;
-                    stop.cancel();
-                });
-            }
-            match finish(h).await {
-                Ok(f) => break f,
-                Err(Error::Cancelled) => {}
-                Err(e) => panic!("seed {seed}: {e}"),
-            }
-        };
-        same(&f, &data);
-        assert_eq!(leftovers(d.path()).len(), 1, "seed {seed}");
+        let room = room.clone();
+        all.spawn(async move {
+            let _turn = room.acquire().await.unwrap();
+            chaos(seed).await;
+        });
     }
+    while let Some(r) = all.join_next().await {
+        r.unwrap();
+    }
+}
+
+async fn chaos(seed: u64) {
+    let data = noise(6 * MB + seed as usize * 77_777, 100 + seed);
+    let mut r = Rules::new(data.clone());
+    r.cut_after = Some(200_000 + seed as usize * 90_000);
+    r.fail_every = Some((3 + seed % 4, if seed % 2 == 0 { 500 } else { 502 }));
+    r.hang = vec![4 + seed, 9];
+    r.rotating_etag = seed % 3 == 0;
+    r.uses_per_token = Some(2 + seed % 5);
+    r.rate = Some(3 * MB);
+    let s = Server::start(r).await;
+    let d = tempfile::tempdir().unwrap();
+    let mut rounds = 0;
+    let f = loop {
+        rounds += 1;
+        assert!(rounds < 30, "seed {seed}: no end");
+        let mut o = opts(d.path());
+        o.silence_timeout = Duration::from_secs(2);
+        o.longest_pause = Duration::from_millis(600);
+        let h = download(Job::Get(s.url("link")), o);
+        let stop = h.stopper();
+        if rounds < 4 {
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(400 + 150 * (seed % 5))).await;
+                stop.cancel();
+            });
+        }
+        match finish(h).await {
+            Ok(f) => break f,
+            Err(Error::Cancelled) => {}
+            Err(e) => panic!("seed {seed}: {e}"),
+        }
+    };
+    same(&f, &data);
+    assert_eq!(leftovers(d.path()).len(), 1, "seed {seed}");
 }

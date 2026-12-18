@@ -10,5 +10,5 @@ pub mod sources;
 pub mod storage;
 pub mod tuner;
 
-pub use engine::{Finished, Handle, Job, Options, Phase, Progress, download};
+pub use engine::{Finished, Handle, Job, Limiter, Options, Phase, Progress, download};
 pub use error::{Error, Result};
