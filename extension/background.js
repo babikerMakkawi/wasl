@@ -1,4 +1,4 @@
-import { NOT_HERE, add, asker, judge, leftAlone, meant, nameOf, shown } from "./media.js";
+import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./media.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
 
 const HOST = "com.wasl.host";
@@ -283,14 +283,17 @@ const filmOf = (tab) => chrome.tabs.sendMessage(tab, { do: "film" }).catch(() =>
 /** The button on videos: scripts in every page, unless it is switched off. */
 async function useButton() {
   const there = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
-  const ids = there.filter((i) => i === "player" || i === "tap");
+  const ids = there.filter((i) => ["player", "tap", "keep", "keep-page"].includes(i));
   if (ids.length) await chrome.scripting.unregisterContentScripts({ ids });
   if (!(await settings()).button) return;
-  const without = NOT_HERE.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
-  const everywhere = { matches: ["http://*/*", "https://*/*"], excludeMatches: without, allFrames: true, runAt: "document_start" };
+  const played = PLAYED.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
+  const always = { allFrames: true, runAt: "document_start" };
+  const everywhere = { ...always, matches: ["http://*/*", "https://*/*"] };
   await chrome.scripting.registerContentScripts([
     { ...everywhere, id: "player", js: ["lists.js", "player.js"] },
-    { ...everywhere, id: "tap", js: ["tap.js"], world: "MAIN" },
+    { ...everywhere, id: "tap", js: ["tap.js"], world: "MAIN", excludeMatches: played },
+    { ...always, matches: played, id: "keep", js: ["keep.js"], world: "MAIN" },
+    { ...always, matches: played, id: "keep-page", js: ["keep-page.js"] },
   ]);
 }
 // The browser should remember both scripts. Should it not, they come back.
@@ -303,11 +306,97 @@ chrome.storage.onChanged.addListener((c, where) => {
   if (where === "local" && c.button) useButton();
 });
 
+// ---- films without any file: kept while they play, see keep.js
+/** Somebody pressed the button. The page loads again, and may then speak to Wasl. */
+async function orderKeep(m, from) {
+  if (!(m.seconds > 0)) return { say: "video_live_stream" };
+  if (!(await jobs.hello())) return { say: "video_missing" };
+  const order = { page: String(m.page), at: Date.now() };
+  await chrome.storage.session.set({ [`keep-${from.tab.id}-${from.frameId}`]: order });
+  return { say: "keep_start" };
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "keep" || !port.sender.tab) return;
+  const { tab, frameId, url } = port.sender;
+  const id = crypto.randomUUID();
+  const early = [];
+  const expected = []; // what to do with the next answers of Wasl, in their order
+  let host = null;
+  let clock;
+  let finished = false;
+  const end = (say) => {
+    port.postMessage({ say });
+    close();
+  };
+  /** Nobody needs the pieces any more, unless Wasl has taken the film. */
+  function close() {
+    clearInterval(clock);
+    if (!host) return;
+    const old = host;
+    host = null;
+    if (finished) return old.disconnect();
+    old.postMessage({ do: "forget", id });
+    expected.push(() => old.disconnect());
+  }
+  let written = 0;
+  function go(m) {
+    if (!host) return;
+    if (m.part) {
+      host.postMessage({ do: "keep", id, part: m.part, data: m.data });
+      expected.push((a) => {
+        if (a.answer !== "ok") return end(`video_${a.code}`);
+        written += (m.data.length / 4) * 3;
+        port.postMessage({ done: written });
+      });
+    } else if (m.whole) {
+      const { seconds, picture, sound } = m.whole;
+      const kept = { id, picture, sound };
+      host.postMessage({ do: "check", ...kept, seconds });
+      expected.push(async (a) => {
+        if (a.answer === "missing") return port.postMessage({ again: a.at });
+        if (a.answer !== "ok") return end(a.code === "protected" ? "video_protected" : "keep_failed");
+        const page = { title: (await chrome.tabs.get(tab.id)).title, url };
+        const place = new URL(url);
+        place.searchParams.delete("t");
+        place.hash = `film-${Math.round(seconds * 1000)}`;
+        const answer = await ask({
+          do: "add",
+          url: place.href,
+          referrer: url,
+          user_agent: navigator.userAgent,
+          name: nameOf({ kind: "parts" }, page),
+          seconds,
+          kept,
+        }).catch(() => null);
+        finished = answer?.answer === "accepted";
+        end(finished ? "video_accepted" : "keep_failed");
+      });
+    }
+  }
+  port.onMessage.addListener((m) => (host ? go(m) : early.push(m)));
+  port.onDisconnect.addListener(close);
+  (async () => {
+    const k = `keep-${tab.id}-${frameId}`;
+    const order = (await chrome.storage.session.get(k))[k];
+    await chrome.storage.session.remove(k);
+    if (!order || order.page !== url.split("#")[0] || Date.now() - order.at > 60_000) return port.disconnect();
+    host = chrome.runtime.connectNative(HOST);
+    host.onMessage.addListener((a) => expected.shift()?.(a));
+    host.onDisconnect.addListener(() => host && end("video_missing"));
+    // Pages that nobody looks at have slow clocks; this one is not a page.
+    clock = setInterval(() => port.postMessage({}), 1000);
+    early.forEach(go);
+  })();
+});
+
 /** What a script inside a page may ask. */
 async function fromPage(m, from) {
   await recalled;
+  // The frame counts, not the tab: such players also sit inside other pages.
+  if (playsOnly(from.url ?? "")) return m.do === "has" ? "played" : m.do === "keep" ? orderKeep(m, from) : null;
   const list = media.get(from.tab.id) ?? [];
-  const one = leftAlone(from.tab.url ?? "") ? null : meant(list, m.src, from.frameId);
+  const one = meant(list, m.src, from.frameId);
   return m.do === "has" ? !!one : grab(one && { from: from.origin, ...one }, from.tab, m);
 }
 
@@ -350,6 +439,7 @@ const jobs = {
     const tab = await chrome.tabs.get(m.tab);
     const page = { title: tab.title, url: tab.url };
     const film = await filmOf(m.tab);
+    if (playsOnly(page.url)) return film?.seconds > 0 ? [{ kind: "played", url: page.url, save: nameOf({ kind: "parts" }, page) }] : [];
     const all = shown(media.get(m.tab) ?? []);
     // The list of the page knows more than the parts that were seen.
     const some = film?.manifest ? all.filter((v) => v.kind === "stream" || v.kind === "file") : all;
@@ -357,6 +447,7 @@ const jobs = {
     return some.map((v) => ({ ...v, save: nameOf(v, page) }));
   },
   async video(m) {
+    if (m.kind === "played") return chrome.tabs.sendMessage(m.tab, { do: "keep" });
     await recalled;
     const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
     return grab(one, await chrome.tabs.get(m.tab), (await filmOf(m.tab)) ?? {});
@@ -371,7 +462,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (from.tab && !from.url?.startsWith(chrome.runtime.getURL(""))) {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
-    if (m.do !== "has" && m.do !== "grab") return;
+    if (!["has", "grab", "keep"].includes(m.do)) return;
     fromPage(m, from).then(reply, () => reply(null));
     return true;
   }

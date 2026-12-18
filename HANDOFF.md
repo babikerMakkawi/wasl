@@ -305,7 +305,24 @@ browser first (18 December 2026, signed out).
 - **YouTube** sends everything through one address with a protocol of its own
   (SABR), tied to proofs that its own player runs in a real browser. There is no
   file to fetch. The only way without breaking that is to keep what the player has
-  received while it plays.
+  received while it plays. The owner chose that, knowing YouTube's terms.
+
+## Twelfth round: kept while it plays
+- **A fresh page.** The button loads the page again, so that nothing is missed and
+  the player can be told that only H.264 and AAC are supported (up to 1080p there).
+- **Moving on**: the film jumps to just before the first missing second. An ad has
+  another length than the film and is left to play.
+- **Two opinions**: the page says when it believes to have all; `wasl::kept` reads
+  the pieces and names the second that is missing. It is then played again.
+- Pieces go from the browser to its messenger, which writes them to
+  `<home>/kept/<id>`. Folders that nobody needs go away after a day.
+- **Measured** (18 December 2026, Big Buck Bunny, nothing saved): 62 seconds of
+  1080p arrived in about 7. After 60 seconds YouTube stops every browser that is
+  driven by a program, with or without Wasl. That was not worked around, so a whole
+  film from YouTube has not been tried by a program; a person has to.
+- A page that nobody has looked at yet loads no video, so the tab has to be seen once.
+- Not built: going on with a half-kept film after its page was closed; choosing a
+  smaller size; showing the progress in Wasl's own window.
 
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other

@@ -224,9 +224,6 @@
   "noVideos": {
     "message": "لا يوجد فيديو بعد. شغّل واحداً ثم انظر هنا."
   },
-  "leftAlone": {
-    "message": "لا يعمل وصل على هذا الموقع."
-  },
   "streamed": {
     "message": "فيديو متدفق"
   },
@@ -268,5 +265,38 @@
   },
   "video_bad_stream": {
     "message": "دعه يعمل قليلاً ثم حاول مجدداً"
+  },
+  "whilePlaying": {
+    "message": "يُحفظ أثناء تشغيله"
+  },
+  "keep_start": {
+    "message": "تُفتح الصفحة من جديد…"
+  },
+  "keep_saving": {
+    "message": "وصل يحفظ هذا الفيديو: $1%"
+  },
+  "keep_waits": {
+    "message": "يُعرض إعلان. يكمل وصل بعده."
+  },
+  "keep_checks": {
+    "message": "يتأكد وصل أن الفيديو كامل…"
+  },
+  "keep_stop": {
+    "message": "إيقاف"
+  },
+  "keep_close": {
+    "message": "إغلاق"
+  },
+  "keep_stopped": {
+    "message": "توقف الحفظ، ولم يُحفظ شيء."
+  },
+  "keep_failed": {
+    "message": "أوقف الموقع هذا الفيديو، فلم يُحفظ."
+  },
+  "keep_format": {
+    "message": "يرسل الموقع صيغة لا يستطيع وصل دمجها."
+  },
+  "video_disk_full": {
+    "message": "القرص ممتلئ تقريباً"
   }
 }

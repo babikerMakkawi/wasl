@@ -49,8 +49,13 @@ Streamed videos (HLS) come in hundreds of small pieces, often with the sound on
 its own. Wasl fetches them side by side, goes on after a pause, and joins them
 into one ordinary MP4. Nothing is encoded again and no other program is needed.
 
-Not possible: copy-protected videos (DRM), live broadcasts before they end, and
-YouTube, whose rules forbid it.
+Not possible: copy-protected videos (DRM), and live broadcasts before they end.
+
+YouTube has no file to fetch. There Wasl keeps what the player receives **while it
+plays**: press the button, the page opens again, and a bar shows how far it is.
+Leave the tab open until then. Nothing is recorded from the screen, so the quality
+is what the site sent. YouTube's terms allow saving only with permission; whether
+you have it is up to you.
 
 Facebook, Instagram and others give their videos no link, and send picture and
 sound apart. Wasl reads the list that the open page carries, or finds the right

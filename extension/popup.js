@@ -1,4 +1,3 @@
-import { leftAlone } from "./media.js";
 import { DEFAULTS, shieldFor } from "./rules.js";
 
 const t = (k) => chrome.i18n.getMessage(k);
@@ -30,6 +29,7 @@ const size = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : `${(n /
 const about = (v) => {
   const place = new URL(v.url).hostname;
   if (v.kind === "film") return `${t("allSizes")} · ${place}`;
+  if (v.kind === "played") return `${t("whilePlaying")} · ${place}`;
   if (v.kind === "parts") return `${t("joined")} · ${place}`;
   if (v.kind === "stream" || v.kind === "dash") return `${t("streamed")} · ${place}`;
   return [v.size > 0 && size(v.size), place].filter(Boolean).join(" · ");
@@ -51,7 +51,7 @@ function row(v) {
     facts.textContent = t("sending");
     const a = await chrome.runtime.sendMessage({ do: "video", tab: tab.id, url: v.url, kind: v.kind }).catch(() => null);
     facts.textContent = t(a?.say ?? "video_failed");
-    go.disabled = a?.say === "video_accepted";
+    go.disabled = a?.say === "video_accepted" || a?.say === "keep_start";
   };
   li.append(go);
   return li;
@@ -61,7 +61,7 @@ async function showVideos() {
   const all = host ? ((await chrome.runtime.sendMessage({ do: "videos", tab: tab.id }).catch(() => [])) ?? []) : [];
   const quiet = document.createElement("li");
   quiet.className = "quiet";
-  quiet.textContent = t(host && leftAlone(tab.url) ? "leftAlone" : "noVideos");
+  quiet.textContent = t("noVideos");
   box.replaceChildren(...(all.length ? all.map(row) : [quiet]));
 }
 showVideos();

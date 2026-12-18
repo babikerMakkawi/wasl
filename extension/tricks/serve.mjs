@@ -173,6 +173,95 @@ const social = (port, list) =>
     </script>`,
   );
 
+// ---- a site whose films have no file at all: an ad comes first, the pieces come
+// only when the player gets near them, and some are broken off in the middle.
+const played = (port, path) =>
+  page(
+    "Films of the sea - Played",
+    `<meta itemprop="duration" content="PT0M3.3S">
+    <video id="v" style="width:640px;height:360px;background:#222"></video>
+    <script type="module">
+      const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+      const load = async (n) => new Uint8Array(await (await fetch("http://127.0.0.1:${port}/social/" + n + ".mp4?film=1")).arrayBuffer());
+      const files = { picture: await load("only-picture"), sound: await load("only-sound") };
+      const types = { picture: 'video/mp4; codecs="avc1.42E01E"', sound: 'audio/mp4; codecs="mp4a.40.2"' };
+      window.takes = ["video/webm; codecs=vp9", types.picture].map((t) => MediaSource.isTypeSupported(t));
+      /** The beginning, and the pieces with their times. */
+      const cut = (b, clock) => {
+        const d = new DataView(b.buffer), all = [];
+        const name = (at) => String.fromCharCode(...b.subarray(at + 4, at + 8));
+        let first = 0;
+        for (let at = 0; at < b.length; at += d.getUint32(at)) {
+          if (name(at) !== "moof") continue;
+          first ||= at;
+          let t = at;
+          while (name(t) !== "tfdt") t++;
+          const from = (b[t + 8] ? Number(d.getBigUint64(t + 12)) : d.getUint32(t + 12)) / clock;
+          all.push({ from, b: b.subarray(at, at + d.getUint32(at) + d.getUint32(at + d.getUint32(at))) });
+        }
+        all.forEach((p, i) => (p.to = all[i + 1]?.from ?? 99));
+        return { start: b.subarray(0, first), all };
+      };
+      const clock = (b) => { let t = 0; while (String.fromCharCode(...b.subarray(t, t + 4)) !== "mdhd") t++; return new DataView(b.buffer).getUint32(t + (b[t + 4] ? 24 : 16)); };
+      const quiet = (s) => s.updating ? new Promise((r) => s.addEventListener("updateend", r, { once: true })) : 0;
+      const open = async () => {
+        const m = new MediaSource();
+        v.src = URL.createObjectURL(m);
+        await new Promise((r) => (m.onsourceopen = r));
+        return [m, Object.fromEntries(["picture", "sound"].map((k) => [k, m.addSourceBuffer(types[k])]))];
+      };
+      // One piece gets lost on its way to Wasl, and nobody says so.
+      let parcels = 0;
+      window.lost = 0;
+      if (${path === "/lossy"}) addEventListener("wasl-kept", (e) => {
+        if (!e.detail.startsWith("v2") || ![5, 6].includes(parcels++)) return;
+        e.stopImmediatePropagation();
+        lost++;
+      }, true);
+      // The ad.
+      let [m, s] = await open();
+      m.duration = 8;
+      for (const k in s) { s[k].appendBuffer(files[k]); await quiet(s[k]); }
+      v.play().catch(() => {});
+      await nap(900);
+      window.adWasMovedTo = v.currentTime;
+      // The film.
+      [m, s] = await open();
+      m.duration = 3.3;
+      v.play().catch(() => {});
+      const parts = {};
+      window.broken = window.loaded = 0;
+      for (const k in s) {
+        parts[k] = cut(files[k], clock(files[k]));
+        s[k].appendBuffer(parts[k].start);
+        await quiet(s[k]);
+      }
+      ${path === "/locked" ? 'v.dispatchEvent(new Event("encrypted"));' : ""}
+      const inside = (b, t) => [...Array(b.length)].some((_, i) => b.start(i) - 0.03 <= t && b.end(i) > t + 0.03);
+      for (;;) {
+        await nap(40);
+        for (const k in s) {
+          const t = v.currentTime;
+          // Nearly nothing in advance, so somebody has to move on.
+          const next = parts[k].all.find((p) => p.to > t && p.from < t + 0.7 && !inside(s[k].buffered, Math.max(p.from, t)));
+          if (!next) continue;
+          const half = next.b.length >> 1;
+          s[k].appendBuffer(next.b.subarray(0, half));
+          await quiet(s[k]);
+          if (k === "picture" && broken < 2) {
+            broken++;
+            await nap(120);
+            s[k].abort();
+            continue;
+          }
+          s[k].appendBuffer(next.b.subarray(half));
+          await quiet(s[k]);
+          loaded++;
+        }
+      }
+    </script>`,
+  );
+
 function answer(host, path, port) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
@@ -183,6 +272,7 @@ function answer(host, path, port) {
     const media = new URL(`../../tests/media/${path.split("/").pop()}`, import.meta.url);
     return ok(readFileSync(media), "video/mp2t", open);
   }
+  if (host === "played.localhost") return ok(played(port, path));
   if (path === "/social/1") return ok(social(port, true));
   if (path === "/social/loose") return ok(social(port, false));
   if (path === "/social-data") return ok("for (;;);" + careful({ data: careful({ film: film(port, 2, 9.5) }) }), "text/javascript");

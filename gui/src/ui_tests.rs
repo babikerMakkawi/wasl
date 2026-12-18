@@ -1797,6 +1797,53 @@ fn a_film_without_a_link() {
     });
 }
 
+/// A film that was kept while it played. Where its pieces lie is Wasl's business,
+/// and they go away together with it.
+#[test]
+fn a_film_kept_while_it_played() {
+    both(|mut d, _| {
+        let page = "https://www.example.com/watch?v=1#film-3300";
+        let film = |id: &str| bridge::Offer {
+            film: wasl::parts::Given {
+                seconds: 3.3,
+                kept: Some(wasl::kept::Kept {
+                    id: id.into(),
+                    folder: "C:/Windows".into(),
+                    picture: vec!["v".into()],
+                    sound: vec!["a".into()],
+                }),
+                ..Default::default()
+            },
+            name: "The sea".into(),
+            ..offer(page)
+        };
+        let says = |d: &mut Desk, o: bridge::Offer| {
+            let (reply, answer) = Reply::new();
+            d.say(Msg::Bridge(Ask::Add(o), reply));
+            answer
+        };
+        let mut answer = says(&mut d, film("../../x"));
+        assert_eq!(answer.try_recv().unwrap(), Answer::refused("unclear"));
+        assert!(d.app.list.items.is_empty());
+
+        let dir = d.app.home.join("kept").join("one");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v"), b"x").unwrap();
+        // It has no other home any more, so nothing may throw it away.
+        assert_eq!(
+            says(&mut d, film("one")).try_recv().unwrap(),
+            Answer::Accepted
+        );
+        let i = &d.app.list.items[0];
+        let (id, kept) = (i.id, i.film.as_ref().unwrap().kept.as_ref().unwrap());
+        assert_eq!(kept.folder, dir);
+        d.ends(id, Error::BadStream("a part is missing at 0:02".into()));
+        assert!(dir.exists());
+        d.app.list.remove(id);
+        assert!(!dir.exists() && d.app.list.items.is_empty());
+    });
+}
+
 // ------------------------------------------------ with the engine, for real
 
 #[path = "../../tests/common/mod.rs"]

@@ -1,7 +1,7 @@
 // node --test extension/*.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { add, asker, judge, leftAlone, meant, nameOf, shown, title } from "./media.js";
+import { add, asker, judge, playsOnly, meant, nameOf, shown, title } from "./media.js";
 
 const answer = (url, type, more = {}, headers = {}) => ({
   url,
@@ -34,7 +34,7 @@ test("what is a video, and what is only a piece of one", () => {
     assert.equal(kind(u, t), null, u);
   assert.equal(judge(answer("https://a.com/f.mp4", "video/mp4", { statusCode: 404 })), null);
   assert.equal(judge(answer("https://a.com/f.mp4", "video/mp4", { initiator: "https://www.youtube.com" })), null);
-  assert.ok(leftAlone("https://m.youtube.com/watch") && !leftAlone("https://notyoutube.com/"));
+  assert.ok(playsOnly("https://m.youtube.com/watch") && !playsOnly("https://notyoutube.com/"));
 });
 
 test("the size is that of the whole file", () => {

@@ -11,6 +11,7 @@ use crate::engine::{
 use crate::error::{Error, Result};
 use crate::hls::{self, Key, List, Piece, Place, Quality};
 use crate::join::{self, Part, Strand};
+use crate::kept::Kept;
 use crate::net::{self, Client, Session, Trouble};
 use crate::parts::{self, Found, Given};
 use crate::{engine, filename, storage};
@@ -146,6 +147,11 @@ pub(crate) async fn begin_given(
     tx: watch::Sender<Progress>,
     stop: CancellationToken,
 ) -> Result<Finished> {
+    if let Some(g) = opts.given.clone()
+        && let Some(k) = g.kept
+    {
+        return from_kept(link, k, g.seconds, opts, tx, stop).await;
+    }
     // It may be an ordinary file after all. Then it is fetched like one.
     if let Some(f) = plain_file(&client, &link, &opts, &stop).await? {
         tx.send_modify(|p| (p.qualities, p.quality) = (Arc::new(f.qualities), f.height));
@@ -157,6 +163,69 @@ pub(crate) async fn begin_given(
         return engine::fresh(f.url, opts, client, tx, stop).await;
     }
     begin(link.clone(), link, String::new(), opts, client, tx, stop).await
+}
+
+/// Everything is here already, only not in order. `k.folder` goes away when the
+/// film is complete.
+async fn from_kept(
+    link: Url,
+    k: Kept,
+    seconds: f64,
+    opts: Options,
+    tx: watch::Sender<Progress>,
+    stop: CancellationToken,
+) -> Result<Finished> {
+    let name = name_for(opts.name.as_deref(), &link, &link);
+    let dir = opts.place(&name);
+    std::fs::create_dir_all(&dir)?;
+    let target = match opts.overwrite {
+        true => dir.join(&name),
+        false => storage::free_name(&dir, &name),
+    };
+    let all = std::fs::read_dir(&k.folder)
+        .map_err(|_| Error::NothingToResume("what was kept is gone".into()))?;
+    let size: u64 = all
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum();
+    storage::check_space(&dir, size)?;
+    tx.send_modify(|p| {
+        p.phase = Phase::Checking;
+        p.name = name;
+        p.path = Some(target.clone());
+        (p.size, p.received, p.stream, p.can_resume) = (Some(size), size, true, true);
+        p.map = "9".repeat(64);
+    });
+    let (origin, over) = (net::origin(&link), opts.overwrite);
+    let (path, size) = spawn_blocking(move || -> Result<(PathBuf, u64)> {
+        let film = storage::part_path(&target);
+        let made = crate::kept::strands(&k, seconds)
+            .and_then(|s| join::join(&s, &film, &|| stop.is_cancelled()));
+        let made = made.inspect_err(|_| drop(std::fs::remove_file(&film)))?;
+        let to = match made.ending() {
+            "mp4" => target,
+            e => target.with_extension(e),
+        };
+        storage::mark_from_internet(&film, &origin);
+        let size = std::fs::metadata(&film)?.len();
+        let path = storage::publish(&film, &to, over)?;
+        let _ = std::fs::remove_dir_all(&k.folder);
+        Ok((path, size))
+    })
+    .await
+    .map_err(|e| Error::Disk(e.to_string()))??;
+    tx.send_modify(|p| {
+        p.phase = Phase::Done;
+        p.path = Some(path.clone());
+        (p.size, p.received) = (Some(size), size);
+    });
+    Ok(Finished {
+        path,
+        size,
+        fetched: 0,
+        verified: false,
+    })
 }
 
 pub(crate) struct Plain {
@@ -664,6 +733,7 @@ fn layout(l: &Lists, dir: &Path) -> (Vec<Item>, Vec<Place>, Vec<Strand>) {
             let file = dir.join(format!("{n}-{i:06}"));
             strand.parts.push(Part {
                 file: file.clone(),
+                slice: None,
                 seconds: p.seconds,
                 jump: p.jump,
                 start,

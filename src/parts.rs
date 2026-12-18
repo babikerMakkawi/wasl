@@ -24,11 +24,13 @@ pub struct Given {
     pub files: Vec<String>,
     /// How long the film is. 0: not known.
     pub seconds: f64,
+    /// It was kept while it played.
+    pub kept: Option<crate::kept::Kept>,
 }
 
 impl Given {
     pub fn is_empty(&self) -> bool {
-        self.manifest.is_none() && self.files.is_empty()
+        self.manifest.is_none() && self.files.is_empty() && self.kept.is_none()
     }
 }
 

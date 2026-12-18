@@ -3,7 +3,7 @@
 //   node extension/tricks/chrome.mjs [folder for pictures]
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nap, start, until } from "./drive.mjs";
@@ -27,7 +27,16 @@ async function test(name, f) {
 }
 
 try {
-  const { id } = await send("Extensions.loadUnpacked", { path: fileURLToPath(new URL("..", import.meta.url)) });
+  let path = fileURLToPath(new URL("..", import.meta.url));
+  // Another Wasl than the installed one, under another name: WASL_HOST=com.wasl.test
+  if (process.env.WASL_HOST) {
+    const copy = join(profile, "extension");
+    cpSync(path, copy, { recursive: true, filter: (f) => !/tricks|\.mjs$/.test(f) });
+    path = copy;
+    const worker = join(copy, "background.js");
+    writeFileSync(worker, readFileSync(worker, "utf8").replace("com.wasl.host", process.env.WASL_HOST));
+  }
+  const { id } = await send("Extensions.loadUnpacked", { path });
   const site = `http://films.localhost:${web.port}/`;
   const ads = async () => (await targets()).filter((t) => t.type === "page" && t.url.includes("ads.localhost"));
 
@@ -222,6 +231,66 @@ try {
         await t.close();
       }
     });
+    await test("a film without any file is kept while it plays", async () => {
+      const page = `http://played.localhost:${web.port}/film`;
+      const t = await Tab.at(page);
+      const press = async () => {
+        await until("the film", () => t.run("window.loaded > 0"));
+        for (const x of [300, 306]) {
+          await t.move(x, 250);
+          await nap(600);
+        }
+        const [x, y] = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+        await t.click(x, y);
+      };
+      await until("the player", () => t.run("!!window.takes"));
+      assert.deepEqual(await t.run("takes"), [true, true], "nothing changes before somebody asks");
+      // The page alone cannot begin it, whatever it writes down.
+      await t.run(`sessionStorage.setItem("wasl-keep", JSON.stringify({ page: location.href, seconds: 3.3, at: Date.now() })); location.reload()`);
+      await nap(1500);
+      assert.ok(!existsSync(join(profile, "wasl", "kept")), "nobody has pressed the button");
+      await t.run("location.reload()");
+      await nap(500);
+      await press();
+      await until("the page opens again for it", () => t.run("window.takes?.[0] === false"));
+      await nap(900);
+      await t.picture("video-kept");
+      const item = await until("the film", async () => {
+        const f = join(profile, "wasl", "state.json");
+        const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
+        return all.find((i) => i.link.startsWith(page) && i.status === "Finished");
+      }, 40_000);
+      assert.equal(item.name, "Films of the sea.mp4");
+      const bytes = readFileSync(item.path).toString("latin1");
+      assert.equal(bytes.split("mdhd").length - 1, 2, "picture and sound");
+      const [broken, ad, quiet] = await t.run("[broken, adWasMovedTo, v.muted]");
+      assert.ok(broken === 2 && ad < 2, `broken ${broken}, the ad was at ${ad}`);
+      assert.equal(quiet, false, "its sound is on again");
+      assert.deepEqual(readdirSync(join(profile, "wasl", "kept")), [], "nothing is left behind");
+      await t.close();
+      // Wasl misses what did not arrive, and has it played again.
+      const lossy = `http://played.localhost:${web.port}/lossy`;
+      const second = await Tab.at(lossy);
+      await until("the film", () => second.run("window.loaded > 0"));
+      assert.deepEqual(await ask({ do: "video", tab: await tabOf(lossy), kind: "played", url: lossy }), { say: "keep_start" });
+      const other = await until("the second film", async () => {
+        const all = JSON.parse(readFileSync(join(profile, "wasl", "state.json"))).list.items;
+        return all.find((i) => i.link.startsWith(lossy) && i.status === "Finished");
+      }, 40_000);
+      assert.equal(await second.run("lost"), 2);
+      const parts = (f) => readFileSync(f).toString("latin1").split("mdhd").length - 1;
+      assert.ok(parts(other.path) === 2 && Math.abs(other.size - item.size) < 2000, `${other.size} and ${item.size}`);
+      await second.close();
+      const locked = await Tab.at(`http://played.localhost:${web.port}/locked`);
+      await until("the player", () => locked.run("window.broken > 0"));
+      const tab = await tabOf(`http://played.localhost:${web.port}/locked`);
+      const [row] = await ask({ do: "videos", tab });
+      assert.deepEqual([row.kind, row.save], ["played", "Films of the sea"]);
+      assert.deepEqual(await ask({ do: "video", tab, kind: "played", url: row.url }), { say: "keep_start" });
+      await nap(3500);
+      assert.deepEqual(readdirSync(join(profile, "wasl", "kept")), [], "what is protected is not kept");
+      await locked.close();
+    });
     await test("a protected video is refused in plain words", async () => {
       const page = `http://films.localhost:${web.port}/watch-drm`;
       const film = await Tab.at(page);
@@ -229,7 +298,7 @@ try {
       const tab = await tabOf(page);
       const url = `http://127.0.0.1:${web.port}/stream/drm.m3u8`;
       await until("the video", async () => (await ask({ do: "videos", tab })).length);
-      assert.deepEqual(await ask({ do: "video", tab, url }), { say: "video_protected" });
+      assert.deepEqual(await ask({ do: "video", tab, url, kind: "stream" }), { say: "video_protected" });
       assert.ok(!inWasl(url));
       await film.close();
     });

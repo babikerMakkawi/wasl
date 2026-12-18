@@ -1,8 +1,11 @@
 // What plays in a page, judged by what the page loads. No browser calls here, so
 // this file can be tested with plain Node (see media.test.mjs).
 
-/** Wasl leaves these alone: their stores and terms do not allow it. */
-export const NOT_HERE = ["youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com"];
+/**
+ * No file to fetch here: the video comes only into the player. What it gets can be
+ * kept while it plays (keep.js). The last one is our own page for tests.
+ */
+export const PLAYED = ["youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "played.localhost"];
 
 const hostOf = (u) => {
   try {
@@ -11,7 +14,7 @@ const hostOf = (u) => {
     return "";
   }
 };
-export const leftAlone = (u) => NOT_HERE.some((h) => hostOf(u) === h || hostOf(u).endsWith(`.${h}`));
+export const playsOnly = (u) => PLAYED.some((h) => hostOf(u) === h || hostOf(u).endsWith(`.${h}`));
 
 const SMALLEST = 200 * 1024;
 const MEDIA = /^(mp4|m4v|mkv|webm|mov|avi|flv|wmv|mpg|mpeg|ogv|3gp|mp3|m4a|aac|ogg|oga|opus|flac|wav|wma)$/;
@@ -48,7 +51,7 @@ function given(r) {
  */
 export function judge(r) {
   if (r.method !== "GET" || r.statusCode < 200 || r.statusCode > 206) return null;
-  if (!/^https?:/.test(r.url) || leftAlone(r.url) || leftAlone(r.initiator ?? "")) return null;
+  if (!/^https?:/.test(r.url) || playsOnly(r.url) || playsOnly(r.initiator ?? "")) return null;
   const type = header(r, "content-type").split(";")[0].trim().toLowerCase();
   const end = ending(r.url);
   const one = { url: r.url, type, size: -1, name: "", part: false };

@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 pub struct Part {
     pub file: PathBuf,
+    /// Only these bytes of the file.
+    pub slice: Option<(u64, u64)>,
     pub seconds: f64,
     /// Counts the breaks in time before it.
     pub jump: u32,
@@ -19,6 +21,20 @@ pub struct Part {
     pub start: Option<usize>,
     /// Where it began in the file it was cut from.
     pub origin: u64,
+}
+
+impl Part {
+    fn bytes(&self) -> std::io::Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some((from, to)) = self.slice else {
+            return std::fs::read(&self.file);
+        };
+        let mut f = std::fs::File::open(&self.file)?;
+        let mut b = vec![0; to.saturating_sub(from) as usize];
+        f.seek(SeekFrom::Start(from))?;
+        f.read_exact(&mut b)?;
+        Ok(b)
+    }
 }
 
 /// Pieces that follow each other: the film, or only its sound.
@@ -143,7 +159,7 @@ fn seconds(u: &Unit, ticks: i64) -> f64 {
 /// When this piece begins and ends, by its own clock.
 fn times(s: &Strand, i: usize) -> Result<Option<(f64, f64)>> {
     let part = &s.parts[i];
-    let b = std::fs::read(&part.file)?;
+    let b = part.bytes()?;
     let mut feed = Feed::of(&b, part)?;
     let mut units = vec![];
     feed.read(s, part, &b, &mut units)?;
@@ -228,7 +244,7 @@ pub fn join(strands: &[Strand], to: &Path, stop: &dyn Fn() -> bool) -> Result<Ma
                 if stop() {
                     return Err(Error::Cancelled);
                 }
-                out.write_all(&std::fs::read(&p.file)?)?;
+                out.write_all(&p.bytes()?)?;
             }
             done(out)?;
             Ok(Made::Ts)
@@ -244,7 +260,7 @@ fn done(out: BufWriter<std::fs::File>) -> Result<()> {
 
 fn is_ts(s: &Strand) -> Result<bool> {
     Ok(match s.parts.first().filter(|p| p.start.is_none()) {
-        Some(p) => std::fs::read(&p.file)?.first() == Some(&0x47),
+        Some(p) => p.bytes()?.first() == Some(&0x47),
         None => false,
     })
 }
@@ -301,7 +317,7 @@ fn into_mp4(strands: &[Strand], to: &Path, stop: &dyn Fn() -> bool) -> Result<Ma
             (true, _) => Some(Kind::Audio),
         };
         let part = &r.strand.parts[r.next];
-        let b = std::fs::read(&part.file)?;
+        let b = part.bytes()?;
         let mut units = vec![];
         let mut feed = match r.feed.take() {
             Some(f) => f,
@@ -394,6 +410,7 @@ mod tests {
     fn strand(names: &[&str]) -> Strand {
         let part = |n: &&str| Part {
             file: media(n),
+            slice: None,
             seconds: 2.0,
             jump: 0,
             start: None,
@@ -476,6 +493,7 @@ mod tests {
         let s = || Strand {
             parts: vec![Part {
                 file: b.clone(),
+                slice: None,
                 seconds: 8.0,
                 jump: 0,
                 start: Some(0),

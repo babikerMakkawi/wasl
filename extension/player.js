@@ -43,9 +43,21 @@
     return all.sort((a, b) => area(b) - area(a))[0] ?? null;
   }
   chrome.runtime.onMessage.addListener((m, from, reply) => {
-    const v = m.do === "film" ? main() : null;
-    if (v) reply(film(v)); // other frames may have one
+    const v = m.do === "film" || m.do === "keep" ? main() : null;
+    if (!v) return; // other frames may have one
+    if (m.do === "film") return void reply(film(v));
+    keepIt(v).then(reply);
+    return true;
   });
+  /** Nothing to fetch: the page starts again, and is kept while it plays. */
+  async function keepIt(v) {
+    const page = location.href.split("#")[0];
+    const a = await ask({ do: "keep", page, seconds: film(v).seconds });
+    if (a?.say !== "keep_start") return a;
+    sessionStorage.setItem("wasl-keep", JSON.stringify({ page, seconds: film(v).seconds, at: Date.now() }));
+    setTimeout(() => location.reload(), 300);
+    return a;
+  }
 
   // ---- the button
   let box, button, video, hide, knows;
@@ -80,7 +92,7 @@
     e.stopPropagation();
     if (!e.isTrusted) return; // only a person presses it
     say("sending");
-    const a = await ask({ do: "grab", ...film(video) });
+    const a = knows.yes === "played" ? await keepIt(video) : await ask({ do: "grab", ...film(video) });
     say(a?.say ?? "video_failed");
     clearTimeout(hide);
     hide = setTimeout(away, 3500);
@@ -103,7 +115,7 @@
     "mousemove",
     async (e) => {
       const now = Date.now();
-      if (!e.isTrusted || now - last < 150) return;
+      if (!e.isTrusted || now - last < 150 || globalThis.waslKeeping) return;
       last = now;
       if (box && e.composedPath().includes(box)) return void clearTimeout(hide);
       const v = under(e.clientX, e.clientY);

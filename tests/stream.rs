@@ -640,7 +640,7 @@ async fn no_way_into_the_home_network() {
         o.given = Some(wasl::parts::Given {
             files: vec!["http://127.0.0.1:9/x.mp4".into()],
             manifest,
-            seconds: 0.0,
+            ..Default::default()
         });
         let r = get("https://films.example/watch".into(), o.clone()).await;
         let e = r.unwrap_err();
@@ -670,6 +670,7 @@ async fn what_plays_everywhere_comes_first() {
             manifest,
             files: files.iter().map(|f| s.url(f)).collect(),
             seconds,
+            kept: None,
         })
     };
     // Our own joined film is such an ordinary file.
@@ -717,4 +718,42 @@ async fn what_plays_everywhere_comes_first() {
     assert!(fetch(list(100), Some(100)).await.0);
     assert!(fetch(list(1080), None).await.0);
     assert!(!fetch(list(100), Some(80)).await.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kept_while_it_played() {
+    let d = tempfile::tempdir().unwrap();
+    let folder = d.path().join("kept");
+    let keep = |name: &str, b: &[u8]| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), b).unwrap();
+    };
+    let to = d.path().join("films");
+    let mut o = opts(&to);
+    o.name = Some("A film: فيلم".into());
+    let given = |seconds: f64| {
+        Some(wasl::parts::Given {
+            seconds,
+            kept: Some(wasl::kept::Kept {
+                id: "x".into(),
+                folder: folder.clone(),
+                picture: vec!["v".into()],
+                sound: vec!["a".into()],
+            }),
+            ..Default::default()
+        })
+    };
+    keep("v", &media("only-picture.mp4"));
+    keep("a", &media("only-sound.mp4"));
+    // Not all of it came: no film, and what was kept stays.
+    o.given = given(60.0);
+    let link = "https://www.example.com/watch?v=1";
+    let e = get(link.into(), o.clone()).await.unwrap_err();
+    assert!(e.code() == "bad_stream" && folder.exists(), "{e}");
+    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0);
+    o.given = given(3.3);
+    let f = get(link.into(), o).await.unwrap();
+    assert_eq!(f.path.file_name().unwrap(), "A film_ فيلم.mp4");
+    assert!(samples(&f.path).len() == 2 && !folder.exists());
+    only_the_film(&to, &f);
 }

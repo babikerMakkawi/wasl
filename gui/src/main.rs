@@ -9,6 +9,7 @@ mod cinema;
 mod dots;
 mod frame;
 mod i18n;
+mod keep;
 mod list;
 mod look;
 mod picker;
@@ -492,6 +493,11 @@ impl App {
     fn open(home: PathBuf) -> (Self, Task<Msg>) {
         let (settings, mut list) = store::load(&home);
         list.wake_up(settings.resume_on_start);
+        let kept = list
+            .items
+            .iter()
+            .filter_map(|i| i.film.as_ref()?.kept.as_ref());
+        keep::tidy(&home, &kept.map(|k| k.folder.as_path()).collect::<Vec<_>>());
         let mut app = App {
             limiter: Arc::new(Limiter::new(None)),
             own_limits: HashMap::new(),
@@ -808,6 +814,19 @@ impl App {
             reply.send(Answer::refused("closing"));
             return Task::none();
         }
+        let mut film = o.film.clone();
+        if let Some(k) = &mut film.kept {
+            // Where it lies is our business, not the browser's.
+            match keep::folder(&self.home, &k.id) {
+                Some(dir) => k.folder = dir,
+                None => {
+                    reply.send(Answer::refused("unclear"));
+                    return Task::none();
+                }
+            }
+        }
+        // All of it is on this disk, and nowhere else: ours from now on.
+        let here = film.kept.is_some();
         let (id, new) = match self.list.with_link(link) {
             Some(i) if matches!(i.status, Status::Running | Status::Queued) => {
                 reply.send(Answer::Accepted); // it is already on its way
@@ -830,8 +849,8 @@ impl App {
                 .filter(|_| !o.name.trim().is_empty())
                 .or(i.title.take());
             i.quality = i.quality.or(quality);
-            if !o.film.is_empty() {
-                i.film = Some(o.film.clone());
+            if !film.is_empty() {
+                i.film = Some(film);
             }
         }
         if new && self.asks_for(true) {
@@ -839,6 +858,9 @@ impl App {
         }
         self.list.start_now(id);
         self.holds.insert(id, (reply, new));
+        if here {
+            self.let_go(id);
+        }
         self.offer.retain(|o| o != link);
         self.filter = Filter::All;
         let late = Task::future(async move {
@@ -1837,6 +1859,10 @@ impl App {
 
             Msg::Bridge(ask, reply) => match ask {
                 Ask::Hello => reply.send(Answer::ok()),
+                // The messenger does these itself.
+                Ask::Keep { .. } | Ask::Check { .. } | Ask::Forget { .. } => {
+                    reply.send(Answer::refused("unclear"))
+                }
                 Ask::Show => {
                     reply.send(Answer::ok());
                     if let Some(w) = self.window {

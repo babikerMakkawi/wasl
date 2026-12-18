@@ -224,9 +224,6 @@
   "noVideos": {
     "message": "No video yet. Start playing one, then look here."
   },
-  "leftAlone": {
-    "message": "Wasl leaves this site alone."
-  },
   "streamed": {
     "message": "Streamed video"
   },
@@ -268,5 +265,38 @@
   },
   "video_bad_stream": {
     "message": "Let it play a moment, then try again"
+  },
+  "whilePlaying": {
+    "message": "Kept while it plays"
+  },
+  "keep_start": {
+    "message": "The page opens again…"
+  },
+  "keep_saving": {
+    "message": "Wasl is keeping this video: $1%"
+  },
+  "keep_waits": {
+    "message": "An ad is playing. Wasl goes on after it."
+  },
+  "keep_checks": {
+    "message": "Looking whether all of it is here…"
+  },
+  "keep_stop": {
+    "message": "Stop"
+  },
+  "keep_close": {
+    "message": "Close"
+  },
+  "keep_stopped": {
+    "message": "Stopped. Nothing was saved."
+  },
+  "keep_failed": {
+    "message": "The site stopped this video, so it was not saved."
+  },
+  "keep_format": {
+    "message": "The site sends only a format that Wasl cannot join."
+  },
+  "video_disk_full": {
+    "message": "The disk is almost full"
   }
 }

@@ -32,6 +32,8 @@ csscolorparser = "0.9"
 # Only to know the hour on the wall.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
+# Pieces of films from the browser.
+base64 = "0.22"
 # Subtitles in old encodings.
 chardetng = "1"
 
@@ -49,7 +51,6 @@ windows-core = "0.58"
 windows-registry = "0.101"
 
 [dev-dependencies]
-base64 = "0.22"
 sha2 = "0.11"
 iced_test = "0.14"
 tempfile = "3"

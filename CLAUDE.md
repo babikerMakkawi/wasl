@@ -37,6 +37,12 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `extension/lists.js` finds such lists in a page's data, `tap.js` (inside the
   page) passes on data that comes later. A browser injects each file only once per
   page, so the two worlds cannot share one.
+- Films with no file at all (YouTube) are kept while they play, on a click only.
+  `extension/keep.js` (inside the page, does nothing without an order) copies what
+  the player gives the browser and moves it on; `keep-page.js` carries it and shows
+  how far it is; `background.js` knows whether a person asked. The messenger writes
+  the pieces itself (`gui/src/keep.rs`), `src/kept.rs` puts them in order and says
+  which second is missing. The film is offered only when it is whole.
 - `src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
   players from unfinished files. A reader's place goes to `Pieces::read_from` (web)
   or the torrent library, so those bytes come first.
@@ -85,6 +91,7 @@ node --test extension/*.test.mjs extension/test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
 CHROME=<brave.exe> node extension/tricks/chrome.mjs   # the same in Brave, which the owner uses
 WASL_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Wasl
+WASL_HOST=com.wasl.test WASL_REAL=1 node extension/tricks/chrome.mjs  # with a new build that is registered under that name, not installed
 node extension/tricks/install.mjs         # install, update, sleep, remove, install again; CHROME and WASL_REAL as above
 node extension/tricks/serve.mjs           # the page of ad tricks, to look at
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list
@@ -107,8 +114,10 @@ wasl-gui --play <link>                    # play it as soon as possible
 - Other servers of a stream hear only from which site it is watched (the site, not
   the page), as browsers tell them too.
 - Copy protection (DRM) is refused, never worked around. The only keys in use are
-  those that the list itself hands out. If a key is refused, stop. YouTube is left
-  alone (`NOT_HERE` in `media.js`).
+  those that the list itself hands out. If a key is refused, stop.
+- Sites in `PLAYED` (`media.js`) are never asked for anything by Wasl: only what
+  their own player receives is kept. Ads play as they are, checks of the site are
+  not worked around. A version for a browser's store has to go without it.
 - Do not add more connections than help; servers must be treated fairly.
 
 - Torrents: never write into files that were there before, never share without

@@ -7,6 +7,7 @@ pub mod filename;
 pub mod hls;
 pub mod join;
 pub mod journal;
+pub mod kept;
 pub mod mp4;
 pub mod net;
 pub mod parts;

@@ -5,7 +5,7 @@
 //!
 //! Nothing here opens a network port, and cookies stay in memory.
 
-use crate::Msg;
+use crate::{Msg, keep};
 use futures::SinkExt;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -40,6 +40,22 @@ pub enum Ask {
     /// A second start with something to open: magnet links, torrent files.
     Open {
         what: Vec<String>,
+    },
+    /// One more piece of a film that plays in the browser. These three are
+    /// answered by the messenger itself, see `keep.rs`.
+    Keep {
+        id: String,
+        part: String,
+        data: String,
+    },
+    /// Is all of it here?
+    Check {
+        #[serde(flatten)]
+        kept: wasl::kept::Kept,
+        seconds: f64,
+    },
+    Forget {
+        id: String,
     },
 }
 
@@ -99,6 +115,10 @@ pub enum Answer {
     /// So many new ones are in the list.
     Added {
         count: usize,
+    },
+    /// This second of a kept film did not come, or not whole.
+    Missing {
+        at: f64,
     },
     /// The browser should go on by itself.
     Refused {
@@ -331,6 +351,9 @@ pub fn host(home: &Path, input: &mut impl Read, output: &mut impl Write) -> io::
         let answer = match serde_json::from_slice::<Ask>(&body) {
             // Files on this computer are nothing for a browser.
             Ok(Ask::Open { .. }) => Answer::refused("unclear"),
+            Ok(Ask::Keep { id, part, data }) => keep::put(home, &id, &part, &data),
+            Ok(Ask::Check { kept, seconds }) => keep::check(home, kept, seconds),
+            Ok(Ask::Forget { id }) => keep::forget(home, &id),
             Ok(a) => pass_on(home, &a),
             Err(_) => Answer::refused("unclear"),
         };
@@ -438,7 +461,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 18] = [
+const FILES: [(&str, &[u8]); 20] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -463,6 +486,11 @@ const FILES: [(&str, &[u8]); 18] = [
     ("player.js", include_bytes!("../../extension/player.js")),
     ("lists.js", include_bytes!("../../extension/lists.js")),
     ("tap.js", include_bytes!("../../extension/tap.js")),
+    ("keep.js", include_bytes!("../../extension/keep.js")),
+    (
+        "keep-page.js",
+        include_bytes!("../../extension/keep-page.js"),
+    ),
     ("finder.js", include_bytes!("../../extension/finder.js")),
     ("collect.js", include_bytes!("../../extension/collect.js")),
     ("links.html", include_bytes!("../../extension/links.html")),

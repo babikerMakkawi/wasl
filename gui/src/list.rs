@@ -562,6 +562,12 @@ impl List {
         if let Some(l) = &i.sharing {
             l.stop.cancel();
         }
+        if let Some(k) = i.film.and_then(|f| f.kept)
+            && k.folder.ends_with(&k.id)
+            && wasl::kept::is_plain(&k.id)
+        {
+            let _ = std::fs::remove_dir_all(&k.folder);
+        }
         self.gone.extend(i.torrent.map(|s| s.hash));
     }
 
