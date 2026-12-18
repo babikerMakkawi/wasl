@@ -1,5 +1,21 @@
 # Wasl: notes for Claude Code
 
+## First run on this PC (do this once, then delete this section)
+The project was copied here from a cloud session, which could not write the
+`.git` and `.github` folders. Restore them:
+```
+git init -b main
+git fetch setup/history.bundle main:main-history
+git reset --soft main-history && git branch -D main-history
+git status            # only CLAUDE.md and setup/ should show as changed
+mkdir .github\workflows && move setup\ci.yml .github\workflows\ci.yml
+del setup\history.bundle && rmdir setup
+```
+Then check the toolchain (`rustup`, Visual Studio Build Tools with C++), run
+`cargo test`, and create the public GitHub repo with `gh repo create`.
+The `.cargo/config.toml` from the cloud only set a Linux-to-Windows linker
+and is not needed here.
+
 Wasl is a download manager written fully in Rust. Windows comes first; the same
 code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 

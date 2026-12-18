@@ -22,6 +22,20 @@ in `gui/`. This file is the plan, so work can continue on the owner's PC.
   handle with a progress channel (four times a second), including the file's
   full `path` and a 64-cell piece map.
 
+## First engine task: start with 8 connections
+`START_CONNECTIONS` in `src/engine.rs` is 4. IDM and aria2 users usually start
+with 8, and in a test on a real 96 MB file aria2 with 8 connections finished in
+0.28 s against Wasl's 0.7 s, so 8 should be faster. Setting it to 8 made four
+tests fail; it was set back to 4 so everything passes:
+- `expired_link_then_a_new_one_from_another_server` and `speed_limit_is_kept`:
+  timing only. The download finishes before the test breaks the link, and the
+  limiter lets a little too much through in the first second with 8 lines.
+  Fix the tests (slower server) and make the limiter count the opening burst.
+- `lying_mirror_is_caught_and_repaired` and
+  `mirrors_and_fingerprint_published_by_the_site`: the mirror got only its
+  160 KB of samples. Find out why a joining mirror gets no work when the main
+  server already has 8 connections; this one may be a real bug.
+
 ## Not done yet
 1. Add `"gui"` to `[workspace] members` in the root `Cargo.toml`.
 2. Write `gui/src/main.rs` (state, update, subscriptions) and the view.

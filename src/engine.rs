@@ -21,7 +21,7 @@ use url::Url;
 
 const BLOCK: usize = 256 * 1024;
 const SAMPLE: u64 = 32 * 1024;
-const START_CONNECTIONS: usize = 8;
+const START_CONNECTIONS: usize = 4;
 /// A resume starts this much early, to compare with what is already here.
 const OVERLAP: u64 = 64 * 1024;
 
