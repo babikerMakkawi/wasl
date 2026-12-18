@@ -47,6 +47,8 @@ pub struct Settings {
     /// Of the player, 0 to 100.
     pub volume: u8,
     pub ask: AskFirst,
+    /// Streamed films: not higher than this many lines. None: the best.
+    pub quality: Option<u32>,
     /// Show the small window for downloads from outside, and its lower half.
     pub small: bool,
     pub details: bool,
@@ -77,6 +79,7 @@ impl Default for Settings {
             search: Default::default(),
             volume: 80,
             ask: AskFirst::default(),
+            quality: None,
             small: true,
             details: true,
             homes: Default::default(),

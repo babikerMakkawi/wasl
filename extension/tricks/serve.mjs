@@ -1,6 +1,7 @@
 // A training ground: the tricks of ad-heavy download pages, rebuilt for tests.
 // Nothing here leaves this computer. `node extension/tricks/serve.mjs [port]`,
 // then open http://films.localhost:8477/ in Chrome.
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
@@ -81,10 +82,53 @@ function main(port) {
   );
 }
 
+// ---- a page that plays a streamed film, the way their players do it: lists and
+// pieces come through a script, and the video itself has no address.
+const LISTS = {
+  "/stream/master.m3u8":
+    "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=180000,RESOLUTION=1920x1080\nhigh.m3u8\n" +
+    "#EXT-X-STREAM-INF:BANDWIDTH=90000,RESOLUTION=256x108\nlow.m3u8\n",
+  "/stream/drm.m3u8":
+    '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x"\n#EXTINF:2,\nseg-001.ts\n#EXT-X-ENDLIST\n',
+};
+LISTS["/stream/high.m3u8"] = LISTS["/stream/low.m3u8"] =
+  "#EXTM3U\n#EXT-X-TARGETDURATION:2\n" +
+  [1.99, 2, 2, 1.98, 0.5].map((s, n) => `#EXTINF:${s},\nseg-00${n + 1}.ts\n`).join("") +
+  "#EXT-X-ENDLIST\n";
+
+const watch = (port, list) =>
+  page(
+    "(2) Old Film, part 1 - Films",
+    `<h1>Old Film</h1><div id="player" style="position:relative;width:720px;height:330px">
+      <video id="v" style="width:720px;height:330px;background:#222"></video>
+      <div style="position:absolute;inset:0" title="controls"></div></div>
+    <script type="module">
+      const get = (p) => fetch("http://127.0.0.1:${port}/stream/" + p).then((r) => r.text());
+      v.src = URL.createObjectURL(new MediaSource());
+      const lines = (t) => t.split("\\n").filter((l) => l && !l.startsWith("#"));
+      let list = await get("${list}");
+      if (list.includes("STREAM-INF")) list = await get(lines(list)[0]);
+      for (const l of lines(list)) await get(l);
+      document.title += " ";
+      window.done = true;
+    </script>`,
+  );
+
 function answer(host, path, port) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
   const to = (url) => [302, { Location: url }, ""];
+  if (path.startsWith("/stream/")) {
+    const open = { "Access-Control-Allow-Origin": "*" };
+    if (LISTS[path]) return ok(LISTS[path], "application/vnd.apple.mpegurl", open);
+    const media = new URL(`../../tests/media/${path.split("/").pop()}`, import.meta.url);
+    return ok(readFileSync(media), "video/mp2t", open);
+  }
+  if (path === "/watch") return ok(watch(port, "master.m3u8"));
+  if (path === "/watch-drm") return ok(watch(port, "drm.m3u8"));
+  if (path === "/plain")
+    return ok(page("Home video - Films", `<video id="v" src="/1080p.mp4" style="width:500px;height:300px"></video>`));
+  if (path === "/1080p.mp4") return ok(Buffer.alloc(3_000_000, 7), "video/mp4");
   if (path.startsWith("/slow/")) return ok(Buffer.alloc(6_000_000, 7), "application/zip");
   if (host === "films.localhost") return path === "/" ? ok(main(port)) : ok(page("Films", `<p>${path}`));
   if (host === "files.localhost")

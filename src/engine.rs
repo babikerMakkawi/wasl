@@ -193,6 +193,8 @@ pub struct Progress {
     /// What each open connection is doing.
     #[serde(skip)]
     pub lanes: Vec<Lane>,
+    /// It comes in pieces that are joined at the end.
+    pub stream: bool,
     /// Streamed films: the sizes there are, and the chosen one in lines.
     #[serde(skip)]
     pub qualities: Arc<Vec<crate::hls::Quality>>,

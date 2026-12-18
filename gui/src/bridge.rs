@@ -53,6 +53,9 @@ pub struct Offer {
     /// As in the Cookie header.
     #[serde(default)]
     pub cookies: String,
+    /// What to call it, if the browser knows better than the link.
+    #[serde(default)]
+    pub name: String,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -430,7 +433,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 14] = [
+const FILES: [(&str, &[u8]); 16] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -451,6 +454,8 @@ const FILES: [(&str, &[u8]); 14] = [
         "_locales/ar/messages.json",
         include_bytes!("../../extension/_locales/ar/messages.json"),
     ),
+    ("media.js", include_bytes!("../../extension/media.js")),
+    ("player.js", include_bytes!("../../extension/player.js")),
     ("finder.js", include_bytes!("../../extension/finder.js")),
     ("collect.js", include_bytes!("../../extension/collect.js")),
     ("links.html", include_bytes!("../../extension/links.html")),
@@ -566,6 +571,7 @@ mod tests {
     #[test]
     fn headers_cannot_be_smuggled_in() {
         let mut o = Offer {
+            name: String::new(),
             url: "https://a.com/x".into(),
             cookies: "a=1; b=2".into(),
             referrer: "https://a.com/\r\nX-Evil: 1".into(),

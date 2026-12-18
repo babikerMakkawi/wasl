@@ -39,6 +39,19 @@ Then a small progress window shows speed, time left, every connection, and a
 speed limit for this download alone. Both windows can be switched off under
 Settings, General. What Wasl cannot get stays in the browser.
 
+### Videos in web pages
+
+When a page plays a video, Wasl's button in the browser shows a number. Click it
+to see the videos, or move the mouse onto the video and press "Download with
+Wasl". You choose the quality in the window that opens.
+
+Streamed videos (HLS) come in hundreds of small pieces, often with the sound on
+its own. Wasl fetches them side by side, goes on after a pause, and joins them
+into one ordinary MP4. Nothing is encoded again and no other program is needed.
+
+Not possible: copy-protected videos (DRM), live broadcasts before they end, and
+YouTube, whose rules forbid it. Streams of the kind DASH are still to come.
+
 ### Watching while it downloads
 
 Films and songs have a "Play" button, also while they download. What you watch is
@@ -169,6 +182,8 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `src/play.rs` | Feeds players from unfinished files |
+| `src/hls.rs`, `src/stream.rs` | Streamed films: their lists, and fetching the pieces |
+| `src/ts.rs`, `src/mp4.rs`, `src/join.rs` | Joining the pieces into one MP4 |
 | `gui/src/bar.rs` | The top bar of the windows |
 | `gui/src/small.rs` | The question before a download, and the small progress window |
 | `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |

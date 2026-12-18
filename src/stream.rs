@@ -473,6 +473,7 @@ async fn go(
         p.name = name;
         p.path = Some(target.clone());
         p.can_resume = true;
+        p.stream = true;
         p.received = here;
         p.resumed_from = here;
         p.size = (guess > here).then_some(guess);
@@ -577,7 +578,15 @@ impl Work {
         loop {
             tokio::select! {
                 done = workers.join_next() => match done {
-                    None => break,
+                    None => {
+                        // A piece may have been handed back after the others
+                        // had gone home.
+                        if result.is_err() || self.queue.lock().unwrap().is_empty() {
+                            break;
+                        }
+                        let me = self.clone();
+                        workers.spawn(async move { me.worker(0).await });
+                    }
                     Some(r) => {
                         let r = r.map_err(|e| Error::Disk(e.to_string())).and_then(|r| r);
                         if let Err(e) = r && result.is_ok() {

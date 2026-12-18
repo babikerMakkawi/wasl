@@ -15,7 +15,7 @@
         --bad: light-dark(#a5492a, #ff9166);
       }
       body {
-        width: 300px;
+        width: 340px;
         margin: 0;
         padding: 16px;
         box-sizing: border-box;
@@ -80,6 +80,55 @@
         opacity: 0.5;
         cursor: default;
       }
+      #videos {
+        list-style: none;
+        margin: 0 0 12px;
+        padding: 0;
+        max-height: 240px;
+        overflow: auto;
+      }
+      #videos li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        margin-bottom: 6px;
+        background: var(--card);
+        border: 1px solid var(--edge);
+        border-radius: 10px;
+      }
+      #videos div {
+        flex: 1;
+        min-width: 0;
+      }
+      #videos b {
+        display: block;
+        text-align: match-parent;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #videos span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      #videos button {
+        width: auto;
+        min-height: 32px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      #videos .quiet {
+        color: var(--muted);
+        font-size: 13px;
+      }
       hr {
         border: 0;
         border-top: 1px solid var(--edge);
@@ -95,6 +144,8 @@
   <body>
     <header><img src="icon.png" alt="" /><span data-t="name"></span></header>
     <div id="state" role="status" data-t="looking"></div>
+    <h2 data-t="videos"></h2>
+    <ul id="videos"></ul>
     <button id="links" data-t="links"></button>
     <label title=""><span data-t="shield"></span><input type="checkbox" id="shield" /></label>
     <hr />
@@ -108,6 +159,7 @@
         <option value="52428800">50 MB</option>
       </select></label
     >
+    <label><span data-t="videoButton"></span><input type="checkbox" id="button" /></label>
     <p data-t="privacy"></p>
     <script type="module" src="popup.js"></script>
   </body>

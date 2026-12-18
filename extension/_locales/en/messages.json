@@ -217,5 +217,53 @@
   },
   "kind_page": {
     "message": "Page"
+  },
+  "videos": {
+    "message": "On this page"
+  },
+  "noVideos": {
+    "message": "No video yet. Start playing one, then look here."
+  },
+  "leftAlone": {
+    "message": "Wasl leaves this site alone."
+  },
+  "streamed": {
+    "message": "Streamed video"
+  },
+  "onlyPart": {
+    "message": "Maybe only picture or only sound"
+  },
+  "dash": {
+    "message": "This kind of stream is not supported yet"
+  },
+  "save": {
+    "message": "Download"
+  },
+  "saveVideo": {
+    "message": "Download with Wasl"
+  },
+  "videoButton": {
+    "message": "Button on videos"
+  },
+  "video_accepted": {
+    "message": "Wasl has it"
+  },
+  "video_protected": {
+    "message": "Copy-protected: cannot be saved"
+  },
+  "video_live_stream": {
+    "message": "Live: wait until it is over"
+  },
+  "video_link_expired": {
+    "message": "Reload the page and try again"
+  },
+  "video_login_required": {
+    "message": "The site wants you to sign in"
+  },
+  "video_missing": {
+    "message": "Wasl was not found"
+  },
+  "video_failed": {
+    "message": "Wasl could not get it"
   }
 }

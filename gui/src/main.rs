@@ -632,6 +632,8 @@ impl App {
             let own = Arc::new(Limiter::below(self.limiter.clone(), kb));
             let mut opts = Options {
                 dir: item.dir.clone(),
+                name: item.title.clone(),
+                quality: item.quality,
                 allow_html: item.allow_html,
                 sha256: item.sha256.clone(),
                 session: item.session.clone(),
@@ -765,6 +767,9 @@ impl App {
             .iter()
             .filter(|l| self.list.add(l, &self.settings.dir).is_some())
             .count();
+        for i in self.list.items.iter_mut().rev().take(n) {
+            i.quality = self.settings.quality;
+        }
         self.offer.retain(|o| !links.contains(o));
         let told = match n {
             0 => return self.say(t.already),
@@ -816,8 +821,14 @@ impl App {
                 None => return Task::none(),
             },
         };
+        let quality = self.settings.quality;
         if let Some(i) = self.list.get_mut(id) {
             i.session = o.session();
+            let name = wasl::filename::sanitize(&o.name);
+            i.title = name
+                .filter(|_| !o.name.trim().is_empty())
+                .or(i.title.take());
+            i.quality = i.quality.or(quality);
         }
         if new && self.asks_for(true) {
             self.ask_about(id);

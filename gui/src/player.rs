@@ -61,6 +61,7 @@ fn natural(s: &str) -> Vec<(String, u64)> {
 pub fn can_play(i: &Item) -> bool {
     let here = match &i.status {
         Status::Finished => true,
+        _ if i.stream => false,
         Status::Problem { .. } => false,
         _ => match &i.live {
             Some(l) => l.progress.view.is_some() || i.torrent.is_some(),

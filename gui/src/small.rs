@@ -15,6 +15,8 @@ use crate::{App, Msg, any_window, bar, frame, prefs};
 use iced::widget::{Column, button, checkbox, column, container, scrollable, space, text};
 use iced::{Fill, Size, Task, window};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use wasl::hls::Quality;
 use wasl::{Phase, storage};
 
 pub const NAME_BOX: &str = "file-name";
@@ -35,6 +37,8 @@ pub enum Do {
     PickDir,
     Dir(Option<PathBuf>),
     Remember(bool),
+    /// Another size of a streamed film. It is also the one for the next films.
+    Quality(u32),
     /// Show or hide the choices for later.
     Later,
     When(When),
@@ -65,6 +69,9 @@ pub struct Question {
     pub clock: u16,
     free: Option<u64>,
     had: Option<Past>,
+    /// Kept here: while it begins again in another size, nobody else knows.
+    qualities: Arc<Vec<Quality>>,
+    quality: u32,
 }
 
 impl Question {
@@ -87,6 +94,8 @@ impl Question {
             when: When::Line,
             clock: 2 * 60,
             had,
+            qualities: Default::default(),
+            quality: 0,
         }
     }
 
@@ -109,6 +118,7 @@ impl Question {
         let mut h = 286.0;
         h += if self.later { 90.0 } else { 0.0 };
         h += if self.had.is_some() { 52.0 } else { 0.0 };
+        h += if self.qualities.len() > 1 { 52.0 } else { 0.0 };
         h + if i.torrent.is_some() { -44.0 } else { 0.0 }
     }
 }
@@ -206,6 +216,14 @@ impl App {
         {
             self.small.watch = None;
         }
+        if let Some(q) = &mut self.small.question
+            && let Some(l) = self.list.get(q.id).and_then(|i| i.live.as_ref())
+            && l.then == list::Then::Keep
+            && !l.progress.qualities.is_empty()
+        {
+            q.qualities = l.progress.qualities.clone();
+            q.quality = l.progress.quality;
+        }
         let zoom = self.settings.looks.zoom as f32 / 100.0;
         let item = |id| self.list.get(id);
         let ask = self.small.question.as_ref().filter(|_| !self.closing);
@@ -291,6 +309,19 @@ impl App {
                 }
                 return self.changed();
             }
+            Do::Quality(height) => {
+                let Some(id) = self.small.question.as_ref().map(|q| q.id) else {
+                    return Task::none();
+                };
+                let best = self
+                    .qualities(id)
+                    .first()
+                    .is_none_or(|q| q.height <= height);
+                let height = (!best).then_some(height);
+                self.settings.quality = height;
+                self.list.choose_quality(id, height);
+                return self.changed();
+            }
             // The rest is typing and choosing.
             what => {
                 let Some(q) = &mut self.small.question else {
@@ -311,6 +342,12 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// The sizes of a streamed film, best first.
+    fn qualities(&self, id: u64) -> Arc<Vec<Quality>> {
+        let q = self.small.question.as_ref().filter(|q| q.id == id);
+        q.map(|q| q.qualities.clone()).unwrap_or_default()
     }
 
     /// "Start", or "keep for later": the question is answered.
@@ -502,6 +539,17 @@ fn question(app: &App, k: Kit) -> El<'_> {
                 .width(Fill)
                 .style(look),
         );
+    }
+
+    if q.qualities.len() > 1 {
+        let names = q.qualities.iter().take(6);
+        let all: Vec<(u32, String)> = names
+            .map(|q| (q.height, format!("{}p", q.height)))
+            .collect();
+        let all: Vec<(u32, &str)> = all.iter().map(|(h, n)| (*h, n.as_str())).collect();
+        let pills = prefs::pills(k, q.quality, &all, |h| Msg::Small(Do::Quality(h)));
+        let parts = vec![muted(k, t.quality), pills];
+        c = c.push(line(k.rtl, parts).spacing(12));
     }
 
     // Where it goes.

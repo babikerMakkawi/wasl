@@ -217,5 +217,53 @@
   },
   "kind_page": {
     "message": "صفحة"
+  },
+  "videos": {
+    "message": "في هذه الصفحة"
+  },
+  "noVideos": {
+    "message": "لا يوجد فيديو بعد. شغّل واحداً ثم انظر هنا."
+  },
+  "leftAlone": {
+    "message": "لا يعمل وصل على هذا الموقع."
+  },
+  "streamed": {
+    "message": "فيديو متدفق"
+  },
+  "onlyPart": {
+    "message": "ربما صورة فقط أو صوت فقط"
+  },
+  "dash": {
+    "message": "هذا النوع من البث غير مدعوم بعد"
+  },
+  "save": {
+    "message": "تنزيل"
+  },
+  "saveVideo": {
+    "message": "تنزيل بواسطة وصل"
+  },
+  "videoButton": {
+    "message": "زر على مقاطع الفيديو"
+  },
+  "video_accepted": {
+    "message": "استلمه وصل"
+  },
+  "video_protected": {
+    "message": "محمي من النسخ: لا يمكن حفظه"
+  },
+  "video_live_stream": {
+    "message": "بث مباشر: انتظر حتى ينتهي"
+  },
+  "video_link_expired": {
+    "message": "أعد تحميل الصفحة ثم حاول مجدداً"
+  },
+  "video_login_required": {
+    "message": "يطلب الموقع تسجيل الدخول"
+  },
+  "video_missing": {
+    "message": "لم يتم العثور على وصل"
+  },
+  "video_failed": {
+    "message": "لم يستطع وصل الحصول عليه"
   }
 }

@@ -1,3 +1,4 @@
+import { NOT_HERE, add, asker, judge, leftAlone, meant, nameOf, shown } from "./media.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
 
 const HOST = "com.wasl.host";
@@ -50,13 +51,14 @@ function ask(message) {
   });
 }
 
-async function offer(url, referrer) {
+async function offer(url, referrer, name) {
   const cookies = await chrome.cookies.getAll({ url }).catch(() => []);
   return {
     url,
     referrer: referrer ?? "",
     user_agent: navigator.userAgent,
     cookies: cookieHeader(cookies),
+    name: name ?? "",
   };
 }
 
@@ -104,7 +106,8 @@ chrome.runtime.onInstalled.addListener(() => {
     contexts: ["page", "selection"],
     documentUrlPatterns: ["http://*/*", "https://*/*"],
   });
-  useShield(); // an update of the extension forgets it
+  useShield(); // an update of the extension forgets them
+  useButton();
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "links") return void scan(tab.id);
@@ -175,8 +178,103 @@ async function caught(tabId) {
   const k = `caught-${tabId}`;
   const n = ((await chrome.storage.session.get({ [k]: 0 }))[k] ?? 0) + 1;
   await chrome.storage.session.set({ [k]: n });
-  await chrome.action.setBadgeBackgroundColor({ color: "#17803d", tabId });
-  await chrome.action.setBadgeText({ text: String(n), tabId }).catch(() => {});
+  await badge(tabId);
+}
+
+/** Videos of the page first, else the ads that were caught. */
+async function badge(tabId) {
+  const k = `caught-${tabId}`;
+  const videos = (media.get(tabId) ?? []).filter((m) => m.kind !== "dash").length;
+  const n = videos || (await chrome.storage.session.get({ [k]: 0 }))[k];
+  await chrome.action.setBadgeBackgroundColor({ color: videos ? "#39ff88" : "#17803d", tabId }).catch(() => {});
+  await chrome.action.setBadgeText({ text: n ? String(n) : "", tabId }).catch(() => {});
+}
+
+// ---- what plays in a page. The browser stops this worker now and then, so the
+// lists are written down, in memory only.
+const media = new Map(); // tab -> list
+const recalled = chrome.storage.session.get({ media: [] }).then((s) => {
+  for (const [t, l] of s.media) if (!media.has(t)) media.set(t, l);
+});
+const writeMedia = () => chrome.storage.session.set({ media: [...media] });
+
+/** Requests of a worker of the page come without a tab. */
+async function tabFor(r) {
+  if (r.tabId >= 0) return r.tabId;
+  if (!r.initiator) return -1;
+  const tabs = await chrome.tabs.query({ url: `${r.initiator}/*` }).catch(() => []);
+  return (tabs.find((t) => t.active) ?? tabs[0])?.id ?? -1;
+}
+
+chrome.webRequest.onResponseStarted.addListener(
+  async (r) => {
+    const found = judge(r);
+    if (!found) return;
+    const now = Date.now();
+    await recalled;
+    const tab = await tabFor(r);
+    if (tab < 0) return;
+    const list = media.get(tab) ?? [];
+    if (!add(list, found, { frame: r.frameId, from: r.initiator ?? "" }, now)) return;
+    media.set(tab, list);
+    writeMedia();
+    await badge(tab);
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other", "object"] },
+  ["responseHeaders"],
+);
+
+async function forget(tab, before) {
+  await recalled;
+  const old = media.get(tab);
+  if (!old) return;
+  const left = old.filter((m) => m.at > before);
+  left.length ? media.set(tab, left) : media.delete(tab);
+  writeMedia();
+  await badge(tab);
+}
+// A new page in this tab. A download leaves the page where it is.
+chrome.webRequest.onResponseStarted.addListener(
+  (r) => {
+    const type = r.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
+    if (/html/.test(type)) forget(r.tabId, r.timeStamp);
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
+  ["responseHeaders"],
+);
+// Some sites change the address without loading a new page.
+chrome.tabs.onUpdated.addListener((tab, change) => {
+  if (change.url) forget(tab, Date.now() - 4000);
+});
+
+async function grab(m, tab) {
+  if (!m) return { say: "video_failed" };
+  const page = { title: tab.title, url: tab.url };
+  const o = await offer(m.url, asker(m, page), nameOf(m, page));
+  const a = await ask({ do: "add", ...o }).catch(() => null);
+  if (!a) return { say: "video_missing" };
+  const key = `video_${a.answer === "refused" ? a.code : a.answer}`;
+  return { say: chrome.i18n.getMessage(key) ? key : "video_failed" };
+}
+
+/** The button on videos: a script in every page, unless it is switched off. */
+async function useButton() {
+  await chrome.scripting.unregisterContentScripts({ ids: ["player"] }).catch(() => {});
+  if (!(await settings()).button) return;
+  const without = NOT_HERE.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
+  const everywhere = { matches: ["http://*/*", "https://*/*"], excludeMatches: without, allFrames: true };
+  await chrome.scripting.registerContentScripts([{ ...everywhere, id: "player", js: ["player.js"], runAt: "document_idle" }]);
+}
+chrome.storage.onChanged.addListener((c, where) => {
+  if (where === "local" && c.button) useButton();
+});
+
+/** What a script inside a page may ask. */
+async function fromPage(m, from) {
+  await recalled;
+  const list = media.get(from.tab.id) ?? [];
+  const one = leftAlone(from.tab.url ?? "") ? null : meant(list, m.src, from.frameId);
+  return m.do === "has" ? !!one : grab(one && { from: from.origin, ...one }, from.tab);
 }
 
 chrome.tabs.onCreated.addListener(async (tab) => {
@@ -196,6 +294,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 chrome.tabs.onRemoved.addListener((id) => {
   wanted.delete(id);
   chrome.storage.session.remove(`caught-${id}`);
+  forget(id, Infinity);
 });
 
 // ---- questions from our own pages, and from the shield
@@ -212,6 +311,17 @@ const jobs = {
     ),
   send: (m) => sendAll(m.items).catch((e) => ({ error: String(e) })),
   shield: (m) => setShield(m.host, m.on).then(() => true),
+  async videos(m) {
+    await recalled;
+    const tab = await chrome.tabs.get(m.tab);
+    const page = { title: tab.title, url: tab.url };
+    return shown(media.get(m.tab) ?? []).map((v) => ({ ...v, save: nameOf(v, page) }));
+  },
+  async video(m) {
+    await recalled;
+    const one = (media.get(m.tab) ?? []).find((v) => v.url === m.url);
+    return grab(one, await chrome.tabs.get(m.tab));
+  },
   async open(m) {
     await setShield(new URL(m.url).hostname, true);
     await chrome.tabs.create({ url: m.url });
@@ -222,7 +332,9 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (from.tab && !from.url?.startsWith(chrome.runtime.getURL(""))) {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
-    return;
+    if (m.do !== "has" && m.do !== "grab") return;
+    fromPage(m, from).then(reply, () => reply(null));
+    return true;
   }
   if (!Object.hasOwn(jobs, m.do)) return;
   jobs[m.do](m).then(reply, () => reply(null));

@@ -1,3 +1,4 @@
+import { leftAlone } from "./media.js";
 import { DEFAULTS, shieldFor } from "./rules.js";
 
 const t = (k) => chrome.i18n.getMessage(k);
@@ -10,12 +11,61 @@ const min = document.getElementById("min");
 const now = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
 on.checked = now.on;
 min.value = String(now.minSize);
+const button = document.getElementById("button");
+button.checked = now.button;
+button.onchange = () => chrome.storage.local.set({ button: button.checked });
 on.onchange = () => chrome.storage.local.set({ on: on.checked });
 min.onchange = () => chrome.storage.local.set({ minSize: Number(min.value) });
 
 // ---- this page
-const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+// popup.html#12 is about tab 12, for tests.
+const asked = Number(location.hash.slice(1));
+const tab = asked
+  ? await chrome.tabs.get(asked)
+  : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
 const host = /^https?:/.test(tab?.url ?? "") ? new URL(tab.url).hostname : null;
+
+// ---- what plays here
+const size = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : `${(n / (1 << 20)).toFixed(1)} MB`);
+const about = (v) => {
+  const place = new URL(v.url).hostname;
+  if (v.kind === "dash") return t("dash");
+  if (v.kind === "stream") return `${t("streamed")} · ${place}`;
+  return [v.part && t("onlyPart"), v.size > 0 && size(v.size), place].filter(Boolean).join(" · ");
+};
+function row(v) {
+  const li = document.createElement("li");
+  const words = document.createElement("div");
+  const name = document.createElement("b");
+  name.textContent = name.title = v.save;
+  name.dir = "auto";
+  const facts = document.createElement("span");
+  facts.textContent = about(v);
+  words.append(name, facts);
+  li.append(words);
+  if (v.kind === "dash") return li;
+  const go = document.createElement("button");
+  go.textContent = t("save");
+  go.onclick = async () => {
+    go.disabled = true;
+    facts.textContent = t("sending");
+    const a = await chrome.runtime.sendMessage({ do: "video", tab: tab.id, url: v.url }).catch(() => null);
+    facts.textContent = t(a?.say ?? "video_failed");
+    go.disabled = a?.say === "video_accepted";
+  };
+  li.append(go);
+  return li;
+}
+async function showVideos() {
+  const box = document.getElementById("videos");
+  const all = host ? ((await chrome.runtime.sendMessage({ do: "videos", tab: tab.id }).catch(() => [])) ?? []) : [];
+  const quiet = document.createElement("li");
+  quiet.className = "quiet";
+  quiet.textContent = t(host && leftAlone(tab.url) ? "leftAlone" : "noVideos");
+  box.replaceChildren(...(all.length ? all.map(row) : [quiet]));
+}
+showVideos();
+
 const links = document.getElementById("links");
 links.disabled = !host;
 links.onclick = async () => {

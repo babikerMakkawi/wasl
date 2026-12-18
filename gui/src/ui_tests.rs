@@ -237,6 +237,9 @@ fn every_problem_has_words_and_a_button() {
         Error::AlreadyRunning,
         Error::NothingToResume("x".into()),
         Error::BadTorrent("x".into()),
+        Error::Protected,
+        Error::LiveStream,
+        Error::BadStream("x".into()),
     ];
     both(|mut d, t| {
         for e in all.clone() {
@@ -245,7 +248,7 @@ fn every_problem_has_words_and_a_button() {
             assert!(!fix.contains("--"), "no command-line advice here: {fix}");
             d.ends(id, e.clone());
             assert!(d.shows(&title) && d.shows(&fix), "{title} / {fix}");
-            let buttons = [t.retry, t.start_over, t.continue_, t.save_page];
+            let buttons = [t.retry, t.start_over, t.continue_, t.save_page, t.remove];
             assert!(buttons.iter().any(|b| d.shows(b)), "{e}: no way out");
             d.say(Msg::Remove(id));
         }
@@ -1678,6 +1681,78 @@ fn the_top_bar() {
         d.comes("film.mkv");
         d.say(Msg::Bar(bar::Of::Ask, bar::Press::Close));
         assert!(!d.asks());
+    });
+}
+
+/// A video from a page: its title, its sizes, and what cannot be saved.
+#[test]
+fn a_streamed_film() {
+    both(|mut d, t| {
+        let url = "https://cdn.example.com/master.m3u8";
+        let says = |d: &mut Desk, o: bridge::Offer| {
+            let (reply, answer) = Reply::new();
+            d.say(Msg::Bridge(Ask::Add(o), reply));
+            answer
+        };
+        let one = bridge::Offer {
+            name: "Old: Film".into(),
+            ..offer(url)
+        };
+        let mut answer = says(&mut d, one.clone());
+        let id = d.app.list.items[0].id;
+        assert_eq!(d.item(id).title.as_deref(), Some("Old_ Film"));
+        let begins = |d: &mut Desk, height: u32| {
+            let quality = |height| wasl::hls::Quality { height, rate: 9 };
+            let p = Progress {
+                phase: Phase::Downloading,
+                name: "Old_ Film.mp4".into(),
+                path: Some(d.dir.path().join("Old_ Film.mp4")),
+                size: Some(900 << 20),
+                received: 5 << 20,
+                can_resume: true,
+                stream: true,
+                qualities: Arc::new([1080, 720, 360].map(quality).to_vec()),
+                quality: height,
+                ..Default::default()
+            };
+            d.say(Msg::Progress(id, p));
+        };
+        begins(&mut d, 1080);
+        assert_eq!(answer.try_recv().unwrap(), Answer::Accepted);
+        assert!(d.pane_shows(Pane::Ask, "720p") && !d.shows(t.play));
+        d.pane_picture(Pane::Ask, "ask-quality");
+        // Smaller, please: it begins again, and the question stays.
+        d.pane_click(Pane::Ask, "720p");
+        assert_eq!(d.item(id).quality, Some(720));
+        d.say(Msg::Small(Do::Name("My film".into())));
+        d.ends(id, Error::Cancelled);
+        assert!(d.item(id).live.is_some() && d.asks());
+        assert!(d.pane_shows(Pane::Ask, "720p") && d.item(id).path.is_none());
+        // Answered before it has a place again: it moves there afterwards.
+        d.pane_click(Pane::Ask, t.start);
+        begins(&mut d, 720);
+        assert!(d.item(id).live.as_ref().unwrap().stop.is_cancelled());
+        let wish = d.item(id).wish.clone().unwrap();
+        assert_eq!(wish.file_name().unwrap(), "My film.mp4");
+        // The next film has this size from the beginning; the best is the best.
+        assert_eq!(d.app.settings.quality, Some(720));
+        let id = d.add("other.m3u8");
+        assert_eq!(d.item(id).quality, Some(720));
+        // Protected: the browser hears it, and nothing stays in the list.
+        let url = "https://cdn.example.com/drm.m3u8";
+        let mut answer = says(&mut d, offer(url));
+        let drm = d.app.list.with_link(url).unwrap().id;
+        d.ends(drm, Error::Protected);
+        assert_eq!(answer.try_recv().unwrap(), Answer::refused("protected"));
+        assert!(d.app.list.with_link(url).is_none());
+        d.ends(id, Error::Protected);
+        d.picture("protected");
+        let (title, _) = i18n::problem(
+            d.app.settings.lang,
+            "protected",
+            "This video is protected by its provider",
+        );
+        assert!(d.shows(&title) && !d.shows(t.retry));
     });
 }
 

@@ -25,6 +25,11 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `src/webseed.rs` is a small peer on 127.0.0.1 that gives `librqbit` pieces from
   web servers (BEP 19). `src/search.rs` asks the search sources; `gui/src/search.rs`
   is its page.
+- `src/stream.rs` downloads streamed films (HLS): each piece is a file in the
+  folder `film.mp4.part`, so `part_path` can be a folder (`storage::wipe_part`).
+  `hls.rs` reads the lists, `ts.rs` and `mp4.rs` the pieces, `join.rs` puts them
+  into one MP4 and keeps picture and sound together. `tests/stream.rs` has its
+  server, `tests/media` real pieces made by VLC and Chrome.
 - `src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
   players from unfinished files. A reader's place goes to `Pieces::read_from` (web)
   or the torrent library, so those bytes come first.
@@ -57,6 +62,9 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   reads them out of a page, `links.js` is the list. `shield.js` runs inside the
   page, `shield-page.js` beside it. `extension/tricks/` is a page with the tricks
   of ad-heavy sites; a new trick gets added there first.
+- `extension/media.js` decides what is a video (no browser calls, tested with
+  Node), `player.js` is the button on videos. One film is one entry: never offer
+  its sizes or pieces.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
 - `HANDOFF.md` has the design decisions and what comes next.
@@ -84,6 +92,11 @@ wasl-gui --play <link>                    # play it as soon as possible
 - Never lose finished pieces. The journal must stay crash-safe.
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
+- Other servers of a stream hear only from which site it is watched (the site, not
+  the page), as browsers tell them too.
+- Copy protection (DRM) is refused, never worked around. The only keys in use are
+  those that the list itself hands out. If a key is refused, stop. YouTube is left
+  alone (`NOT_HERE` in `media.js`).
 - Do not add more connections than help; servers must be treated fairly.
 
 - Torrents: never write into files that were there before, never share without

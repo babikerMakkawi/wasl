@@ -19,6 +19,7 @@ test("which downloads stay in the browser", () => {
   const stays = (x, s = DEFAULTS, p = never) => staysHere(item(x), s, p);
   assert.equal(stays(), null);
   assert.equal(stays({ totalBytes: -1 }), null); // size not known yet
+  assert.equal(stays({ totalBytes: 900, finalUrl: "https://a.com/film.m3u8?x" }), null); // only the list is small
   for (const x of [
     { finalUrl: "blob:https://a.com/1" },
     { finalUrl: "data:text/plain,hi" },

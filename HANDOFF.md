@@ -271,10 +271,26 @@ window's style bits, so snapping, shadow and animations stay. Missing: the snap
 menu that appears when the mouse rests on "maximize"; Windows+Z and dragging to
 an edge do the same. The bar stands on quiet ground because the dots are bright.
 
+## Tenth round: videos in web pages
+The research is in `docs/extension-research.md`; this is what came of it.
+- **Own code for joining.** The crates found were too new, too large, or wanted
+  a newer Rust. What is needed is small: H.264 and AAC out of MPEG-TS, samples
+  of a fragmented MP4 as they are (so any format works there), one MP4 writer.
+- **Checked by others.** Chrome opened a joined piece of Sintel, showed the same
+  pictures as the original at ten places and played it to the end with sound;
+  Windows' engine plays it too. The real stream found what small ones did not:
+  tables longer than a packet, and stretches that are longer than their list
+  says.
+- **A break in time** (ads, for example) moves picture and sound together to
+  where the stretch before it really ended.
+- **One film, one entry.** Lists that follow the first one in the same frame
+  within eight seconds are its sizes and its sound.
+- Other kinds of pictures or sound in MPEG-TS are saved as `.ts`.
+- Only tried with streams on this computer so far, not with real sites.
+
 ## Next
-1. Videos from web pages. The research, with sources and traps, is in
-   `docs/extension-research.md`. In short: a detector for
-   plain media files first, then HLS in the engine, then DASH. No copy-protected streams. The store version must leave YouTube alone.
+1. Videos, part two: DASH (the joiner is ready for it), subtitles of streams,
+   recording live ones, cookies for other servers of a stream.
 2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
 3. Installer and code signing, and a license file. Without one nobody may use

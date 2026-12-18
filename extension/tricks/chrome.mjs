@@ -98,6 +98,9 @@ class Tab {
     for (const type of ["mousePressed", "mouseReleased"])
       await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, this.session);
   }
+  async move(x, y) {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, this.session);
+  }
   async middle(selector) {
     return this.run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   }
@@ -195,6 +198,44 @@ try {
       await list.picture("links-sent");
     });
 
+  await test("videos that play in a page", async () => {
+    const videos = async (tab) => ask({ do: "videos", tab: await tabOf(tab) });
+    const at = (p) => `http://films.localhost:${web.port}${p}`;
+    const film = await Tab.at(at("/watch"));
+    await until("the player", () => film.run("window.done === true"));
+    const found = await until("the video", async () => (await videos(at("/watch"))).length && videos(at("/watch")));
+    // One film: not its sizes, and none of its pieces.
+    assert.deepEqual(found.map((v) => [v.kind, new URL(v.url).pathname, v.save]), [
+      ["stream", "/stream/master.m3u8", "Old Film, part 1"],
+    ]);
+    const tab = await tabOf(at("/watch"));
+    assert.equal(await popup.run(`chrome.action.getBadgeText({ tabId: ${tab} })`), "1");
+    const small = await Tab.at(`chrome-extension://${id}/popup.html#${tab}`);
+    await until("a row in the popup", () => small.run("document.querySelectorAll('#videos li button').length === 1"));
+    assert.equal(await small.run("document.querySelector('#videos b').textContent"), "Old Film, part 1");
+    await small.picture("popup-video");
+    await small.close();
+    const plain = await Tab.at(at("/plain"));
+    const [file] = await until("the file", async () => {
+      const v = await videos(at("/plain"));
+      return v.length && v;
+    });
+    assert.deepEqual([file.kind, file.size, file.save], ["file", 3_000_000, "Home video.mp4"]);
+    // A new page in the same tab has nothing of the old one.
+    await plain.run(`location.href = ${JSON.stringify(at("/about"))}`);
+    await until("an empty list", async () => (await videos(at("/about"))).length === 0);
+    await plain.close();
+
+    // The button, also when the player has its own layer over the video.
+    await film.move(300, 250);
+    await nap(700);
+    await film.move(304, 254);
+    const shown = () => film.run("[...document.documentElement.children].some((e) => e.style.zIndex === '2147483647' && e.style.display === 'block')");
+    await until("the button", shown);
+    await film.picture("video-button");
+    await film.close();
+  });
+
   // The whole way of a download that somebody clicks on. Only browsers know
   // names like films.localhost, so the files have a plain address.
   if (wasl && process.env.WASL_REAL) {
@@ -212,6 +253,36 @@ try {
       await until("Wasl has it", async () => inWasl(url), 30_000);
       await until("Chrome has let go", async () => !(await inChrome(url)));
       assert.ok(!existsSync(join(files, "holiday.zip")), "nobody may download it twice");
+    });
+    await test("the button on a video saves the whole film", async () => {
+      const film = await Tab.at(`http://films.localhost:${web.port}/watch`);
+      await until("the player", () => film.run("window.done === true"));
+      await film.move(300, 250);
+      await nap(600);
+      await film.move(304, 254);
+      await nap(400);
+      const [x, y] = await film.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+      await film.click(x, y);
+      const url = `http://127.0.0.1:${web.port}/stream/master.m3u8`;
+      const item = await until("the film", async () => {
+        const i = inWasl(url);
+        return i?.status === "Finished" && i;
+      }, 30_000);
+      assert.equal(item.name, "Old Film, part 1.mp4");
+      assert.ok(item.stream && item.size > 100_000 && existsSync(item.path), JSON.stringify(item));
+      await film.picture("video-saved");
+      await film.close();
+    });
+    await test("a protected video is refused in plain words", async () => {
+      const page = `http://films.localhost:${web.port}/watch-drm`;
+      const film = await Tab.at(page);
+      await until("the player", () => film.run("window.done === true"));
+      const tab = await tabOf(page);
+      const url = `http://127.0.0.1:${web.port}/stream/drm.m3u8`;
+      await until("the video", async () => (await ask({ do: "videos", tab })).length);
+      assert.deepEqual(await ask({ do: "video", tab, url }), { say: "video_protected" });
+      assert.ok(!inWasl(url));
+      await film.close();
     });
     await test("what Wasl cannot get stays in Chrome, with its name", async () => {
       const url = `http://127.0.0.1:${web.port}/slow/once.zip`;

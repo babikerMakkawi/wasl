@@ -200,6 +200,22 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
             ),
             set(
                 k,
+                t.quality,
+                Some(t.quality_about),
+                pills(
+                    k,
+                    s.quality,
+                    &[
+                        (None, t.best_quality),
+                        (Some(1080), "1080p"),
+                        (Some(720), "720p"),
+                        (Some(480), "480p"),
+                    ],
+                    |v| Msg::Set(change.with(|n| n.quality = v)),
+                ),
+            ),
+            set(
+                k,
                 t.ask_first,
                 Some(t.ask_about),
                 pills(

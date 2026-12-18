@@ -136,6 +136,15 @@ pub struct Item {
     /// KB per second, for this one alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u64>,
+    /// What the browser calls it. Links of films seldom say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// A streamed film: it comes in pieces, and can be seen when it is whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream: bool,
+    /// Streamed films: not higher than this. None: the best.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u32>,
     /// The person chose this very folder: no sorting by kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exact: bool,
@@ -252,8 +261,7 @@ impl Item {
                 torrent::put_back(p, &s.files, &s.had);
             }
         } else if let Some(p) = &self.path {
-            let _ = std::fs::remove_file(storage::part_path(p));
-            let _ = std::fs::remove_file(storage::journal_path(p));
+            storage::wipe_part(p);
         }
     }
 
@@ -338,6 +346,9 @@ impl List {
             urgent: false,
             at: None,
             limit: None,
+            title: None,
+            stream: false,
+            quality: None,
             exact: false,
             wish: None,
             moving: None,
@@ -396,7 +407,8 @@ impl List {
         let busy = self.items.iter().filter_map(|i| i.live.as_ref());
         let free = open && busy.filter(|l| !alone(l)).count() < places;
         let free_now = |i: &Item| i.live.is_none() && i.sharing.is_none();
-        let settled = |i: &Item| i.wish.is_none() && i.moving.is_none();
+        // Nothing of it here yet: it moves when it has begun.
+        let settled = |i: &Item| (i.wish.is_none() || i.path.is_none()) && i.moving.is_none();
         let time = now();
         let due = |i: &Item| i.urgent || i.at.is_none_or(|at| at <= time);
         let waits = |i: &Item| i.status == Status::Queued && free_now(i) && settled(i) && due(i);
@@ -436,6 +448,7 @@ impl List {
             i.name = p.name.clone();
             i.size = p.size;
             i.received = p.received;
+            i.stream = p.stream;
             if !p.map.is_empty() {
                 i.map = p.map.clone();
             }
@@ -459,6 +472,15 @@ impl List {
         }
         if let Some(l) = &mut i.live {
             l.progress = p;
+        }
+        // Its place was chosen before it had one.
+        if i.path.is_some() && i.wish.is_some() {
+            let goes_on = |l: &Live| l.then == Then::Keep && l.progress.can_resume;
+            if i.path == i.wish {
+                i.wish = None;
+            } else if i.live.as_ref().is_some_and(goes_on) {
+                i.stop(Then::Move);
+            }
         }
         save
     }
@@ -509,8 +531,10 @@ impl List {
             }
             (Err(_), Then::Restart) => {
                 let rests = i.status == Status::Paused;
+                let wish = i.wish.take().filter(|_| i.torrent.is_none());
                 i.wipe();
                 i.reset();
+                i.wish = wish;
                 if rests {
                     i.status = Status::Paused;
                 }
@@ -680,13 +704,15 @@ impl List {
     pub fn settle(&mut self, id: u64, target: &Path) {
         let Some(i) = self.get_mut(id) else { return };
         i.asking = false;
-        let Some(now) = i.path.clone() else { return };
-        if now == target {
+        if i.path.as_deref() == Some(target) {
             return;
         }
         i.dir = target.parent().unwrap_or(Path::new(".")).into();
         i.exact = true;
         i.wish = Some(target.into());
+        if i.path.is_none() {
+            return;
+        }
         if i.torrent.is_some() && !i.finished() {
             // It has only just begun, and begins again over there.
             if !i.stop(Then::Restart) {
@@ -695,6 +721,17 @@ impl List {
             }
         } else if !i.loses_everything() {
             i.stop(Then::Move);
+        }
+    }
+
+    /// Another size of a streamed film: from the beginning.
+    pub fn choose_quality(&mut self, id: u64, height: Option<u32>) {
+        if let Some(i) = self.get_mut(id).filter(|i| i.quality != height) {
+            i.quality = height;
+            if !i.stop(Then::Restart) {
+                i.wipe();
+                i.reset();
+            }
         }
     }
 
@@ -746,11 +783,8 @@ impl List {
                     i.moving = Some(false);
                     return Some((i.id, from.clone(), to));
                 }
-                // Nothing here yet: it simply begins over there.
-                _ => {
-                    i.path = None;
-                    i.wish = None;
-                }
+                // Nothing here yet: it moves when it has begun.
+                _ => i.path = None,
             }
         }
         None

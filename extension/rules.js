@@ -2,7 +2,7 @@
 // being lost or downloaded twice. No browser calls are made directly, so this
 // file can be tested with plain Node (see test.mjs).
 
-export const DEFAULTS = { on: true, minSize: 1024 * 1024 };
+export const DEFAULTS = { on: true, minSize: 1024 * 1024, button: true };
 
 /** Why a download stays in the browser, or null if Wasl may have it. */
 export function staysHere(item, settings, posted) {
@@ -18,7 +18,9 @@ export function staysHere(item, settings, posted) {
   // Chrome found something wrong with it; its warning must stay in the way.
   if (item.danger && !["safe", "accepted", "file"].includes(item.danger)) return "dangerous";
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize;
-  if (size > 0 && size < settings.minSize) return "small";
+  // The list of a streamed video is small; the video is not.
+  const list = /mpegurl/i.test(item.mime ?? "") || /\.m3u8$/i.test(new URL(url).pathname);
+  if (!list && size > 0 && size < settings.minSize) return "small";
   return null;
 }
 

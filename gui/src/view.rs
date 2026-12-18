@@ -870,6 +870,7 @@ pub fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str)
             vec![browser(), input.into(), go.into()]
         }
         "file_changed" | "hash_mismatch" | "nothing_to_resume" => vec![over()],
+        "protected" => vec![plain(icon::X, t.remove, Msg::Remove(id))],
         "got_web_page" => vec![browser(), plain(icon::CODE, t.save_page, Msg::SavePage(id))],
         "login_required" | "refused" => vec![browser(), again()],
         _ => vec![again()],

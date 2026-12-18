@@ -270,6 +270,9 @@ pub struct T {
     pub stuck: &'static str,
     pub small_window: &'static str,
     pub close: &'static str,
+    pub quality: &'static str,
+    pub quality_about: &'static str,
+    pub best_quality: &'static str,
     pub ask_first: &'static str,
     pub ask_about: &'static str,
     pub ask_never: &'static str,
@@ -543,6 +546,9 @@ pub const EN: T = T {
     stuck: "waiting",
     small_window: "Small window",
     close: "Close",
+    quality: "Quality",
+    quality_about: "For videos from web pages, not higher than this",
+    best_quality: "Best",
     ask_first: "Ask before a download",
     ask_about: "A small window with size, name and folder",
     ask_never: "Never",
@@ -816,6 +822,9 @@ pub const AR: T = T {
     stuck: "ينتظر",
     small_window: "نافذة صغيرة",
     close: "إغلاق",
+    quality: "الجودة",
+    quality_about: "لفيديوهات صفحات الويب، لا تتجاوز هذه الجودة",
+    best_quality: "الأفضل",
     ask_first: "السؤال قبل التنزيل",
     ask_about: "نافذة صغيرة فيها الحجم والاسم والمجلد",
     ask_never: "أبداً",
@@ -1117,6 +1126,11 @@ pub fn problem(l: Lang, code: &str, english: &str) -> (String, String) {
             "bad_server" => "Try again. If it keeps happening, look for the file on another site.",
             "already_running" => "Use the window that is already downloading it.",
             "bad_torrent" => "Look for another torrent of the same file.",
+            "protected" => {
+                "Wasl does not save copy-protected videos (DRM). Watch it on its own site."
+            }
+            "live_stream" => "Wait until the broadcast is over, then try again.",
+            "bad_stream" => "Choose another quality, or look for the video on another site.",
             _ => "Start over to download it again from its link.",
         };
         return (english.to_string(), fix.to_string());
@@ -1167,6 +1181,18 @@ pub fn problem(l: Lang, code: &str, english: &str) -> (String, String) {
             "تحقق من اتصالك بالإنترنت ومن الرابط، ثم حاول مرة أخرى.",
         ),
         "server_trouble" => ("الخادم يواجه مشكلة", "انتظر قليلاً ثم استأنف."),
+        "protected" => (
+            "هذا الفيديو محمي من ناشره",
+            "لا يحفظ وصل مقاطع الفيديو المحمية من النسخ (DRM). شاهده في موقعه.",
+        ),
+        "live_stream" => (
+            "هذا بث مباشر لم ينتهِ بعد",
+            "انتظر حتى ينتهي البث، ثم حاول مرة أخرى.",
+        ),
+        "bad_stream" => (
+            "لا يمكن حفظ هذا الفيديو",
+            "اختر جودة أخرى، أو ابحث عن الفيديو في موقع آخر.",
+        ),
         "bad_server" => ("أرسل الخادم بيانات غير صحيحة", "استأنف للمحاولة مرة أخرى."),
         "already_running" => (
             "هذا الملف قيد التنزيل في نافذة أخرى",
