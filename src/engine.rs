@@ -19,7 +19,7 @@ use tokio::task::{JoinHandle, JoinSet, spawn_blocking};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-const BLOCK: usize = 256 * 1024;
+const BLOCK: usize = 1024 * 1024;
 const SAMPLE: u64 = 32 * 1024;
 const START_CONNECTIONS: usize = 8;
 /// A resume starts this much early, to compare with what is already here.
@@ -39,6 +39,8 @@ pub enum Job {
 #[derive(Clone, Debug)]
 pub struct Options {
     pub dir: PathBuf,
+    /// Chooses a folder inside `dir` once the file's real name is known.
+    pub folder_for: Option<fn(&str) -> Option<String>>,
     pub name: Option<String>,
     pub mirrors: Vec<String>,
     pub session: Session,
@@ -65,6 +67,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             dir: ".".into(),
+            folder_for: None,
             name: None,
             mirrors: vec![],
             session: Session::default(),
@@ -408,6 +411,20 @@ async fn fresh(
         return Err(Error::GotWebPage);
     }
     let name = filename::with_type(name, o.meta.content_type.as_deref());
+    if let Some(e) = &o.meta.encoding
+        && !filename::is_compressed(&name)
+    {
+        return Err(Error::BadServer(format!(
+            "it sends the file packed ({e}), which would not be the real file"
+        )));
+    }
+    if let Some(folder) = opts.folder_for.and_then(|f| f(&name)) {
+        // One plain folder name, whatever the function says.
+        if let Some(folder) = filename::sanitize(&folder) {
+            opts.dir = opts.dir.join(folder);
+            std::fs::create_dir_all(&opts.dir)?;
+        }
+    }
     let target = if opts.overwrite {
         opts.dir.join(&name)
     } else {
@@ -521,7 +538,7 @@ async fn resume(
     let mut masks = vec![0u32; pieces.count() as usize];
     tx.send_modify(|p| p.phase = Phase::Checking);
 
-    // Trust, but verify: re-read the newest pieces. If one is damaged, re-read all.
+    // Trust, but verify: re-read some pieces. If one is damaged, re-read all.
     let recorded = loaded.pieces;
     if part.size()? == header.size {
         let (pt, rec, ranges) = (part.clone(), recorded.clone(), {
@@ -536,8 +553,7 @@ async fn resume(
                         .hash_range(ranges[i].0, ranges[i].1)
                         .is_ok_and(|h| h.to_hex().as_str() == rec[i].1)
             };
-            let newest = rec.len().saturating_sub(16);
-            if (newest..rec.len()).all(ok) {
+            if worth_checking(&ranges).into_iter().all(ok) {
                 vec![true; rec.len()]
             } else {
                 (0..rec.len()).map(ok).collect()
@@ -575,6 +591,18 @@ async fn resume(
         target, new_link, opts, client, tx, stop, journal, header, part, pieces, masks,
     )
     .await
+}
+
+/// Which finished pieces to re-read before a resume: everything up to 1 GB (a
+/// second or so), otherwise the newest 16, where a crash does its damage, and
+/// 48 spread over the rest, where a failing disk does.
+fn worth_checking(ranges: &[(u64, u64)]) -> Vec<usize> {
+    let n = ranges.len();
+    if n <= 64 || ranges.iter().map(|r| r.1 - r.0).sum::<u64>() <= 1 << 30 {
+        return (0..n).collect();
+    }
+    let old = n - 16;
+    (0..48).map(|i| i * old / 48).chain(old..n).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -915,18 +943,16 @@ impl Engine {
         let me = self.clone();
         let path = spawn_blocking(move || -> Result<PathBuf> {
             me.part.finish()?;
-            // A crash during an earlier finish can leave our empty placeholder.
-            let empty = std::fs::metadata(&me.target).is_ok_and(|m| m.is_file() && m.len() == 0);
-            let to = storage::publish(
-                &storage::part_path(&me.target),
-                &me.target,
-                me.opts.overwrite || empty,
-            )?;
+            // The mark moves along with the rename, so the finished file never
+            // exists without it.
+            let part = storage::part_path(&me.target);
             let link = me.header.lock().unwrap().url.clone();
             if let Ok(u) = Url::parse(&link) {
-                storage::mark_from_internet(&to, &net::origin(&u));
+                storage::mark_from_internet(&part, &net::origin(&u));
             }
-            Ok(to)
+            // A crash during an earlier finish can leave our empty placeholder.
+            let empty = std::fs::metadata(&me.target).is_ok_and(|m| m.is_file() && m.len() == 0);
+            storage::publish(&part, &me.target, me.opts.overwrite || empty)
         })
         .await
         .map_err(|e| Error::Disk(e.to_string()))??;
@@ -1519,16 +1545,19 @@ impl Engine {
             c.buf.extend_from_slice(&now);
             c.off += n as u64;
             let complete = c.off == len;
-            if complete || c.buf.len() == BLOCK {
+            if !complete && c.buf.len() == BLOCK {
                 match self.flush(c).await {
                     Ok(true) => {}
                     _ => return Ok(false),
                 }
             }
             if complete {
+                let hash = std::mem::take(&mut c.hash).finalize();
+                match self.flush_last(c, &hash).await {
+                    Ok(true) => {}
+                    _ => return Ok(false),
+                }
                 let next = {
-                    let hash = std::mem::take(&mut c.hash).finalize();
-                    self.finish_piece(c.piece, &hash, c.mask);
                     c.off = 0;
                     c.mask = c.current;
                     self.pieces.lock().unwrap().advance(c.id)
@@ -1572,19 +1601,48 @@ impl Engine {
         if c.buf.is_empty() {
             return Ok(true);
         }
-        let data = std::mem::replace(&mut c.buf, BytesMut::with_capacity(BLOCK)).freeze();
-        let at = self.pieces.lock().unwrap().range(c.piece).0 + c.off - data.len() as u64;
-        self.write(c.piece, data, at).await
+        let (data, at) = self.unsaved(c);
+        self.write(c.piece, data, at, None).await
     }
 
-    async fn write(&self, piece: u32, data: Bytes, at: u64) -> std::result::Result<bool, ()> {
+    /// The last bytes of a piece, and the piece with them.
+    async fn flush_last(
+        &self,
+        c: &mut Cursor,
+        hash: &blake3::Hash,
+    ) -> std::result::Result<bool, ()> {
+        let (data, at) = self.unsaved(c);
+        self.write(c.piece, data, at, Some((hash, c.mask))).await
+    }
+
+    fn unsaved(&self, c: &mut Cursor) -> (Bytes, u64) {
+        let data = std::mem::replace(&mut c.buf, BytesMut::with_capacity(BLOCK)).freeze();
+        let at = self.pieces.lock().unwrap().range(c.piece).0 + c.off - data.len() as u64;
+        (data, at)
+    }
+
+    /// With `done`, the piece is also declared finished before its lock opens.
+    /// Otherwise a racer could write in between, and the fingerprint and the
+    /// source on record would belong to bytes that are no longer there.
+    async fn write(
+        &self,
+        piece: u32,
+        data: Bytes,
+        at: u64,
+        done: Option<(&blake3::Hash, u32)>,
+    ) -> std::result::Result<bool, ()> {
         let _alone = self.locks[piece as usize % self.locks.len()].lock().await;
         if self.pieces.lock().unwrap().is_done(piece) {
             return Ok(false);
         }
         let part = self.part.clone();
         match spawn_blocking(move || part.write_at(&data, at)).await {
-            Ok(Ok(())) => Ok(true),
+            Ok(Ok(())) => {
+                if let Some((hash, mask)) = done {
+                    self.finish_piece(piece, hash, mask);
+                }
+                Ok(true)
+            }
             Ok(Err(e)) => {
                 self.fail_disk(e);
                 Err(())
@@ -2285,9 +2343,8 @@ impl Simple {
                 }
                 part.finish()?;
                 drop(part);
-                let to = storage::publish(&path, &target, over)?;
-                storage::mark_from_internet(&to, &origin);
-                Ok(to)
+                storage::mark_from_internet(&path, &origin);
+                storage::publish(&path, &target, over)
             })
             .await
             .map_err(|e| Error::Disk(e.to_string()))??;
@@ -2355,5 +2412,22 @@ impl Simple {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_resume_rereads_the_right_pieces() {
+        let pieces = |n: u64, size: u64| (0..n).map(|i| (i * size, (i + 1) * size)).collect();
+        let small: Vec<(u64, u64)> = pieces(500, 1 << 20);
+        assert_eq!(worth_checking(&small).len(), 500);
+        let big: Vec<(u64, u64)> = pieces(5000, 16 << 20);
+        let v = worth_checking(&big);
+        assert_eq!((v.len(), v[0], *v.last().unwrap()), (64, 0, 4999));
+        assert!(v.windows(2).all(|w| w[0] < w[1]));
+        assert!(worth_checking(&[]).is_empty());
     }
 }

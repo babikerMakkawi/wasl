@@ -684,6 +684,52 @@ async fn cookies_stay_at_home() {
     assert!(!j.contains("secret"));
 }
 
+/// Asked for the plain file, the server packs it anyway. Saving that under the
+/// plain name would be a wrong file.
+#[tokio::test(flavor = "multi_thread")]
+async fn packed_answers_are_not_saved_as_the_file() {
+    let data = noise(MB, 32);
+    for ranges in [true, false] {
+        let mut r = Rules::new(data.clone());
+        r.ranges = ranges;
+        r.headers = vec![("Content-Encoding".into(), "gzip".into())];
+        let s = Server::start(r).await;
+        let d = tempfile::tempdir().unwrap();
+        let e = finish(download(Job::Get(s.url("table.csv")), opts(d.path()))).await;
+        assert!(matches!(e, Err(Error::BadServer(_))), "{e:?}");
+        assert!(leftovers(d.path()).is_empty());
+        // A .tar.gz is packed by nature; the header is only a common mistake.
+        let f = finish(download(Job::Get(s.url("a.tar.gz")), opts(d.path()))).await;
+        same(&f.unwrap(), &data);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_can_be_sorted_into_folders() {
+    let data = noise(3 * MB, 33);
+    let mut r = Rules::new(data.clone());
+    r.rate = Some(MB / 2);
+    let s = Server::start(r).await;
+    let d = tempfile::tempdir().unwrap();
+    let mut o = opts(d.path());
+    o.folder_for = Some(|n| n.ends_with(".mkv").then(|| "../Video".into()));
+    let mut h = download(Job::Get(s.url("film.mkv")), o.clone());
+    until(&mut h, MB as u64).await;
+    let path = h.progress.borrow().path.clone().unwrap();
+    assert_eq!(path.parent().unwrap().parent().unwrap(), d.path());
+    h.pause();
+    let _ = finish(h).await;
+    let job = Job::Resume {
+        file: path.clone(),
+        new_link: None,
+    };
+    let f = finish(download(job, o.clone())).await.unwrap();
+    same(&f, &data);
+    assert_eq!(f.path, path);
+    let f = finish(download(Job::Get(s.url("other.zip")), o)).await;
+    assert_eq!(f.unwrap().path.parent().unwrap(), d.path());
+}
+
 /// One dead connection must not hold the whole download at 99%.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_waiting_at_99_percent() {

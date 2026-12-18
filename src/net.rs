@@ -31,6 +31,8 @@ pub struct Meta {
     pub sha256: Option<String>,
     pub mirrors: Vec<String>,
     pub attachment: bool,
+    /// The server packed the answer although it was asked not to.
+    pub encoding: Option<String>,
 }
 
 pub struct Opened {
@@ -149,6 +151,13 @@ impl Client {
                     .and_then(|l| at.join(&l).ok())
                     .filter(|u| matches!(u.scheme(), "http" | "https"))
                     .ok_or_else(|| Trouble::Fatal(Error::BadServer("broken redirect".into())))?;
+                if is_public(&at) && !is_public(&to) {
+                    // Nobody's download lives there, but routers and local
+                    // programs do, and hotel sign-in pages.
+                    return Err(Trouble::Fatal(Error::BadServer(
+                        "the link leads to a private network address".into(),
+                    )));
+                }
                 at = to;
                 continue;
             }
@@ -176,6 +185,7 @@ fn read_answer(
         etag: text(&resp, h::ETAG),
         last_modified: text(&resp, h::LAST_MODIFIED),
         content_type: text(&resp, h::CONTENT_TYPE),
+        encoding: text(&resp, h::CONTENT_ENCODING).filter(|e| !matches!(e.trim(), "" | "identity")),
         ..Default::default()
     };
     if let Some(cd) = text_lossy(&resp, h::CONTENT_DISPOSITION) {

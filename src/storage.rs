@@ -5,11 +5,18 @@ use crate::error::{Error, Result};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone)]
 pub struct PartFile {
     file: Arc<File>,
+    /// Windows handles one request at a time per open file, and makes all
+    /// writers wait while that handle is flushed. So writers get their own.
+    writers: Arc<[File]>,
+    turn: Arc<AtomicUsize>,
 }
+
+const WRITERS: usize = if cfg!(windows) { 8 } else { 0 };
 
 impl PartFile {
     pub fn create(path: &Path, size: Option<u64>) -> Result<Self> {
@@ -25,15 +32,22 @@ impl PartFile {
             set_sparse(&file, true);
             file.set_len(size)?;
         }
-        Ok(PartFile {
-            file: Arc::new(file),
-        })
+        Self::with(file, path)
     }
 
     pub fn open(path: &Path) -> Result<Self> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
+        Self::with(file, path)
+    }
+
+    fn with(file: File, path: &Path) -> Result<Self> {
+        let writers = (0..WRITERS)
+            .map(|_| OpenOptions::new().write(true).open(path))
+            .collect::<std::io::Result<Vec<_>>>()?;
         Ok(PartFile {
             file: Arc::new(file),
+            writers: writers.into(),
+            turn: Arc::default(),
         })
     }
 
@@ -48,10 +62,12 @@ impl PartFile {
         }
         #[cfg(windows)]
         {
+            let turn = self.turn.fetch_add(1, Ordering::Relaxed);
+            let file = &self.writers[turn % self.writers.len()];
             let mut done = 0;
             while done < data.len() {
                 let n = std::os::windows::fs::FileExt::seek_write(
-                    &*self.file,
+                    file,
                     &data[done..],
                     offset + done as u64,
                 )?;

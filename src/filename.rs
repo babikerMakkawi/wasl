@@ -91,6 +91,15 @@ pub fn split_ext(s: &str) -> (&str, &str) {
     s.split_at(i)
 }
 
+/// These files are packed by nature. Many servers call that an "encoding".
+pub fn is_compressed(name: &str) -> bool {
+    let all = [
+        "gz", "tgz", "svgz", "vgz", "z", "br", "zst", "tzst", "xz", "txz", "bz2", "tbz2", "zip",
+        "7z", "rar", "emz", "wmz", "apk", "deb", "rpm", "crate",
+    ];
+    all.contains(&extension(name).as_str())
+}
+
 pub fn extension(s: &str) -> String {
     split_ext(s)
         .1
