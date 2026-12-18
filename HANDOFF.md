@@ -286,7 +286,10 @@ The research is in `docs/extension-research.md`; this is what came of it.
 - **One film, one entry.** Lists that follow the first one in the same frame
   within eight seconds are its sizes and its sound.
 - Other kinds of pictures or sound in MPEG-TS are saved as `.ts`.
-- Only tried with streams on this computer so far, not with real sites.
+- **On the internet**: Apple's example (fragmented MP4, separate sound) and Mux's
+  test stream (MPEG-TS), ten minutes each, play from beginning to end. Apple's had
+  Dolby sound that many computers cannot play; at the same size Wasl now takes
+  H.264 with AAC. Film sites themselves were not tried.
 
 ## Next
 1. Videos, part two: DASH (the joiner is ready for it), subtitles of streams,

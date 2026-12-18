@@ -21,6 +21,8 @@ pub struct Variant {
     pub url: Url,
     pub quality: Quality,
     pub fps: f64,
+    /// H.264 and AAC, or nothing said about it: plays everywhere.
+    pub common: bool,
     /// The group its sound comes from, if the sound is separate.
     pub audio: Option<String>,
 }
@@ -117,6 +119,12 @@ fn protected(text: &str) -> bool {
         method != "NONE" && (!plain || method != "AES-128" || get("URI").starts_with("skd:"))
     };
     text.lines().map(str::trim).any(key) || text.contains("#EXT-X-FAXS-CM")
+}
+
+/// Dolby sound and newer pictures need extra parts that many computers lack.
+fn is_common(codec: &str) -> bool {
+    let c = codec.trim().to_ascii_lowercase();
+    ["avc1", "avc3", "mp4a"].iter().any(|k| c.starts_with(k))
 }
 
 fn bad(s: &str) -> Error {
@@ -251,6 +259,7 @@ pub fn read(text: &str, at: &Url) -> Result<List> {
                     rate: rate.and_then(|r| r.parse().ok()).unwrap_or(0),
                 },
                 fps: fps.unwrap_or(0.0),
+                common: get("CODECS").is_none_or(|c| c.split(',').all(is_common)),
                 audio: a.get("AUDIO").cloned(),
             });
         } else if let Some(seconds) = seconds.take() {
@@ -310,13 +319,16 @@ impl Master {
 
     /// The best one that is not higher than asked, and its separate sound.
     pub fn choose(&self, height: Option<u32>) -> (&Variant, Option<&Sound>) {
-        let worth = |v: &&Variant| (v.quality.height, v.quality.rate, (v.fps * 100.0) as u64);
+        // At the same size, what plays everywhere beats a few more bits.
+        let rest = |v: &&Variant| (v.common, v.quality.rate, (v.fps * 100.0) as u64);
+        let worth = |v: &&Variant| (v.quality.height, rest(v));
+        let smallest = |v: &&Variant| (std::cmp::Reverse(v.quality.height), rest(v));
         let fits = |v: &&Variant| height.is_none_or(|h| v.quality.height <= h);
         let pictures = || self.variants.iter().filter(|v| v.quality.height > 0);
         let best = pictures()
             .filter(fits)
             .max_by_key(worth)
-            .or_else(|| pictures().min_by_key(worth))
+            .or_else(|| pictures().max_by_key(smallest))
             .or_else(|| self.variants.iter().max_by_key(worth))
             .expect("a master list has at least one");
         let sounds = || {
@@ -404,6 +416,42 @@ mod tests {
         assert_eq!(pick(Some(720)).0, "low.m3u8");
         // Nothing is that small: the smallest.
         assert_eq!(pick(Some(100)).0, "low.m3u8");
+    }
+
+    /// As in Apple's own example: three kinds of sound for each size.
+    #[test]
+    fn sound_that_plays_everywhere() {
+        let mut t = "#EXTM3U\n".to_string();
+        for (group, codec, rate) in [("a", "mp4a.40.2", 12), ("b", "ac-3", 15), ("c", "ec-3", 13)] {
+            t += &format!(
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"{group}\",DEFAULT=YES,URI=\"{group}.m3u8\"\n"
+            );
+            for height in [432, 1080] {
+                t += &format!(
+                    "#EXT-X-STREAM-INF:BANDWIDTH={},CODECS=\"avc1.64001e,{codec}\",RESOLUTION=1x{height},AUDIO=\"{group}\"\n{height}{group}.m3u8\n",
+                    rate * height
+                );
+            }
+        }
+        // The largest size there is only in a newer format: size counts more.
+        t += "#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS=\"hvc1.2,mp4a.40.2\",RESOLUTION=1x2160\n2160.m3u8\n";
+        let List::Master(m) = read(&t, &at()).unwrap() else {
+            panic!()
+        };
+        let pick = |h| m.choose(h).0.url.path().to_string();
+        assert_eq!(pick(Some(1080)), "/film/1080a.m3u8");
+        assert_eq!(pick(Some(100)), "/film/432a.m3u8");
+        assert_eq!(pick(None), "/film/2160.m3u8");
+        assert!(
+            m.choose(Some(480))
+                .1
+                .unwrap()
+                .url
+                .as_ref()
+                .unwrap()
+                .path()
+                .ends_with("a.m3u8")
+        );
     }
 
     #[test]
