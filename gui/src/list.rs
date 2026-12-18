@@ -3,9 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
-use wasl::{Error, Finished, Job, Progress, storage};
+use wasl::{
+    Error, Finished, Job, Phase, Progress, ShareJob, TorrentFile, TorrentJob, storage, torrent,
+};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Status {
@@ -24,6 +27,56 @@ pub enum Then {
     Queue,
     Restart,
     Delete,
+}
+
+/// How long a finished torrent is given to others.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub enum Share {
+    #[default]
+    Never,
+    /// Until as much was given as was taken.
+    Same,
+    Always,
+}
+
+/// What a torrent needs beside the rest.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Swarm {
+    /// Says which torrent it is, whatever the link looks like.
+    pub hash: String,
+    pub files: Vec<TorrentFile>,
+    /// The chosen files. None: all.
+    pub only: Option<Vec<usize>>,
+    /// Bytes given to others.
+    pub given: u64,
+    /// It was finished with these files, and then more were chosen.
+    pub had: Vec<usize>,
+    /// What the person said about sharing this one. None: as in the settings.
+    pub share: Option<bool>,
+    /// How much of each file is here.
+    #[serde(skip)]
+    pub done: Arc<Vec<u64>>,
+    /// `given` when this session began.
+    #[serde(skip)]
+    before: u64,
+}
+
+impl Swarm {
+    pub fn wants(&self, file: usize) -> bool {
+        self.only.as_ref().is_none_or(|o| o.contains(&file))
+    }
+    /// The files worth showing, with their numbers.
+    pub fn shown(&self) -> impl Iterator<Item = (usize, &TorrentFile)> {
+        self.files.iter().enumerate().filter(|(_, f)| !f.pad)
+    }
+    pub fn chosen(&self) -> Vec<usize> {
+        let all = self.shown().map(|(i, _)| i);
+        all.filter(|i| self.wants(*i)).collect()
+    }
+    fn size(&self) -> u64 {
+        self.chosen().iter().map(|i| self.files[*i].size).sum()
+    }
 }
 
 /// Only while the engine works on it.
@@ -64,6 +117,11 @@ pub struct Item {
     /// Cookies and such from the browser. In memory only, never saved.
     #[serde(skip)]
     pub session: wasl::net::Session,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent: Option<Swarm>,
+    /// Finished, and given to others right now.
+    #[serde(skip)]
+    pub sharing: Option<Live>,
     /// The person wants it now: before the queue and outside its hours.
     #[serde(skip)]
     pub urgent: bool,
@@ -97,6 +155,9 @@ pub fn name_of(link: &str) -> String {
     let Ok(u) = url::Url::parse(link) else {
         return link.to_string();
     };
+    if let Ok(m) = torrent::Magnet::parse(link) {
+        return m.name.unwrap_or(m.hash);
+    }
     wasl::filename::from_url(&u)
         .or_else(|| u.host_str().map(str::to_string))
         .unwrap_or_else(|| link.to_string())
@@ -104,6 +165,14 @@ pub fn name_of(link: &str) -> String {
 
 impl Item {
     pub fn job(&self) -> Job {
+        if let Some(s) = &self.torrent {
+            return Job::Torrent(TorrentJob {
+                link: self.link.clone(),
+                target: self.path.clone(),
+                only: s.only.clone(),
+                more: !s.had.is_empty(),
+            });
+        }
         match &self.path {
             Some(p) if started(p) => Job::Resume {
                 file: p.clone(),
@@ -115,6 +184,30 @@ impl Item {
 
     pub fn finished(&self) -> bool {
         self.status == Status::Finished
+    }
+
+    /// The name that tells what kind of file it is: for a torrent with a
+    /// folder, its biggest file.
+    pub fn face(&self) -> &str {
+        let files = self.torrent.iter().flat_map(|s| {
+            let all = s.shown().filter(|(i, _)| s.wants(*i));
+            all.map(|(_, f)| f)
+        });
+        let best = files.max_by_key(|f| f.size);
+        best.map_or(&self.name, |f| &f.path)
+    }
+
+    /// Should it be shared now, and how much more should be given?
+    fn to_share(&self, how: Share) -> Option<Option<u64>> {
+        let s = self.torrent.as_ref().filter(|_| self.finished())?;
+        match (s.share, how) {
+            (Some(false), _) | (None, Share::Never) => None,
+            (Some(true), _) | (None, Share::Always) => Some(None),
+            (None, Share::Same) => {
+                let left = self.received.saturating_sub(s.given);
+                (left > 0).then_some(Some(left))
+            }
+        }
     }
 
     /// Stopping it now would throw away what it has.
@@ -129,7 +222,13 @@ impl Item {
         if self.finished() {
             return;
         }
-        if let Some(p) = &self.path {
+        if let (Some(p), Some(s)) = (&self.path, &self.torrent) {
+            if s.had.is_empty() {
+                torrent::wipe(&storage::part_path(p), &s.files);
+            } else {
+                torrent::put_back(p, &s.files, &s.had);
+            }
+        } else if let Some(p) = &self.path {
             let _ = std::fs::remove_file(storage::part_path(p));
             let _ = std::fs::remove_file(storage::journal_path(p));
         }
@@ -143,6 +242,10 @@ impl Item {
         self.verified = false;
         self.finished_at = None;
         self.new_link = None;
+        if let Some(s) = &mut self.torrent {
+            s.had.clear();
+            s.done = Arc::default();
+        }
         self.status = Status::Queued;
     }
 
@@ -167,6 +270,9 @@ pub struct List {
     /// Finished just now, waiting to go into the history.
     #[serde(skip)]
     pub fresh: Vec<Past>,
+    /// Torrents that are gone; the engine should forget them too.
+    #[serde(skip)]
+    pub gone: Vec<String>,
 }
 
 impl List {
@@ -199,6 +305,11 @@ impl List {
             new_link: None,
             sha256: None,
             session: Default::default(),
+            torrent: torrent::hash_of(link).map(|hash| Swarm {
+                hash,
+                ..Default::default()
+            }),
+            sharing: None,
             urgent: false,
             live: None,
         });
@@ -207,7 +318,12 @@ impl List {
 
     /// The unfinished download of this link.
     pub fn with_link(&self, link: &str) -> Option<&Item> {
-        self.items.iter().find(|i| i.link == link && !i.finished())
+        let hash = torrent::hash_of(link);
+        let same = |i: &Item| match (&i.torrent, &hash) {
+            (Some(s), Some(h)) => s.hash == *h,
+            _ => i.link == link,
+        };
+        self.items.iter().find(|i| same(i) && !i.finished())
     }
 
     /// A finished download does not count: people may want the file again.
@@ -244,8 +360,12 @@ impl List {
         places: usize,
         open: bool,
     ) -> Option<(u64, Job, CancellationToken)> {
-        let free = open && self.running() < places;
-        let waits = |i: &Item| i.status == Status::Queued && i.live.is_none();
+        // A torrent nobody has right now must not keep the others waiting.
+        let alone = |l: &Live| l.progress.phase == Phase::Searching;
+        let busy = self.items.iter().filter_map(|i| i.live.as_ref());
+        let free = open && busy.filter(|l| !alone(l)).count() < places;
+        let waits =
+            |i: &Item| i.status == Status::Queued && i.live.is_none() && i.sharing.is_none();
         let at = self
             .items
             .iter()
@@ -255,6 +375,9 @@ impl List {
         let job = i.job();
         if matches!(job, Job::Get(_)) {
             i.wipe(); // parts nobody can continue
+        }
+        if let Some(s) = &mut i.torrent {
+            s.before = s.given;
         }
         let stop = CancellationToken::new();
         i.status = Status::Running;
@@ -281,6 +404,14 @@ impl List {
             if !p.map.is_empty() {
                 i.map = p.map.clone();
             }
+            if let Some(s) = &mut i.torrent {
+                if s.files.is_empty() && !p.files.is_empty() {
+                    s.files = p.files.to_vec();
+                    save = true;
+                }
+                s.done = p.files_done.clone();
+                s.given = s.before + p.uploaded;
+            }
             // Data flows, so the engine has written the new link down itself.
             if p.phase == wasl::Phase::Downloading && i.new_link.take().is_some() {
                 save = true;
@@ -301,10 +432,16 @@ impl List {
         match (r, then) {
             (Ok(f), Then::Delete) => {
                 // It finished in the same moment; the person said delete.
-                let _ = std::fs::remove_file(&f.path);
-                self.items.remove(at);
+                match &i.torrent {
+                    Some(s) => torrent::wipe(&f.path, &s.files),
+                    None => drop(std::fs::remove_file(&f.path)),
+                }
+                self.drop_item(at);
             }
             (Ok(f), _) => {
+                if let Some(s) = &mut i.torrent {
+                    s.had.clear();
+                }
                 i.name = f
                     .path
                     .file_name()
@@ -328,7 +465,7 @@ impl List {
             }
             (Err(_), Then::Delete) => {
                 i.wipe();
-                self.items.remove(at);
+                self.drop_item(at);
             }
             (Err(_), Then::Restart) => {
                 i.wipe();
@@ -345,6 +482,123 @@ impl List {
                 }
             }
         }
+    }
+
+    fn drop_item(&mut self, at: usize) {
+        let i = self.items.remove(at);
+        if let Some(l) = &i.sharing {
+            l.stop.cancel();
+        }
+        self.gone.extend(i.torrent.map(|s| s.hash));
+    }
+
+    /// The small `.torrent` file has arrived: now get what it stands for.
+    pub fn becomes_torrent(&mut self, id: u64, link: &str) {
+        let twice = self.has(link);
+        let Some(at) = self.items.iter().position(|i| i.id == id) else {
+            return;
+        };
+        let i = &mut self.items[at];
+        let then = i.live.take().map_or(Then::Keep, |l| l.then);
+        if twice || then == Then::Delete {
+            self.items.remove(at);
+            return;
+        }
+        i.link = link.into();
+        i.name = name_of(link);
+        i.reset();
+        i.sha256 = None; // that was about the small file
+        i.torrent = torrent::hash_of(link).map(|hash| Swarm {
+            hash,
+            ..Default::default()
+        });
+        if then == Then::Pause {
+            i.status = Status::Paused;
+        }
+    }
+
+    /// Tick or untick a file of a torrent. False: it has to stay.
+    pub fn tick(&mut self, id: u64, file: Option<usize>) -> bool {
+        let Some(i) = self.get_mut(id) else {
+            return false;
+        };
+        let finished = i.finished();
+        let Some(s) = &mut i.torrent else {
+            return false;
+        };
+        let before = s.chosen();
+        let now: Vec<usize> = s
+            .shown()
+            .map(|(n, _)| n)
+            .filter(|n| file.is_none_or(|f| before.contains(n) != (*n == f)))
+            .collect();
+        // Finished files are deleted in the folder, not here.
+        if now.is_empty() || now == before || (finished && now.len() < before.len()) {
+            return false;
+        }
+        s.only = (now.len() < s.shown().count()).then_some(now);
+        i.size = Some(s.size());
+        if finished {
+            s.had = before;
+            i.status = Status::Queued;
+            i.finished_at = None;
+            if let Some(l) = &i.sharing {
+                l.stop.cancel();
+            }
+        }
+        true
+    }
+
+    /// The next finished torrent to give to others. Stops those that should
+    /// not be shared any more.
+    pub fn share_next(&mut self, how: Share) -> Option<(u64, ShareJob, CancellationToken)> {
+        for i in &mut self.items {
+            let want = i.to_share(how);
+            match (&i.sharing, want) {
+                (Some(l), None) => l.stop.cancel(),
+                (None, Some(until)) => {
+                    let path = i.path.clone()?;
+                    let s = i.torrent.as_mut()?;
+                    s.before = s.given;
+                    let job = ShareJob {
+                        link: i.link.clone(),
+                        path,
+                        only: s.only.clone(),
+                        until,
+                    };
+                    let stop = CancellationToken::new();
+                    i.sharing = Some(Live {
+                        stop: stop.clone(),
+                        progress: Progress::default(),
+                        then: Then::Keep,
+                    });
+                    return Some((i.id, job, stop));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    pub fn shared(&mut self, id: u64, p: Progress) {
+        if let Some(i) = self.get_mut(id)
+            && let (Some(l), Some(s)) = (&mut i.sharing, &mut i.torrent)
+        {
+            s.given = s.before + p.uploaded;
+            l.progress = p;
+        }
+    }
+
+    /// False: the files are not what they were, so sharing ended by itself.
+    pub fn share_ended(&mut self, id: u64, r: &Result<Finished, Error>) -> bool {
+        let fine = matches!(r, Ok(_) | Err(Error::Cancelled));
+        if let Some(i) = self.get_mut(id) {
+            i.sharing = None;
+            if let Some(s) = i.torrent.as_mut().filter(|_| !fine) {
+                s.share = Some(false);
+            }
+        }
+        fine
     }
 
     /// "Start now"
@@ -432,12 +686,16 @@ impl List {
             && !i.stop(Then::Delete)
         {
             i.wipe();
-            self.items.retain(|i| i.id != id);
+            if let Some(at) = self.items.iter().position(|i| i.id == id) {
+                self.drop_item(at);
+            }
         }
     }
 
     pub fn clear_finished(&mut self) {
-        self.items.retain(|i| !i.finished());
+        while let Some(at) = self.items.iter().position(Item::finished) {
+            self.drop_item(at);
+        }
     }
     pub fn pause_all(&mut self) {
         let ids: Vec<_> = self.items.iter().map(|i| i.id).collect();
@@ -456,7 +714,7 @@ impl List {
     /// The window closes. Everything running stops safely.
     pub fn stop_all(&mut self) {
         for i in &mut self.items {
-            if let Some(l) = &i.live {
+            for l in i.live.iter().chain(&i.sharing) {
                 l.stop.cancel();
             }
         }
@@ -497,6 +755,9 @@ pub fn links_in(text: &str) -> Vec<String> {
 
 /// "a[08-10].zip" -> a08.zip, a09.zip, a10.zip. At most 1000 at a time.
 fn row_of(w: &str) -> Option<Vec<String>> {
+    if torrent::is_magnet(w) {
+        return None;
+    }
     // Not before the path: [1-2] could be part of a strange address.
     let path = w
         .find("://")
@@ -536,6 +797,9 @@ pub fn only_links(text: &str) -> Vec<String> {
 }
 
 fn as_link(w: &str) -> Option<String> {
+    if torrent::hash_of(w).is_some() {
+        return Some(w.to_string());
+    }
     let u = url::Url::parse(w).ok()?;
     (matches!(u.scheme(), "http" | "https") && u.host_str().is_some()).then(|| w.to_string())
 }

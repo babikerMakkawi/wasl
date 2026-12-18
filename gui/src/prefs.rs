@@ -1,6 +1,7 @@
 //! The settings, as pages.
 
 use crate::i18n::{self, Lang};
+use crate::list::Share;
 use crate::look::{self, Field, Hsva, Mode, Motion, PRESETS, Shape, Template};
 use crate::picker::Picker;
 use crate::store::Settings;
@@ -15,6 +16,7 @@ use iced::{Center, Color, Fill};
 pub enum Pref {
     General,
     Connection,
+    Torrents,
     Schedule,
     Browsers,
     Looks,
@@ -132,6 +134,7 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
         (Pref::Looks, icon::SUN, t.appearance),
         (Pref::General, icon::FOLDER_OPEN, t.general),
         (Pref::Connection, icon::LINK, t.connection),
+        (Pref::Torrents, icon::DOWNLOAD, t.torrents),
         (Pref::Schedule, icon::CLOCK, t.schedule),
         (Pref::Browsers, icon::EXTERNAL, t.browsers),
     ];
@@ -147,6 +150,7 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let body = match app.pref {
         Pref::General => general(app, k),
         Pref::Connection => connection(app, k),
+        Pref::Torrents => torrents(app, k),
         Pref::Schedule => schedule(app, k),
         Pref::Browsers => browsers(app, k),
         Pref::Looks => looks(app, k),
@@ -262,6 +266,68 @@ fn connection<'a>(app: &'a App, k: Kit) -> El<'a> {
             frame::limit(app, k),
         ],
     )
+}
+
+fn torrents<'a>(app: &'a App, k: Kit) -> El<'a> {
+    let t = k.t;
+    let s = &app.settings;
+    let change = Change(s);
+    let pick = act(
+        k,
+        Kind::Plain,
+        icon::FOLDER_OPEN,
+        t.pick_torrent,
+        Msg::PickTorrent,
+    );
+    let mut all = vec![
+        set(k, t.pick_torrent, Some(t.pick_about), pick),
+        set(
+            k,
+            t.share_after,
+            Some(t.share_about),
+            pills(
+                k,
+                s.share,
+                &[
+                    (Share::Never, t.no),
+                    (Share::Same, t.as_much),
+                    (Share::Always, t.always),
+                ],
+                |v| Msg::Set(change.with(|n| n.share = v)),
+            ),
+        ),
+        set(
+            k,
+            t.upload_limit,
+            None,
+            pills(
+                k,
+                s.upload,
+                &[
+                    (None, t.off),
+                    (Some(256), "256 KB/s"),
+                    (Some(1024), "1 MB/s"),
+                    (Some(5120), "5 MB/s"),
+                ],
+                |v| Msg::Set(change.with(|n| n.upload = v)),
+            ),
+        ),
+        set(
+            k,
+            t.open_port,
+            Some(t.open_port_about),
+            switch(app, s.open_port, |n, v| n.open_port = v),
+        ),
+    ];
+    if cfg!(windows) {
+        let state: El<'a> = if app.magnets {
+            glyph(icon::CHECK, 18.0).color(k.p.good).into()
+        } else {
+            act(k, Kind::Plain, icon::LINK, t.set_up, Msg::TakeMagnets).into()
+        };
+        all.insert(1, set(k, t.magnets, Some(t.magnets_about), state));
+    }
+    group(k, all)
 }
 
 fn schedule<'a>(app: &'a App, k: Kit) -> El<'a> {

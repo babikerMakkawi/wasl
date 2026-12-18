@@ -32,6 +32,8 @@ pub enum Error {
     AlreadyRunning,
     #[error("There is nothing to resume here: {0}")]
     NothingToResume(String),
+    #[error("This torrent cannot be used: {0}")]
+    BadTorrent(String),
     #[error("Paused")]
     Cancelled,
 }
@@ -56,6 +58,7 @@ impl Error {
             BadServer(_) => "bad_server",
             AlreadyRunning => "already_running",
             NothingToResume(_) => "nothing_to_resume",
+            BadTorrent(_) => "bad_torrent",
             Cancelled => "cancelled",
         }
     }
@@ -91,6 +94,7 @@ impl Error {
             BadServer(_) => "Resume to try again, or add another source with --mirror.",
             AlreadyRunning => "Use the window that is already downloading it.",
             NothingToResume(_) => "Start the download again from its link.",
+            BadTorrent(_) => "Look for another torrent of the same file.",
             Cancelled => "Resume whenever you like.",
         }
     }

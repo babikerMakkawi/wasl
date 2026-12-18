@@ -169,6 +169,31 @@ pub struct T {
     pub look_copied: &'static str,
     pub no_look: &'static str,
     pub copied: &'static str,
+    pub torrents: &'static str,
+    pub searching: &'static str,
+    pub all_files: &'static str,
+    pub one_file: &'static str,
+    pub file_is_here: &'static str,
+    pub share: &'static str,
+    pub sharing: &'static str,
+    pub stop_sharing: &'static str,
+    pub share_stopped: &'static str,
+    pub share_after: &'static str,
+    pub share_about: &'static str,
+    pub no: &'static str,
+    pub as_much: &'static str,
+    pub always: &'static str,
+    pub upload_limit: &'static str,
+    pub open_port: &'static str,
+    pub open_port_about: &'static str,
+    pub magnets: &'static str,
+    pub magnets_about: &'static str,
+    pub magnets_ours: &'static str,
+    pub set_up: &'static str,
+    pub pick_torrent: &'static str,
+    pub pick_about: &'static str,
+    pub bad_torrent: &'static str,
+    pub given: &'static str,
 }
 
 pub const EN: T = T {
@@ -331,6 +356,31 @@ pub const EN: T = T {
     look_copied: "Your look is copied. Send it to anyone with Wasl.",
     no_look: "There is no look in the clipboard",
     copied: "Copied",
+    torrents: "Torrents",
+    searching: "Looking for people who have it",
+    all_files: "Choose all",
+    one_file: "At least one file has to stay chosen",
+    file_is_here: "This file is already here. Delete it in its folder.",
+    share: "Share",
+    sharing: "Sharing",
+    stop_sharing: "Stop sharing",
+    share_stopped: "The files have changed, so they are not shared any more",
+    share_after: "Keep sharing finished torrents",
+    share_about: "While a torrent downloads, its parts also go to others. That is how torrents work, and these people can see your internet address.",
+    no: "No",
+    as_much: "As much as I got",
+    always: "Always",
+    upload_limit: "Upload limit",
+    open_port: "Let others connect to me",
+    open_port_about: "Helps when few people have a file. Wasl asks your router to open a port, and Windows may ask you once. Works from the next start.",
+    magnets: "Open magnet links with Wasl",
+    magnets_about: "Also torrent files. Windows may ask once which program you want.",
+    magnets_ours: "Magnet links open in Wasl now",
+    set_up: "Set up",
+    pick_torrent: "Open a torrent file",
+    pick_about: "You can also drop it on the window, or paste a magnet link.",
+    bad_torrent: "This torrent file cannot be read",
+    given: "Given to others",
 };
 
 pub const AR: T = T {
@@ -493,6 +543,31 @@ pub const AR: T = T {
     look_copied: "تم نسخ مظهرك. أرسله لأي شخص لديه وصل.",
     no_look: "لا يوجد مظهر في الحافظة",
     copied: "تم النسخ",
+    torrents: "التورنت",
+    searching: "جارٍ البحث عمّن لديه الملف",
+    all_files: "اختيار الكل",
+    one_file: "يجب أن يبقى ملف واحد مختاراً على الأقل",
+    file_is_here: "هذا الملف موجود لديك. احذفه من مجلده.",
+    share: "مشاركة",
+    sharing: "تجري المشاركة",
+    stop_sharing: "إيقاف المشاركة",
+    share_stopped: "تغيّرت الملفات، لذلك توقفت مشاركتها",
+    share_after: "متابعة مشاركة التورنت المكتمل",
+    share_about: "أثناء تنزيل التورنت تُرسل أجزاؤه إلى الآخرين أيضاً. هكذا يعمل التورنت، ويمكنهم رؤية عنوانك على الإنترنت.",
+    no: "لا",
+    as_much: "بقدر ما أخذت",
+    always: "دائماً",
+    upload_limit: "حد سرعة الرفع",
+    open_port: "السماح للآخرين بالاتصال بي",
+    open_port_about: "يفيد عندما يكون الملف لدى قلّة. يطلب وصل من الموجّه فتح منفذ، وقد يسألك ويندوز مرة واحدة. يعمل من التشغيل القادم.",
+    magnets: "فتح روابط المغناطيس بوصل",
+    magnets_about: "وملفات التورنت أيضاً. قد يسألك ويندوز مرة واحدة عن البرنامج المفضّل.",
+    magnets_ours: "روابط المغناطيس تُفتح في وصل الآن",
+    set_up: "إعداد",
+    pick_torrent: "فتح ملف تورنت",
+    pick_about: "يمكنك أيضاً إفلاته على النافذة، أو لصق رابط مغناطيس.",
+    bad_torrent: "لا يمكن قراءة ملف التورنت هذا",
+    given: "أُرسل إلى الآخرين",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -558,6 +633,38 @@ pub fn conns(l: Lang, n: usize) -> String {
         (Lang::Ar, 2) => "اتصالان".into(),
         (Lang::Ar, 3..=10) => format!("{n} اتصالات"),
         (Lang::Ar, n) => format!("{n} اتصالاً"),
+    }
+}
+
+/// People a torrent is exchanged with right now.
+pub fn people(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, 1) => "1 person".into(),
+        (Lang::En, n) => format!("{n} people"),
+        (Lang::Ar, 1) => "شخص واحد".into(),
+        (Lang::Ar, 2) => "شخصان".into(),
+        (Lang::Ar, 3..=10) => format!("{n} أشخاص"),
+        (Lang::Ar, n) => format!("{n} شخصاً"),
+    }
+}
+
+pub fn files_of(l: Lang, chosen: usize, all: usize) -> String {
+    match l {
+        Lang::En if chosen == all => format!("{all} files"),
+        Lang::En => format!("{chosen} of {all} files"),
+        Lang::Ar if chosen == all => match all {
+            2 => "ملفان".into(),
+            3..=10 => format!("{all} ملفات"),
+            _ => format!("{all} ملفاً"),
+        },
+        Lang::Ar => format!("{chosen} من {all} من الملفات"),
+    }
+}
+
+pub fn gave(l: Lang, size: &str) -> String {
+    match l {
+        Lang::En => format!("{size} given"),
+        Lang::Ar => format!("أُرسل {size}"),
     }
 }
 
@@ -681,6 +788,7 @@ pub fn problem(l: Lang, code: &str, english: &str) -> (String, String) {
             "server_trouble" => "The site has a problem. Wait a little, then try again.",
             "bad_server" => "Try again. If it keeps happening, look for the file on another site.",
             "already_running" => "Use the window that is already downloading it.",
+            "bad_torrent" => "Look for another torrent of the same file.",
             _ => "Start over to download it again from its link.",
         };
         return (english.to_string(), fix.to_string());
@@ -735,6 +843,10 @@ pub fn problem(l: Lang, code: &str, english: &str) -> (String, String) {
         "already_running" => (
             "هذا الملف قيد التنزيل في نافذة أخرى",
             "استخدم النافذة التي تنزّله حالياً.",
+        ),
+        "bad_torrent" => (
+            "لا يمكن استخدام هذا التورنت",
+            "ابحث عن تورنت آخر للملف نفسه.",
         ),
         "nothing_to_resume" => ("لا يوجد شيء للاستئناف", "ابدأ التنزيل من رابطه مرة أخرى."),
         _ => return (english.to_string(), "حاول مرة أخرى.".into()),

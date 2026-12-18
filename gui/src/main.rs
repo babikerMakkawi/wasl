@@ -34,6 +34,7 @@ use std::time::Duration;
 use store::Settings;
 use system::After;
 use tokio_util::sync::CancellationToken;
+use wasl::torrent::{self, Setup, Torrents};
 use wasl::{Error, Finished, Job, Limiter, Options, Progress};
 
 const LOGO: &[u8] = include_bytes!("../assets/logo64.rgba");
@@ -78,6 +79,9 @@ pub enum Msg {
     // The engine
     Progress(u64, Progress),
     Ended(u64, Result<Finished, Error>),
+    /// A finished torrent is being given to others.
+    Shared(u64, Progress),
+    ShareEnded(u64, Result<Finished, Error>),
     // One download
     Pause(u64),
     Resume(u64),
@@ -95,6 +99,9 @@ pub enum Msg {
     Print(u64, String),
     CheckPrint(u64),
     Compared(u64, Option<String>),
+    /// Tick or untick a file of a torrent. None: all of them.
+    File(u64, Option<usize>),
+    Share(u64, bool),
     // The list
     Show(Filter),
     Search(String),
@@ -125,6 +132,10 @@ pub enum Msg {
     OpenPast(PathBuf),
     Again(String),
     ClearHistory,
+    PickTorrent,
+    /// Magnet links and torrent files, from a start, a drop or the dialog.
+    OpenThese(Vec<String>),
+    TakeMagnets,
     PickFolder,
     FolderPicked(Option<PathBuf>),
     SystemLook(iced::theme::Mode),
@@ -203,6 +214,9 @@ pub struct App {
     /// Seconds until the computer sleeps or shuts down.
     pub countdown: Option<u8>,
     limiter: Arc<Limiter>,
+    torrents: Arc<Torrents>,
+    /// Magnet links anywhere in Windows open here.
+    pub magnets: bool,
     pub logo: iced::widget::image::Handle,
     theme: Theme,
 }
@@ -222,7 +236,7 @@ fn main() -> iced::Result {
             bridge::refresh(&home);
         }
         Ok(None) => {
-            bridge::call_window(&home);
+            bridge::call_window(&home, given());
             return Ok(());
         }
         Err(_) => {} // no lock, but still better than no window
@@ -249,6 +263,7 @@ fn main() -> iced::Result {
 
 /// Run one download and report everything that happens to it.
 fn engine(id: u64, job: Job, opts: Options, stop: CancellationToken) -> Task<Msg> {
+    let share = matches!(job, Job::Share(_));
     Task::stream(iced::stream::channel(
         16,
         async move |mut out: futures::channel::mpsc::Sender<Msg>| {
@@ -270,13 +285,33 @@ fn engine(id: u64, job: Job, opts: Options, stop: CancellationToken) -> Task<Msg
                             continue;
                         }
                         let p = progress.borrow_and_update().clone();
-                        let _ = out.send(Msg::Progress(id, p)).await;
+                        let m = if share { Msg::Shared } else { Msg::Progress };
+                        let _ = out.send(m(id, p)).await;
                     }
                 }
             };
-            let _ = out.send(Msg::Ended(id, result)).await;
+            let m = if share { Msg::ShareEnded } else { Msg::Ended };
+            let _ = out.send(m(id, result)).await;
         },
     ))
+}
+
+/// What Windows wants us to open: a magnet link or a torrent file.
+fn given() -> Vec<String> {
+    let full = |a: String| match std::path::absolute(&a) {
+        Ok(p) if p.is_file() => p.to_string_lossy().into_owned(),
+        _ => a,
+    };
+    std::env::args().skip(1).map(full).collect()
+}
+
+fn setup(s: &Settings) -> Setup {
+    Setup {
+        open_port: s.open_port,
+        upload: s.upload.map(|kb| kb << 10),
+        // For tests by hand: no strangers, only addresses in the link.
+        alone: std::env::var_os("WASL_ALONE").is_some(),
+    }
 }
 
 fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
@@ -321,7 +356,12 @@ fn ticks() -> impl futures::Stream<Item = Msg> {
 
 impl App {
     fn new() -> (Self, Task<Msg>) {
-        App::open(store::home())
+        let (app, boot) = App::open(store::home());
+        let open = match given() {
+            g if g.is_empty() => Task::none(),
+            g => Task::done(Msg::OpenThese(g)),
+        };
+        (app, Task::batch([boot, open]))
     }
 
     fn open(home: PathBuf) -> (Self, Task<Msg>) {
@@ -329,6 +369,8 @@ impl App {
         list.wake_up(settings.resume_on_start);
         let mut app = App {
             limiter: Arc::new(Limiter::new(None)),
+            torrents: Arc::new(Torrents::new(home.join("torrents"), setup(&settings))),
+            magnets: bridge::has_magnets(),
             list,
             settings,
             home,
@@ -370,6 +412,8 @@ impl App {
         };
         app.connected = bridge::connected(&app.home);
         app.history = store::load_history(&app.home);
+        let swarms = app.list.items.iter().filter_map(|i| i.torrent.as_ref());
+        app.torrents.tidy(&swarms.map(|s| s.hash.clone()).collect());
         app.restyle();
         app.apply_limit();
         let start = app.start_ready();
@@ -427,6 +471,7 @@ impl App {
 
     fn apply_limit(&self) {
         self.limiter.set(self.settings.limit.map(|mb| mb << 20));
+        self.torrents.set(setup(&self.settings));
     }
 
     /// May the queue run at this hour?
@@ -452,6 +497,7 @@ impl App {
                 session: item.session.clone(),
                 folder_for: self.settings.sort.then_some(list::folder_for as _),
                 limiter: Some(self.limiter.clone()),
+                torrents: Some(self.torrents.clone()),
                 ..Default::default()
             };
             if let Some(n) = self.settings.connections {
@@ -459,6 +505,16 @@ impl App {
                 opts.per_server = n;
             }
             tasks.push(engine(id, job, opts, stop));
+        }
+        while !self.closing
+            && let Some((id, job, stop)) = self.list.share_next(self.settings.share)
+        {
+            let opts = Options {
+                limiter: Some(self.limiter.clone()),
+                torrents: Some(self.torrents.clone()),
+                ..Default::default()
+            };
+            tasks.push(engine(id, Job::Share(job), opts, stop));
         }
         Task::batch(tasks)
     }
@@ -476,8 +532,39 @@ impl App {
             self.history.append(&mut self.list.fresh);
             let _ = store::save_history(&self.home, &mut self.history);
         }
-        let start = self.start_ready();
-        Task::batch([start, self.save()])
+        let mut all = vec![];
+        for hash in std::mem::take(&mut self.list.gone) {
+            let torrents = self.torrents.clone();
+            let forget = async move { torrents.forget(&hash).await };
+            all.push(Task::future(forget).discard());
+        }
+        all.push(self.start_ready());
+        all.push(self.save());
+        Task::batch(all)
+    }
+
+    /// Torrent files become magnet links; links stay what they are.
+    fn open_these(&mut self, all: Vec<String>) -> Task<Msg> {
+        let mut links = vec![];
+        for one in &all {
+            if torrent::hash_of(one).is_some() {
+                links.push(one.clone());
+            } else {
+                match self.read_torrent(std::path::Path::new(one)) {
+                    Some(l) => links.push(l),
+                    None => return self.say(i18n::t(self.settings.lang).bad_torrent),
+                }
+            }
+        }
+        self.add(&links)
+    }
+
+    /// A small file that really is a torrent.
+    fn read_torrent(&self, p: &std::path::Path) -> Option<String> {
+        let small = std::fs::metadata(p).is_ok_and(|m| m.len() <= torrent::LARGEST_FILE);
+        let named = wasl::filename::extension(&p.to_string_lossy()) == "torrent";
+        let bytes = (small && named).then(|| std::fs::read(p).ok()).flatten()?;
+        self.torrents.adopt(&bytes).ok()
     }
 
     fn say(&mut self, s: impl Into<String>) -> Task<Msg> {
@@ -728,6 +815,15 @@ impl App {
                         }
                     }
                 }
+                // A link to a torrent file: go on with what it stands for.
+                if let Ok(f) = &r
+                    && self.list.get(id).is_some_and(|i| i.torrent.is_none())
+                    && let Some(link) = self.read_torrent(&f.path)
+                {
+                    let _ = std::fs::remove_file(&f.path); // we have our own copy
+                    self.list.becomes_torrent(id, &link);
+                    return self.changed();
+                }
                 self.list.ended(id, r);
                 if self.closing {
                     self.history.append(&mut self.list.fresh);
@@ -750,6 +846,34 @@ impl App {
                     next.push(self.all_done());
                 }
                 return Task::batch(next);
+            }
+
+            Msg::Shared(id, p) => self.list.shared(id, p),
+            Msg::ShareEnded(id, r) => {
+                let told = match self.list.share_ended(id, &r) {
+                    true => Task::none(),
+                    false => self.say(t.share_stopped),
+                };
+                return match self.closing {
+                    true => told,
+                    false => Task::batch([told, self.changed()]),
+                };
+            }
+            Msg::Share(id, on) => {
+                if let Some(s) = self.list.get_mut(id).and_then(|i| i.torrent.as_mut()) {
+                    s.share = Some(on);
+                }
+                return self.changed();
+            }
+            Msg::File(id, file) => {
+                if !self.list.tick(id, file) {
+                    let done = self.list.get(id).is_some_and(|i| i.finished());
+                    return self.say(if done { t.file_is_here } else { t.one_file });
+                }
+                if let Some(s) = self.list.get(id).and_then(|i| i.torrent.as_ref()) {
+                    self.torrents.choose(&s.hash, &s.chosen());
+                }
+                return self.changed();
             }
 
             Msg::Pause(id) => {
@@ -966,6 +1090,26 @@ impl App {
                 self.history.clear();
                 let _ = store::save_history(&self.home, &mut self.history);
             }
+            Msg::PickTorrent => {
+                return Task::future(async move {
+                    let picked = rfd::AsyncFileDialog::new()
+                        .add_filter("Torrent", &["torrent"])
+                        .pick_files()
+                        .await;
+                    let name = |f: rfd::FileHandle| f.path().to_string_lossy().into_owned();
+                    Msg::OpenThese(picked.into_iter().flatten().map(name).collect())
+                });
+            }
+            Msg::OpenThese(all) if all.is_empty() => {}
+            Msg::OpenThese(all) => return self.open_these(all),
+            Msg::TakeMagnets => {
+                self.magnets = bridge::take_magnets().is_ok();
+                return self.say(if self.magnets {
+                    t.magnets_ours
+                } else {
+                    t.not_saved
+                });
+            }
             Msg::PickFolder => {
                 let from = self.settings.dir.clone();
                 return Task::future(async move {
@@ -1029,6 +1173,10 @@ impl App {
                     }
                 }
                 Ask::Add(o) => return self.add_from_browser(o, reply),
+                Ask::Open { what } => {
+                    let front = self.handle(Msg::Bridge(Ask::Show, reply));
+                    return Task::batch([front, self.open_these(what)]);
+                }
             },
             Msg::HoldOver(id) => {
                 if self.holds.contains_key(&id) {
@@ -1044,6 +1192,9 @@ impl App {
             Msg::Handle(h) => self.raw_window = Some(h),
             Msg::Unfocused => self.focused = false,
             Msg::Dropped(p) => {
+                if wasl::filename::extension(&p.to_string_lossy()) == "torrent" {
+                    return self.open_these(vec![p.to_string_lossy().into_owned()]);
+                }
                 // A text file with links, or a Windows "internet shortcut".
                 let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= 1 << 20);
                 let text = small.then(|| std::fs::read(&p).ok()).flatten();

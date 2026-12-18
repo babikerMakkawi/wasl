@@ -27,6 +27,12 @@ pub struct Settings {
     pub keep_awake: bool,
     /// The queue runs only in these hours.
     pub hours: Option<crate::system::Hours>,
+    /// What happens with a torrent after it is finished.
+    pub share: crate::list::Share,
+    /// KB per second for giving to others.
+    pub upload: Option<u64>,
+    /// Let others connect to us, through the router.
+    pub open_port: bool,
 }
 
 impl Default for Settings {
@@ -46,6 +52,9 @@ impl Default for Settings {
             sort: false,
             keep_awake: true,
             hours: None,
+            share: Default::default(),
+            upload: None,
+            open_port: false,
         }
     }
 }

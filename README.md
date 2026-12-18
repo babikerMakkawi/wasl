@@ -20,7 +20,24 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   (what you start by hand does not wait), folders by type, keeping the computer
   awake, and sleeping or shutting down when all is finished.
 
+- **Torrents** sit in the same list: paste a magnet link, drop a `.torrent`
+  file, or click a link to one. Open "More" to choose the files you want, also
+  while it runs or after it finished. See "Torrents" below.
 - **History** keeps what you downloaded after the list is cleared.
+
+### Torrents
+
+- Unfinished data is called `.part` like any download. Nothing you have is
+  overwritten, and names inside a torrent are made safe for Windows.
+- Every piece is compared with its fingerprint. After a restart of Wasl the
+  pieces on the disk are compared again, so a damaged file repairs itself.
+- While a torrent downloads, its parts also go to other people, who can see your
+  internet address; that is how torrents work. After finishing Wasl stops
+  sharing, unless you choose otherwise in Settings > Torrents.
+- The speed limit counts for torrents and the web together.
+- Magnet links can open in Wasl by themselves: Settings > Torrents > Set up.
+- Not there yet: torrents that only have the newer v2 format, and people who
+  only accept encrypted connections.
 
 ### Make it yours
 
@@ -88,6 +105,7 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | File | Job |
 |---|---|
 | `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
+| `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
 | `gui/src/main.rs` | What the window does |
 | `gui/src/frame.rs`, `gui/src/view.rs` | The four templates, and the parts they share |
 | `gui/src/prefs.rs`, `gui/src/look.rs` | Settings pages; colours and everything else to choose |

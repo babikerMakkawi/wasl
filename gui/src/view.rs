@@ -107,7 +107,7 @@ pub fn shown(app: &App) -> Vec<&Item> {
         .filter(|i| app.filter.fits(&i.status))
         .filter(|i| {
             app.kind
-                .is_none_or(|k| style::file_type(&i.name, true).0 == k)
+                .is_none_or(|k| style::file_type(i.face(), true).0 == k)
         })
         .filter(|i| i.name.to_lowercase().contains(&want) || i.link.contains(&want))
         .partition(|i| i.live.is_some());
@@ -379,7 +379,7 @@ pub fn cards(app: &App, k: Kit) -> El<'_> {
 }
 
 pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
-    let (symbol, tint) = style::file_type(&i.name, k.p.dark);
+    let (symbol, tint) = style::file_type(i.face(), k.p.dark);
     let badge = container(glyph(symbol, 20.0).color(tint))
         .center(44)
         .style(style::boxed(
@@ -495,13 +495,26 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                 v.push(muted(k, t.comparing));
             } else if i.verified {
                 // In a narrow card the shield has to say it alone.
-                v.push(if k.room > 640.0 || k.narrow {
+                let alone = i.sharing.is_none();
+                v.push(if alone && (k.room > 640.0 || k.narrow) {
                     word(icon::SHIELD, t.verified, k.p.good)
                 } else {
                     tip(k, glyph(icon::SHIELD, 14.0).color(k.p.good), t.verified)
                 });
             }
             v.push(amount(k, i));
+            if let Some(l) = i.sharing.as_ref() {
+                let p = &l.progress;
+                let first = if p.phase == Phase::Sharing {
+                    t.sharing
+                } else {
+                    t.checking
+                };
+                v.push(word(icon::LINK, first, k.p.accent));
+                let given = i.torrent.as_ref().map_or(0, |s| s.given);
+                v.push(muted(k, i18n::gave(k.l, &size(given))));
+                return facts(k, v);
+            }
             if let Some(at) = i.finished_at.filter(|_| k.room > 640.0) {
                 let secs = crate::list::now().saturating_sub(at);
                 v.push(muted(k, i18n::ago(k.l, secs)));
@@ -514,6 +527,8 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
             };
             match p.phase {
                 Phase::Connecting => with_amount(muted(k, t.connecting)),
+                Phase::Searching => with_amount(muted(k, t.searching)),
+                Phase::Sharing => muted(k, t.sharing),
                 Phase::Checking => with_amount(muted(k, t.checking)),
                 Phase::Done => muted(k, t.checking),
                 Phase::WaitingForInternet => {
@@ -541,7 +556,20 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                         v.push(muted(k, i18n::left(k.l, s)));
                     }
                     if k.room > 640.0 {
-                        v.push(muted(k, i18n::conns(k.l, p.connections)));
+                        let n = p.connections;
+                        v.push(muted(
+                            k,
+                            match &i.torrent {
+                                Some(_) => i18n::people(k.l, n),
+                                None => i18n::conns(k.l, n),
+                            },
+                        ));
+                        if let Some(s) = &i.torrent
+                            && s.shown().count() > 1
+                        {
+                            let n = i18n::files_of(k.l, s.chosen().len(), s.shown().count());
+                            v.push(muted(k, n));
+                        }
                     }
                     let f = facts(k, v);
                     if p.can_resume {
@@ -611,9 +639,16 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
     } else {
         space::horizontal().into()
     };
+    // A browser could only give a magnet link back to us.
+    let second = match &i.torrent {
+        None => quiet(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id)),
+        Some(_) if i.sharing.is_some() => quiet(icon::X, t.stop_sharing, Msg::Share(id, false)),
+        Some(_) if i.finished() => quiet(icon::LINK, t.share, Msg::Share(id, true)),
+        Some(_) => space().into(),
+    };
     let v = vec![
         quiet(icon::COPY, t.copy_link, Msg::CopyLink(id)),
-        quiet(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id)),
+        second,
         quiet(icon::RESTART, t.start_over, Msg::Restart(id)),
         gap,
         if i.finished() {
@@ -630,7 +665,10 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
         },
     ];
     let mut rows = column![k.flow(v)].spacing(4);
-    if !i.verified && i.sha256.is_none() {
+    if let Some(s) = i.torrent.as_ref().filter(|s| s.shown().count() > 1) {
+        rows = rows.push(files(k, id, s, i.finished()));
+    }
+    if !i.verified && i.sha256.is_none() && i.torrent.is_none() {
         let typed = app.prints.get(&id).map_or("", |s| s);
         let input = text_input(t.fingerprint, typed)
             .id(print_box(id))
@@ -646,6 +684,73 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
     container(rows)
         .padding(4)
         .style(style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0)))
+        .into()
+}
+
+/// What is inside a torrent, to choose from.
+fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool) -> El<'a> {
+    /// More than anybody reads; the choice of the others stays as it is.
+    const MOST: usize = 400;
+    let (all, chosen) = (s.shown().count(), s.chosen().len());
+    let mut head = vec![
+        text(i18n::files_of(k.l, chosen, all))
+            .size(13)
+            .font(MEDIUM)
+            .into(),
+        space::horizontal().into(),
+    ];
+    if chosen < all {
+        let b = act(
+            k,
+            Kind::Quiet,
+            icon::CHECK,
+            k.t.all_files,
+            Msg::File(id, None),
+        );
+        head.push(b.into());
+    }
+    let room = name_room(k, if k.narrow { 110.0 } else { 220.0 });
+    let rows = s.shown().take(MOST).map(|(n, f)| {
+        let on = s.wants(n);
+        let mark: El<'a> = if on {
+            glyph(icon::CHECK, 12.0).color(k.p.on_fill).into()
+        } else {
+            space().into()
+        };
+        let (fill, edge) = if on {
+            (k.p.fill, k.p.fill)
+        } else {
+            (Color::TRANSPARENT, k.p.muted)
+        };
+        let mark = container(mark)
+            .center(17)
+            .style(style::boxed(fill, edge, 5.0));
+        let got = s.done.get(n).copied().unwrap_or(0);
+        let state = match got {
+            g if on && !finished && g > 0 && g < f.size => {
+                format!("{}%  ·  {}", g * 100 / f.size.max(1), size(f.size))
+            }
+            _ => size(f.size),
+        };
+        let name = text(shorten(&f.path, room)).size(13);
+        let name = name.color(if on { k.p.text } else { k.p.muted });
+        let parts = vec![
+            mark.into(),
+            name.into(),
+            space::horizontal().into(),
+            text(state).size(12).color(k.p.muted).into(),
+        ];
+        button(line(k.rtl, parts).spacing(10))
+            .padding([5, 10])
+            .width(Fill)
+            .style(style::button_style(k.p, Kind::Quiet))
+            .on_press(Msg::File(id, Some(n)))
+            .into()
+    });
+    let rows = Column::with_children(rows).padding(iced::Padding::ZERO.right(12));
+    let list = container(scrollable(rows).style(style::scroll_style(k.p))).max_height(230);
+    column![container(line(k.rtl, head)).padding([4, 10]), list]
+        .spacing(2)
         .into()
 }
 

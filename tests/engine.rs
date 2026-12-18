@@ -812,7 +812,7 @@ async fn clear_errors_for_bad_links() {
     for (link, code) in [
         ("hello", "invalid_url"),
         ("ftp://x/y", "invalid_url"),
-        ("magnet:?xt=1", "invalid_url"),
+        ("magnet:?xt=1", "bad_torrent"),
     ] {
         let e = finish(download(Job::Get(link.into()), opts(d.path())))
             .await

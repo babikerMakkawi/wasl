@@ -30,6 +30,10 @@ pub enum Ask {
     /// Is anybody there?
     Hello,
     Add(Offer),
+    /// A second start with something to open: magnet links, torrent files.
+    Open {
+        what: Vec<String>,
+    },
 }
 
 /// A download the browser would like to hand over.
@@ -268,15 +272,20 @@ pub fn ask(home: &Path, what: &Ask, patience: Duration) -> io::Result<Answer> {
     Ok(serde_json::from_str(&line)?)
 }
 
-/// A second start by hand: let the open window take the front.
-pub fn call_window(home: &Path) {
+/// A second start by hand: let the open window take the front, and give it
+/// what should be opened.
+pub fn call_window(home: &Path, what: Vec<String>) {
     #[cfg(windows)]
     // SAFETY: no arguments that could be wrong. Windows lets only the program
     // in front pass the front on, and that is us for a moment.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX);
     }
-    let _ = ask(home, &Ask::Show, Duration::from_secs(3));
+    let ask_for = match what.is_empty() {
+        true => Ask::Show,
+        false => Ask::Open { what },
+    };
+    let _ = ask(home, &ask_for, Duration::from_secs(3));
 }
 
 /// True if a browser started this program as its messenger.
@@ -302,6 +311,8 @@ pub fn host(home: &Path, input: &mut impl Read, output: &mut impl Write) -> io::
         let mut body = vec![0u8; len];
         input.read_exact(&mut body)?;
         let answer = match serde_json::from_slice::<Ask>(&body) {
+            // Files on this computer are nothing for a browser.
+            Ok(Ask::Open { .. }) => Answer::refused("unclear"),
             Ok(a) => pass_on(home, &a),
             Err(_) => Answer::refused("unclear"),
         };
@@ -351,6 +362,58 @@ fn open_window() -> io::Result<()> {
         .stdout(std::process::Stdio::null())
         .spawn()?;
     Ok(())
+}
+
+// -------------------------------------------------- magnet links in Windows
+
+#[cfg(windows)]
+fn command() -> io::Result<String> {
+    Ok(format!("\"{}\" \"%1\"", std::env::current_exe()?.display()))
+}
+
+/// Open magnet links and torrent files with Wasl. Only on the person's click,
+/// and only for this Windows user.
+#[cfg(windows)]
+pub fn take_magnets() -> io::Result<()> {
+    let classes = windows_registry::CURRENT_USER
+        .create(r"Software\Classes")
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let set = |key: &str, name: &str, value: &str| {
+        let k = classes.create(key).and_then(|k| k.set_string(name, value));
+        k.map_err(|e| io::Error::other(e.to_string()))
+    };
+    set("magnet", "", "URL:magnet")?;
+    set("magnet", "URL Protocol", "")?;
+    set(r"magnet\shell\open\command", "", &command()?)?;
+    set("Wasl.torrent", "", "Torrent")?;
+    set(r"Wasl.torrent\shell\open\command", "", &command()?)?;
+    set(r".torrent\OpenWithProgids", "Wasl.torrent", "")?;
+    // Another program may have these files already; then Windows asks.
+    let free = classes
+        .open(".torrent")
+        .and_then(|k| k.get_string(""))
+        .map_or(true, |s| s.is_empty());
+    if free {
+        set(".torrent", "", "Wasl.torrent")?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn has_magnets() -> bool {
+    let now = windows_registry::CURRENT_USER
+        .open(r"Software\Classes\magnet\shell\open\command")
+        .and_then(|k| k.get_string(""));
+    now.is_ok_and(|n| command().is_ok_and(|c| c == n))
+}
+
+#[cfg(not(windows))]
+pub fn take_magnets() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+#[cfg(not(windows))]
+pub fn has_magnets() -> bool {
+    false
 }
 
 // --------------------------------------------------- connecting browsers

@@ -40,6 +40,34 @@ impl PartFile {
         Self::with(file, path)
     }
 
+    /// One handle instead of nine, for torrents with many files. Creates it.
+    pub fn light(path: &Path, size: u64) -> std::io::Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        if file.metadata()?.len() != size {
+            set_sparse(&file, true);
+            file.set_len(size)?;
+        }
+        Ok(Self::one(file))
+    }
+
+    /// Only to read.
+    pub fn look(path: &Path) -> std::io::Result<Self> {
+        Ok(Self::one(File::open(path)?))
+    }
+
+    fn one(file: File) -> Self {
+        PartFile {
+            file: Arc::new(file),
+            writers: Arc::new([]),
+            turn: Arc::default(),
+        }
+    }
+
     fn with(file: File, path: &Path) -> Result<Self> {
         let writers = (0..WRITERS)
             .map(|_| OpenOptions::new().write(true).open(path))
@@ -63,7 +91,10 @@ impl PartFile {
         #[cfg(windows)]
         {
             let turn = self.turn.fetch_add(1, Ordering::Relaxed);
-            let file = &self.writers[turn % self.writers.len()];
+            let file = match self.writers.len() {
+                0 => &*self.file,
+                n => &self.writers[turn % n],
+            };
             let mut done = 0;
             while done < data.len() {
                 let n = std::os::windows::fs::FileExt::seek_write(
@@ -288,6 +319,29 @@ pub fn publish(part: &Path, target: &Path, overwrite: bool) -> Result<PathBuf> {
         let _ = d.sync_all();
     }
     Ok(to)
+}
+
+/// The same for a folder: a free name, and never into a folder that is there.
+pub fn publish_folder(part: &Path, target: &Path) -> Result<PathBuf> {
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let name = target.file_name().unwrap_or_default();
+    let name = name.to_string_lossy().into_owned();
+    let (mut to, mut i, mut tries) = (target.to_path_buf(), 0, 0);
+    loop {
+        while to.exists() {
+            i += 1;
+            to = dir.join(format!("{name} ({i})"));
+        }
+        match std::fs::rename(part, &to) {
+            Ok(()) => return Ok(to),
+            // A virus scanner may still be looking at a file inside.
+            Err(_) if tries < 40 && cfg!(windows) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 /// Tell Windows the file came from the internet, like browsers do, so its own

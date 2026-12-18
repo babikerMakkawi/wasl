@@ -7,6 +7,7 @@ use crate::net::{self, Client, Meta, Opened, Session, Trouble};
 use crate::pieces::{self, Job as Work, Pieces, RunId};
 use crate::sources::{Permit, Source, pick};
 use crate::storage::{self, PartFile};
+use crate::torrent::{self, ShareJob, TorrentFile, TorrentJob, Torrents};
 use crate::tuner::Tuner;
 use bytes::{Bytes, BytesMut};
 use serde::Serialize;
@@ -34,6 +35,10 @@ pub enum Job {
         file: PathBuf,
         new_link: Option<String>,
     },
+    /// Get a torrent. Needs `Options::torrents`.
+    Torrent(TorrentJob),
+    /// Give a finished torrent to others.
+    Share(ShareJob),
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +56,8 @@ pub struct Options {
     pub limit: Option<u64>,
     /// One limit shared by several downloads; used instead of `limit`.
     pub limiter: Option<Arc<Limiter>>,
+    /// What all torrents share. None: no torrents.
+    pub torrents: Option<Arc<Torrents>>,
     pub allow_html: bool,
     pub overwrite: bool,
     pub restart: bool,
@@ -76,6 +83,7 @@ impl Default for Options {
             per_server: 8,
             limit: None,
             limiter: None,
+            torrents: None,
             allow_html: false,
             overwrite: false,
             restart: false,
@@ -95,6 +103,10 @@ pub enum Phase {
     #[default]
     Connecting,
     Downloading,
+    /// A torrent looks for people who have it.
+    Searching,
+    /// A finished torrent is given to others.
+    Sharing,
     /// No data from anywhere; it continues by itself when the internet returns.
     WaitingForInternet,
     Checking,
@@ -127,11 +139,19 @@ pub struct Progress {
     pub sources: Vec<SourceInfo>,
     /// The live piece map: 64 cells, each 0 (empty) to 9 (complete).
     pub map: String,
+    /// Torrents: given to others in this session, and how fast.
+    pub uploaded: u64,
+    pub up_speed: f64,
+    /// Torrents: what is inside, and how much of each file is here.
+    #[serde(skip)]
+    pub files: Arc<Vec<TorrentFile>>,
+    #[serde(skip)]
+    pub files_done: Arc<Vec<u64>>,
     /// Latest plain-words note, for example about a dropped mirror.
     pub note: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Finished {
     pub path: PathBuf,
     pub size: u64,
@@ -214,6 +234,19 @@ async fn begin(
             ));
         }
     }
+    let job = match job {
+        Job::Get(link) if torrent::is_magnet(&link) => Job::Torrent(TorrentJob {
+            link,
+            ..Default::default()
+        }),
+        j => j,
+    };
+    let job = match job {
+        // Big futures, and most downloads are not torrents.
+        Job::Torrent(t) => return Box::pin(torrent::get(t, opts, tx, stop)).await,
+        Job::Share(s) => return Box::pin(torrent::share(s, opts, tx, stop)).await,
+        j => j,
+    };
     opts.max_connections = opts.max_connections.clamp(1, 64);
     opts.per_server = opts.per_server.clamp(1, 32);
     let client = Client::new(opts.connect_timeout)?;
@@ -234,6 +267,7 @@ async fn begin(
             }
             fresh(link, opts, client, tx, stop).await
         }
+        Job::Torrent(_) | Job::Share(_) => unreachable!("handled above"),
     }
 }
 
@@ -2186,6 +2220,8 @@ pub struct Limiter {
     /// Bytes per second. 0: no limit.
     rate: AtomicU64,
     next: Mutex<Instant>,
+    /// When a download from the web last used it.
+    web: Mutex<Option<Instant>>,
 }
 
 impl Limiter {
@@ -2193,6 +2229,7 @@ impl Limiter {
         let l = Limiter {
             rate: AtomicU64::new(0),
             next: Mutex::new(Instant::now()),
+            web: Mutex::new(None),
         };
         l.set(rate);
         l
@@ -2204,7 +2241,7 @@ impl Limiter {
         *self.next.lock().unwrap() = Instant::now();
     }
 
-    fn of(opts: &Options) -> Arc<Self> {
+    pub(crate) fn of(opts: &Options) -> Arc<Self> {
         opts.limiter
             .clone()
             .unwrap_or_else(|| Arc::new(Limiter::new(opts.limit)))
@@ -2215,12 +2252,33 @@ impl Limiter {
         self.rate.load(Relaxed) > 0 && *self.next.lock().unwrap() > Instant::now()
     }
 
+    /// What torrents may use: everything, or half while the web needs some.
+    pub(crate) fn for_torrents(&self) -> Option<u64> {
+        let rate = self.rate.load(Relaxed);
+        let web = self.web.lock().unwrap();
+        let shared = web.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+        (rate > 0).then_some(if shared { rate / 2 } else { rate })
+    }
+
+    /// Bytes a torrent has received. The web gets that much less.
+    pub(crate) fn charge(&self, n: u64) {
+        let rate = self.rate.load(Relaxed);
+        if rate > 0 {
+            let mut next = self.next.lock().unwrap();
+            let now = Instant::now();
+            // Never a debt of more than a second.
+            *next = ((*next).max(now) + Duration::from_secs_f64(n as f64 / rate as f64))
+                .min(now + Duration::from_secs(1));
+        }
+    }
+
     /// Pay for bytes already received; the pause slows the sender down.
     async fn pay(&self, n: u64) {
         let rate = self.rate.load(Relaxed);
         if rate == 0 {
             return;
         }
+        *self.web.lock().unwrap() = Some(Instant::now());
         let until = {
             let mut next = self.next.lock().unwrap();
             let now = Instant::now();

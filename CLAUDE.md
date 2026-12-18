@@ -18,6 +18,9 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
   (`src/main.rs`). Tested and working. Read `README.md` for how it works.
 - `tests/engine.rs` runs real downloads against a server that misbehaves on
   purpose (`tests/common/mod.rs`). Keep every test passing.
+- `src/torrent.rs` does torrents. `librqbit` talks to people; every file on the
+  disk goes through our `Store`. `tests/torrent.rs` runs real torrents on
+  127.0.0.1, with the library alone as the other side.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `i18n.rs` every word in both languages.
@@ -46,6 +49,7 @@ cargo test --test engine <name>           # one engine test
 WASL_SEEDS=30 cargo test total_chaos      # long torture run
 cargo run --release -- get <link>         # command-line program
 cargo run --release --example testserver  # local misbehaving server on :8099
+cargo run --release --example seeder -- <path>  # a local torrent; start Wasl with WASL_ALONE=1
 ```
 
 ## Rules for the engine
@@ -54,6 +58,9 @@ cargo run --release --example testserver  # local misbehaving server on :8099
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
 - Do not add more connections than help; servers must be treated fairly.
+
+- Torrents: never write into files that were there before, never share without
+  the person's choice, and keep tests away from the internet (`Setup::alone`).
 
 ## Rules for the window
 - Arabic text must not get `align_x` or `center` together with a wider width:

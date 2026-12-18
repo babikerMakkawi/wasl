@@ -81,9 +81,14 @@ impl Trouble {
     }
 }
 
+/// Encryption for everybody who talks to the web.
+pub(crate) fn ready() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 impl Client {
     pub fn new(connect_timeout: Duration) -> Result<Self> {
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        ready();
         let http = reqwest::Client::builder()
             .http1_only()
             .redirect(reqwest::redirect::Policy::none()) // handled below

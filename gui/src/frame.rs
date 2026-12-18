@@ -90,8 +90,9 @@ pub fn dots(app: &App) -> Dots {
             let side = side_width(app);
             let x = (side + (w - side) * 0.8) / w;
             let shape = if busy { Shape::Ring } else { Shape::Galaxy };
-            let size = if busy { 0.39 } else { 0.32 };
-            (shape, spot(x, HERO * 0.53 / h, HERO * size / h, 1.0))
+            // Small enough to stay above the tabs.
+            let size = if busy { 0.33 } else { 0.28 };
+            (shape, spot(x, HERO * 0.5 / h, HERO * size / h, 1.0))
         }
         Template::Strand => (Shape::Ribbons, spot(0.6, 0.5, 0.21, 0.4)),
         Template::Cockpit if has_panel(app) => (
@@ -445,7 +446,7 @@ fn sidebar<'a>(app: &'a App, k: Kit) -> El<'a> {
     c = c.push(space().height(12));
     // Kinds of files that are in the list, with how many.
     let count = |g: char| {
-        let is = |i: &&Item| style::file_type(&i.name, true).0 == g;
+        let is = |i: &&Item| style::file_type(i.face(), true).0 == g;
         app.list.items.iter().filter(is).count()
     };
     for g in KINDS {
@@ -599,7 +600,7 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
     let now = chosen(app).map(|i| i.id);
     let letters = ((k.room - 400.0) * 5.0 / 9.0 / 7.6).max(10.0) as usize;
     let rows = shown.into_iter().map(|i| {
-        let (c, tint) = style::file_type(&i.name, k.p.dark);
+        let (c, tint) = style::file_type(i.face(), k.p.dark);
         let name = line(
             k.rtl,
             vec![
@@ -678,7 +679,7 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     let host = url::Url::parse(&i.link)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_default();
+        .unwrap_or_else(|| "Torrent".into());
     let mut c = column![
         space().height(234),
         wide(k, text(&i.name).size(15).font(MEDIUM)),
@@ -693,6 +694,9 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     .width(Fill);
     if let Some(p) = live {
         c = c.push(fact(t.connections_short, p.connections.to_string()));
+    }
+    if let Some(s) = i.torrent.as_ref().filter(|s| s.given > 0) {
+        c = c.push(fact(t.given, size(s.given)));
     }
     if let Status::Problem { code, text } = &i.status {
         c = c.push(view::problem(app, k, i, code, text));

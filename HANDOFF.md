@@ -182,10 +182,26 @@ went into the app, because people differ. Strand is the default.
   first version pushed by a fixed amount, so dots piled up in a hard white rim.
 - The software renderer (no graphics card) shows no dots; everything else works.
 
+## Fourth round: torrents
+`librqbit` 9.1 (pure Rust, Apache-2.0) was read before it was used. It finds and
+serves people well, but its file handling was not enough for our promises: it
+creates every file of a torrent, also the unticked ones, writes over files with
+the same name when asked to continue, and after a restart only spot-checks. It
+accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
+
+- Pieces reach over file borders. Bytes for unticked files wait in Wasl's own
+  folder (`torrents/<hash>.rest`), and move if the file is ticked later.
+- After a restart everything here is read and compared again. That costs time
+  for very big torrents, but a wrong file is worse.
+- A link to a `.torrent` is first an ordinary download (with the browser's
+  cookies) and then turns into the torrent.
+- A torrent nobody has right now does not take a place in the queue.
+- No open port unless asked: it changes the router and makes Windows ask.
+
 ## Next
-1. Torrents with `librqbit` (pure Rust, Apache-2.0, 9.1), then search: legal
-   sources built in (Internet Archive, Linux releases, Academic Torrents) and any
-   Torznab address people add themselves. Then playing while it downloads.
+1. Torrent search: legal sources built in (Internet Archive, Linux releases,
+   Academic Torrents) and any Torznab address people add themselves. Then
+   playing while it downloads; `librqbit` can stream.
 2. Links and videos from web pages. The research, with sources and traps, is in
    `docs/extension-research.md`. In short: Firefox and "links of this page"
    first, then a detector for plain media files, then HLS in the engine, then

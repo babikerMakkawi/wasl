@@ -4,8 +4,9 @@
 use clap::{Args, Parser, Subcommand};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
-use wasl::{Error, Finished, Job, Options, Phase, Progress, download, engine};
+use wasl::{Error, Finished, Job, Options, Phase, Progress, Torrents, download, engine, torrent};
 
 #[derive(Parser)]
 #[command(
@@ -20,7 +21,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Download a link (continues by itself if it was started before)
+    /// Download a link, a magnet link or a .torrent file (continues by itself
+    /// if it was started before)
     Get {
         link: String,
         #[command(flatten)]
@@ -180,7 +182,29 @@ async fn main() -> std::process::ExitCode {
     std::process::ExitCode::from(code)
 }
 
-async fn run(job: Job, opts: Options, json: bool) -> wasl::Result<Finished> {
+/// Where torrents are remembered between two runs.
+fn torrents() -> Arc<Torrents> {
+    let home = ["APPDATA", "XDG_CONFIG_HOME", "HOME"]
+        .iter()
+        .find_map(std::env::var_os)
+        .map_or_else(std::env::temp_dir, PathBuf::from);
+    let dir = home.join("Wasl").join("torrents-cli");
+    Arc::new(Torrents::new(dir, Default::default()))
+}
+
+async fn run(job: Job, mut opts: Options, json: bool) -> wasl::Result<Finished> {
+    let mut job = job;
+    if let Job::Get(link) = &job {
+        let file = Path::new(link);
+        let is_file = link.to_lowercase().ends_with(".torrent") && file.is_file();
+        if is_file || torrent::is_magnet(link) {
+            let all = torrents();
+            if is_file {
+                job = Job::Get(all.adopt(&std::fs::read(file)?)?);
+            }
+            opts.torrents = Some(all);
+        }
+    }
     let h = download(job, opts);
     let stop = h.stopper();
     let ctrl_c = tokio::spawn(async move {
@@ -227,6 +251,7 @@ fn line(p: &Progress) -> String {
     let got = size(p.received);
     match p.phase {
         Phase::Connecting => "Connecting...".into(),
+        Phase::Searching => format!("Looking for people who have it... {got}"),
         Phase::Checking => format!("Checking the file... {got}"),
         Phase::WaitingForInternet => {
             format!("Waiting for the internet. {got} is safe; it continues by itself.")
@@ -417,6 +442,7 @@ async fn guided(mut job: Job, dir: &Path) {
                         .into_iter()
                         .find(|x| x.1.url == *l)
                         .map(|x| x.0),
+                    Job::Torrent(_) | Job::Share(_) => None,
                 };
                 let Some(file) = file else { return };
                 match ask("Paste the new link (or press Enter to do it later):") {
