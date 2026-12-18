@@ -213,8 +213,11 @@ impl Pieces {
     }
 
     fn claim(&mut self, start: u32, end: u32) -> Job {
-        for p in start..end {
-            self.state[p as usize] = State::Active;
+        for s in &mut self.state[start as usize..end as usize] {
+            // A racer may have finished one of these already.
+            if *s != State::Done {
+                *s = State::Active;
+            }
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -366,6 +369,33 @@ mod tests {
             }
         );
         assert_eq!(p.next_job(0.0), Job::Wait); // only one racer per piece
+    }
+
+    /// A racer may finish a piece that has meanwhile become part of another
+    /// connection's row. Splitting that row must not forget it: the piece would
+    /// count twice, and the file would look complete with another one missing.
+    #[test]
+    fn a_split_never_forgets_a_finished_piece() {
+        let mut p = Pieces::new(6, 1);
+        assert_eq!(p.next_job(0.0), Job::Run { id: 1, start: 0 });
+        assert_eq!(p.next_job(0.0), Job::Run { id: 2, start: 3 });
+        p.run_mut(1).unwrap().speed = 1e9;
+        p.run_mut(2).unwrap().stalled = true;
+        assert_eq!(p.next_job(0.0), Job::Run { id: 3, start: 4 });
+        p.run_mut(3).unwrap().speed = 1e9;
+        let race = Job::Race {
+            victim: 2,
+            piece: 3,
+        };
+        assert_eq!(p.next_job(0.0), race);
+        p.release(1);
+        p.release(2);
+        assert_eq!(p.next_job(0.0), Job::Run { id: 4, start: 0 });
+        assert!(p.complete(3)); // the racer arrives
+        assert_eq!(p.next_job(0.0), Job::Run { id: 5, start: 2 });
+        assert!(p.is_done(3));
+        p.release(5);
+        assert!(p.is_done(3) && !p.complete(3));
     }
 
     /// Thousands of random connections that finish, die, stall and race.
