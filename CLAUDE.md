@@ -76,6 +76,7 @@ cargo test -p wasl-gui                    # the window only (seconds)
 WASL_PICTURES=<folder> cargo test -p wasl-gui   # also saves a picture of every state
 node --test extension/*.test.mjs extension/test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
+CHROME=<brave.exe> node extension/tricks/chrome.mjs   # the same in Brave, which the owner uses
 WASL_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Wasl
 node extension/tricks/serve.mjs           # the page of ad tricks, to look at
 cargo run --release -p wasl-gui           # the window; WASL_HOME=<folder> for a separate list

@@ -291,6 +291,9 @@ The research is in `docs/extension-research.md`; this is what came of it.
   Dolby sound that many computers cannot play; at the same size Wasl now takes
   H.264 with AAC. Film sites themselves were not tried.
 
+**Brave** matters to the owner. All twelve checks pass there too, with the real
+Wasl (Brave 159). Edge was not tried.
+
 ## Next
 1. Videos, part two: DASH (the joiner is ready for it), subtitles of streams,
    recording live ones, cookies for other servers of a stream.

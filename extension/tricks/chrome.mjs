@@ -1,4 +1,4 @@
-// The extension in a real Chrome, against the tricks of serve.mjs. It starts a
+// The extension in a real Chrome (or Brave, Edge: set CHROME to its program), against the tricks of serve.mjs. It starts a
 // Chrome of its own with an empty profile and no window; yours is not touched.
 //   node extension/tricks/chrome.mjs [folder for pictures]
 import assert from "node:assert/strict";
@@ -301,12 +301,19 @@ try {
   await test("without the shield, one click opens ads", async () => {
     await films.click(600, 700);
     await until("pop-ups", async () => (await ads()).length >= 2);
-    for (const t of await ads()) await send("Target.closeTarget", { targetId: t.targetId });
-    await films.close();
+    // Some come late; the next test must not find them.
+    for (let quiet = 0; quiet < 5; quiet++) {
+      for (const t of await ads()) {
+        quiet = 0;
+        await send("Target.closeTarget", { targetId: t.targetId });
+      }
+      await nap(200);
+    }
   });
 
   await test("with the shield, the same clicks open nothing", async () => {
     await ask({ do: "shield", host: "films.localhost", on: true });
+    await films.close();
     films = await Tab.at(site);
     await nap(600);
     const pages = async () => (await targets()).filter((t) => t.type === "page").map((t) => t.url);
