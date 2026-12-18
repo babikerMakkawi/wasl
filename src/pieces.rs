@@ -62,7 +62,15 @@ pub struct Pieces {
     next_id: RunId,
     done_pieces: u32,
     done_bytes: u64,
+    /// Where somebody is reading right now, such as a player. Latest first.
+    readers: Vec<(u64, u32)>,
 }
+
+/// What a reader needs soon is fetched before everything else.
+const AHEAD: u64 = 32 * 1024 * 1024;
+/// With a reader, connections take short rows: about a second of work, so that
+/// several share what is needed next and are free again when the reader jumps.
+const ROW: std::ops::RangeInclusive<u64> = 256 * 1024..=4 * 1024 * 1024;
 
 /// Do not split work that would be over this soon: a new connection costs time.
 const WORTH_SPLITTING_SECS: f64 = 1.0;
@@ -83,7 +91,60 @@ impl Pieces {
             next_id: 1,
             done_pieces: 0,
             done_bytes: 0,
+            readers: vec![],
         }
+    }
+
+    fn many(&self, bytes: u64) -> u32 {
+        (bytes / self.piece).max(1) as u32
+    }
+
+    fn row(&self, speed: f64) -> u32 {
+        let bytes = if speed > 0.0 { speed as u64 } else { 1 << 20 };
+        self.many(bytes.clamp(*ROW.start(), *ROW.end()))
+    }
+
+    /// Somebody reads from this piece on.
+    pub fn read_from(&mut self, key: u64, piece: u32) {
+        let ahead = self.many(AHEAD);
+        let rows: HashMap<_, _> = self
+            .runs
+            .iter()
+            .map(|(i, r)| (*i, self.row(r.speed)))
+            .collect();
+        let old = self.readers.iter().position(|r| r.0 == key);
+        let old = old.map(|i| self.readers.remove(i).1);
+        self.readers.insert(0, (key, piece));
+        if old.is_some_and(|o| piece >= o && piece - o < ahead) {
+            return; // just reading on
+        }
+        // A jump: everybody finishes the piece in hand and then helps here.
+        for (id, r) in &mut self.runs {
+            let row = rows[id];
+            let near = r.cur >= piece && r.cur - piece < ahead;
+            let end = r.end.min(r.cur + if near { row } else { 1 });
+            for s in &mut self.state[end as usize..r.end.max(end) as usize] {
+                if *s == State::Active {
+                    *s = State::Missing;
+                }
+            }
+            r.end = end.max(r.cur + 1).min(r.end);
+        }
+    }
+
+    pub fn read_over(&mut self, key: u64) {
+        self.readers.retain(|r| r.0 != key);
+    }
+
+    /// The first pieces a reader still needs, as one short row.
+    fn for_readers(&self, row: u32) -> Option<(u32, u32)> {
+        let (ahead, n) = (self.many(AHEAD), self.count());
+        let missing = |p: &u32| self.state[*p as usize] == State::Missing;
+        self.readers.iter().find_map(|(_, at)| {
+            let a = (*at..at.saturating_add(ahead).min(n)).find(missing)?;
+            let b = (a..(a + row).min(n)).find(|p| !missing(p));
+            Some((a, b.unwrap_or((a + row).min(n))))
+        })
     }
 
     pub fn count(&self) -> u32 {
@@ -240,7 +301,16 @@ impl Pieces {
         if self.finished() {
             return Job::Finished;
         }
+        let row = self.row(usual);
+        if let Some((a, b)) = self.for_readers(row) {
+            return self.claim(a, b);
+        }
         if let Some((a, b)) = self.largest_gap() {
+            let b = if self.readers.is_empty() {
+                b
+            } else {
+                b.min(a + row)
+            };
             return self.claim(a, b);
         }
         // Take the second half of the run that would finish last.
@@ -347,6 +417,38 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_comes_first() {
+        let mb = 1 << 20;
+        let mut p = Pieces::new(1000 * mb, mb);
+        for _ in 0..4 {
+            p.next_job(5e6);
+        }
+        p.read_from(1, 600);
+        // Everybody lets go of what was not begun.
+        assert!(p.runs.values().all(|r| r.end - r.cur == 1));
+        for n in 0..8 {
+            let Job::Run { start, id } = p.next_job(5e6) else {
+                panic!()
+            };
+            assert_eq!((start, p.run(id).unwrap().end), (600 + n * 4, 604 + n * 4));
+        }
+        // Enough ahead: now the rest, but in short rows.
+        let Job::Run { start, id } = p.next_job(5e6) else {
+            panic!()
+        };
+        assert!(!(600..632).contains(&start));
+        assert_eq!(p.run(id).unwrap().end - start, 4);
+        // Reading on moves the window; a second reader is served first.
+        p.read_from(1, 603);
+        assert!(matches!(p.next_job(5e6), Job::Run { start: 632, .. }));
+        p.read_from(2, 999);
+        assert!(matches!(p.next_job(5e6), Job::Run { start: 999, .. }));
+        p.read_over(1);
+        p.read_over(2);
+        assert!(p.for_readers(4).is_none());
+    }
+
+    #[test]
     fn second_connection_takes_half() {
         let mut p = Pieces::new(100, 1);
         assert_eq!(p.next_job(0.0), Job::Run { id: 1, start: 0 });
@@ -418,6 +520,11 @@ mod tests {
             while !p.finished() {
                 steps += 1;
                 assert!(steps < 200_000, "stuck");
+                match rnd(12) {
+                    0 => p.read_from(rnd(3), rnd(p.count() as u64) as u32),
+                    1 => p.read_over(rnd(3)),
+                    _ => {}
+                }
                 if live.len() < 8 && rnd(3) == 0 {
                     match p.next_job(0.0) {
                         j @ (Job::Run { .. } | Job::Race { .. }) => live.push(j),

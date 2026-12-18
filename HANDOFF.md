@@ -232,8 +232,21 @@ the finder is general and nothing in it knows a single site.
 - Chrome 137 and later ignore `--load-extension`; the test loads the extension
   with `Extensions.loadUnpacked` over the DevTools pipe.
 
+## Seventh round: the player
+- **Engine.** The ready-made video widgets for iced need GStreamer, a big extra
+  install. Media Foundation is part of Windows, decodes on the graphics card, and
+  can be used from Rust. What it lacks (AC-3 on newer Windows, HEVC without the
+  store extension) goes to VLC and others.
+- **Picture.** Its own "draw into this window" mode and a swap chain of ours both
+  worked, but the child window stayed behind iced's surface. So frames are copied
+  at the size they are shown and drawn by a small shader. About 20% of one core.
+- **Bytes.** Players read over http from `src/play.rs`. With a reader the engine
+  hands out short rows (a second of work per connection), otherwise one slow
+  connection would carry everything the player needs next.
+
 ## Next
-1. Playing while it downloads; `librqbit` can stream.
+1. The window before a download and the small progress window (asked for with IDM
+   as the example), as a setting.
 2. Videos from web pages. The research, with sources and traps, is in
    `docs/extension-research.md`. In short: a detector for
    plain media files first, then HLS in the engine, then DASH. No copy-protected streams. The store version must leave YouTube alone.

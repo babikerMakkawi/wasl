@@ -24,6 +24,12 @@ code must keep building for Linux and macOS. "Wasl" (وصل) is a working name.
 - `src/webseed.rs` is a small peer on 127.0.0.1 that gives `librqbit` pieces from
   web servers (BEP 19). `src/search.rs` asks the search sources; `gui/src/search.rs`
   is its page.
+- `src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
+  players from unfinished files. A reader's place goes to `Pieces::read_from` (web)
+  or the torrent library, so those bytes come first.
+- `gui/src/cinema.rs` gets pictures from Media Foundation and draws them as part of
+  our page; `player.rs` is the page. A picture window of its own ended up behind
+  ours, so do not go back to that.
 - `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
   list and `store.rs` saves it; neither draws. `main.rs` is state and events,
   `i18n.rs` every word in both languages.
@@ -59,6 +65,7 @@ WASL_SEEDS=30 cargo test total_chaos      # long torture run
 cargo run --release -- get <link>         # command-line program
 cargo run --release --example testserver  # local misbehaving server on :8099
 cargo run --release --example seeder -- <path>  # a local torrent; start Wasl with WASL_ALONE=1
+wasl-gui --play <link>                    # play it as soon as possible
 ```
 
 ## Rules for the engine

@@ -1218,3 +1218,85 @@ fn many_links_from_a_page() {
     let told = serde_json::to_string(&Answer::Added { count: 3 }).unwrap();
     assert_eq!(told, r#"{"answer":"added","count":3}"#);
 }
+
+// ----------------------------------------------------------------- player
+
+#[test]
+fn watching_while_it_downloads() {
+    both(|mut d, t| {
+        d.app.width = 1250.0;
+        d.say(Msg::Pasted {
+            text: Some(magnet()),
+            in_box: false,
+        });
+        let id = d.app.list.items[0].id;
+        assert!(!d.shows(t.play), "nothing is known about it yet");
+        d.swarm(id, Phase::Downloading);
+        d.click(t.play);
+        let p = d.app.player.as_ref().unwrap();
+        assert_eq!(
+            (p.name.as_str(), p.file),
+            ("Sintel.mkv", 0),
+            "the film, not its extras"
+        );
+        assert!(p.url.starts_with("http://127.0.0.1:") && d.app.page == Page::Player);
+        // Arabic subtitles come by themselves in the Arabic window.
+        assert_eq!(p.track, d.app.rtl().then_some(2));
+        assert!(d.shows(t.now_playing) && d.shows(t.buffering));
+        d.say(Msg::Subtitle(Some(2)));
+        let lines =
+            player::read_subtitles("1\n00:01:00,000 --> 00:01:05,000\nمرحبا بك\n".as_bytes());
+        d.say(Msg::GotSubtitle(2, lines));
+        d.app.player.as_mut().unwrap().now = cinema::Now {
+            at: 62.0,
+            length: 888.0,
+            playing: true,
+            ready: true,
+            picture: Some((1280, 544)),
+            sound: true,
+            ..Default::default()
+        };
+        assert!(d.shows("مرحبا بك") && d.shows("1:02") && d.shows("14:48"));
+        d.picture("player");
+        d.click(t.subs_off);
+        assert!(!d.shows("مرحبا بك"));
+        // The other film of the same torrent, and back.
+        d.click(t.previous);
+        assert_eq!(d.app.player.as_ref().unwrap().name, "making-of.mp4");
+        d.click(t.next);
+        let p = d.app.player.as_ref().unwrap();
+        assert_eq!(p.name, "Sintel.mkv");
+        assert_eq!(p.from, Some(62.0), "it goes on where it was");
+        // It may finish meanwhile, or be deleted.
+        d.finishes(id);
+        assert!(d.app.player.is_some());
+        d.click(t.full_screen);
+        assert!(d.app.player.as_ref().unwrap().full && !d.shows(t.settings));
+        d.say(Msg::Escape);
+        assert!(!d.app.player.as_ref().unwrap().full && d.app.page == Page::Player);
+        d.say(Msg::Remove(id));
+        assert!(d.app.player.is_none() && d.app.page == Page::Downloads);
+    });
+}
+
+#[test]
+fn what_can_be_played() {
+    both(|mut d, t| {
+        let id = d.add("film.mkv");
+        d.moves(id, Phase::Downloading, true);
+        assert!(!d.shows(t.play), "this server gives no way to look into it");
+        d.finishes(id);
+        assert!(d.shows(t.play) && !d.shows(t.open));
+        d.click(t.more);
+        assert!(d.shows(t.open));
+        let zip = d.add("a.zip");
+        d.finishes(zip);
+        assert!(d.item(zip).finished() && !player::can_play(d.item(zip)));
+        // What Windows cannot play goes to another player.
+        d.say(Msg::Play(id, None));
+        d.app.player.as_mut().unwrap().alone = true;
+        assert!(d.shows(t.cannot_play) && d.shows(t.other_player));
+        d.click(t.stop);
+        assert!(d.app.player.is_none());
+    });
+}

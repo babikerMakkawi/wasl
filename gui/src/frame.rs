@@ -18,6 +18,8 @@ use wasl::Phase;
 pub enum Page {
     Downloads,
     Search,
+    /// Only while something plays.
+    Player,
     History,
     Settings,
 }
@@ -62,13 +64,19 @@ pub fn window(app: &App) -> El<'_> {
         dotted: app.settings.looks.dotted,
         air: if app.settings.looks.compact { 8 } else { 14 },
     };
+    // A film fills the window, or the screen; nothing moves beside it.
+    let film = app.page == Page::Player;
+    if film && app.player.as_ref().is_some_and(|p| p.full) {
+        return crate::player::page(app, k);
+    }
     let body = match template {
         Template::Strand => strand(app, &mut k),
         Template::Cockpit => cockpit(app, &mut k),
         Template::Phosphor => phosphor(app, &mut k),
         Template::DeepField => deep_field(app, &mut k),
     };
-    if app.settings.looks.motion == Motion::Off {
+    let picture = app.player.as_ref().is_some_and(|p| p.now.picture.is_some());
+    if app.settings.looks.motion == Motion::Off || (film && picture) {
         return body;
     }
     let dots = Shader::new(dots(app)).width(Fill).height(Fill);
@@ -199,7 +207,10 @@ fn cockpit<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
     let panel = has_panel(app);
     k.room = app.width - RAIL - 36.0 - if panel { PANEL } else { 0.0 };
     let k = *k;
-    let mut main = column![view::paste_row(app, k)].spacing(12);
+    let mut main = column![].spacing(12);
+    if app.page != Page::Player {
+        main = main.push(view::paste_row(app, k));
+    }
     if app.page == Page::Downloads && !app.list.items.is_empty() {
         main = view::strips(app, k, main);
         main = main.push(view::tabs(app, k)).push(table(app, k));
@@ -337,6 +348,7 @@ fn with_page<'a>(
             }
             main.push(view::cards(app, k))
         }
+        Page::Player => main.push(crate::player::page(app, k)),
         Page::Search => main.push(crate::search::page(app, k)),
         Page::History => main.push(history(app, k)),
         Page::Settings => main.push(prefs::page(app, k)),
@@ -356,18 +368,22 @@ fn logo(app: &App, k: Kit) -> El<'_> {
     .into()
 }
 
-fn pages(k: Kit) -> [(Page, char, &'static str); 4] {
-    [
+fn pages(app: &App, k: Kit) -> Vec<(Page, char, &'static str)> {
+    let mut all = vec![
         (Page::Downloads, icon::DOWNLOAD, k.t.downloads),
         (Page::Search, icon::SEARCH, k.t.search),
         (Page::History, icon::CLOCK, k.t.history),
         (Page::Settings, icon::SETTINGS, k.t.settings),
-    ]
+    ];
+    if app.player.is_some() {
+        all.insert(1, (Page::Player, icon::PLAY, k.t.now_playing));
+    }
+    all
 }
 
 /// The main menu, side by side. `stretch`: push the last entry to the end.
 fn nav(app: &App, k: Kit, stretch: bool) -> El<'_> {
-    let mut v: Vec<El<'_>> = pages(k)
+    let mut v: Vec<El<'_>> = pages(app, k)
         .into_iter()
         .map(|(p, c, name)| entry(app, k, p, c, name, false).into())
         .collect();
@@ -420,7 +436,7 @@ fn rail<'a>(app: &'a App, k: Kit) -> El<'a> {
     .spacing(6)
     .align_x(Center)
     .width(Fill);
-    for (p, g, name) in pages(k) {
+    for (p, g, name) in pages(app, k) {
         let kind = if app.page == p {
             Kind::Chosen
         } else {
@@ -447,7 +463,7 @@ fn sidebar<'a>(app: &'a App, k: Kit) -> El<'a> {
         .align_x(start(k.rtl))
         .width(Fill);
     c = c.push(space().height(8));
-    for (p, g, name) in pages(k) {
+    for (p, g, name) in pages(app, k) {
         c = c.push(entry(app, k, p, g, name, true).width(Fill));
     }
     c = c.push(space().height(12));

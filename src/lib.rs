@@ -6,6 +6,7 @@ pub mod filename;
 pub mod journal;
 pub mod net;
 pub mod pieces;
+pub mod play;
 pub mod search;
 pub mod sources;
 pub mod storage;

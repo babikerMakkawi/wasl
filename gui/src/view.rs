@@ -592,6 +592,10 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     let t = k.t;
     let id = i.id;
     let mut v: Vec<El<'a>> = vec![];
+    let plays = crate::player::can_play(i);
+    if plays {
+        v.push(act(k, Kind::Plain, icon::PLAY, t.play, Msg::Play(id, None)).into());
+    }
     match &i.status {
         Status::Queued if i.live.is_none() => {
             v.push(act(k, Kind::Plain, icon::PLAY, t.start_now, Msg::StartNow(id)).into());
@@ -604,7 +608,9 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
             v.push(act(k, Kind::Plain, icon::PLAY, t.resume, Msg::Resume(id)).into());
         }
         Status::Finished => {
-            v.push(act(k, Kind::Plain, icon::EXTERNAL, t.open, Msg::Open(id)).into());
+            if !plays {
+                v.push(act(k, Kind::Plain, icon::EXTERNAL, t.open, Msg::Open(id)).into());
+            }
             let b = act(
                 k,
                 Kind::Plain,
@@ -651,7 +657,14 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
         Some(_) if i.finished() => quiet(icon::LINK, t.share, Msg::Share(id, true)),
         Some(_) => space().into(),
     };
+    // The first row says "Play" then.
+    let open: El<'a> = if i.finished() && crate::player::can_play(i) {
+        quiet(icon::EXTERNAL, t.open, Msg::Open(id))
+    } else {
+        space().into()
+    };
     let v = vec![
+        open,
         quiet(icon::COPY, t.copy_link, Msg::CopyLink(id)),
         second,
         quiet(icon::RESTART, t.start_over, Msg::Restart(id)),
@@ -671,7 +684,7 @@ fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
     ];
     let mut rows = column![k.flow(v)].spacing(4);
     if let Some(s) = i.torrent.as_ref().filter(|s| s.shown().count() > 1) {
-        rows = rows.push(files(k, id, s, i.finished()));
+        rows = rows.push(files(k, id, s, i.finished(), crate::player::can_play(i)));
     }
     if !i.verified && i.sha256.is_none() && i.torrent.is_none() {
         let typed = app.prints.get(&id).map_or("", |s| s);
@@ -721,7 +734,7 @@ pub fn lost<'a>(k: Kit, i: &Item) -> Option<El<'a>> {
 }
 
 /// What is inside a torrent, to choose from.
-fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool) -> El<'a> {
+fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool, media: bool) -> El<'a> {
     /// More than anybody reads; the choice of the others stays as it is.
     const MOST: usize = 400;
     let (all, chosen) = (s.shown().count(), s.chosen().len());
@@ -773,12 +786,19 @@ fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool) -> El<'a> 
             space::horizontal().into(),
             text(state).size(12).color(k.p.muted).into(),
         ];
-        button(line(k.rtl, parts).spacing(10))
+        let tick = button(line(k.rtl, parts).spacing(10))
             .padding([5, 10])
             .width(Fill)
             .style(style::button_style(k.p, Kind::Quiet))
-            .on_press(Msg::File(id, Some(n)))
-            .into()
+            .on_press(Msg::File(id, Some(n)));
+        if !(on && media && crate::player::is_media(&f.path)) {
+            return tick.into();
+        }
+        let go = button(glyph(icon::PLAY, 12.0).color(k.p.accent))
+            .padding([6, 9])
+            .style(style::button_style(k.p, Kind::Quiet))
+            .on_press(Msg::Play(id, Some(n)));
+        line(k.rtl, vec![tick.into(), go.into()]).into()
     });
     let rows = Column::with_children(rows).padding(iced::Padding::ZERO.right(12));
     let list = container(scrollable(rows).style(style::scroll_style(k.p))).max_height(230);

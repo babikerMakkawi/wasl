@@ -898,3 +898,63 @@ async fn chaos(seed: u64) {
     same(&f, &data);
     assert_eq!(leftovers(d.path()).len(), 1, "seed {seed}");
 }
+
+/// A player reads the end first, then from the beginning, while it downloads.
+#[tokio::test(flavor = "multi_thread")]
+async fn playing_while_it_downloads() {
+    use std::io::{Read, Write};
+    let data = noise(24 * MB, 77);
+    let mut r = Rules::new(data.clone());
+    r.rate = Some(MB / 2); // each connection
+    let s = Server::start(r).await;
+    let d = tempfile::tempdir().unwrap();
+    let h = download(Job::Get(s.url("film.mp4")), opts(d.path()));
+    let mut rx = h.progress.clone();
+    let p = rx.wait_for(|p| p.view.is_some()).await.unwrap().clone();
+    let t = Arc::new(wasl::play::Theatre::new().unwrap());
+    tokio::spawn(t.clone().serve());
+    let size = data.len() as u64;
+    let url = t.open(
+        "1",
+        "film.mp4",
+        size,
+        wasl::play::From::Web(p.view.unwrap()),
+    );
+    let part = move |from: u64, to: u64| {
+        let url = url.clone();
+        tokio::task::spawn_blocking(move || {
+            let rest = url.strip_prefix("http://").unwrap();
+            let (host, path) = rest.split_once('/').unwrap();
+            let mut c = std::net::TcpStream::connect(host).unwrap();
+            let last = to - 1;
+            write!(
+                c,
+                "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes={from}-{last}\r\n\r\n"
+            )
+            .unwrap();
+            let mut head = vec![];
+            let mut one = [0u8];
+            while !head.ends_with(b"\r\n\r\n") {
+                c.read_exact(&mut one).unwrap();
+                head.push(one[0]);
+            }
+            let mut got = vec![0; (to - from) as usize];
+            c.read_exact(&mut got).unwrap();
+            got
+        })
+    };
+    let at = std::time::Instant::now();
+    let end = part(size - 300_000, size).await.unwrap();
+    assert!(end == data[data.len() - 300_000..]);
+    assert!(at.elapsed() < Duration::from_secs(4), "{:?}", at.elapsed());
+    let first = part(0, 3 * MB as u64).await.unwrap();
+    assert!(first == data[..3 * MB]);
+    let got = rx.borrow().received;
+    assert!(got < size * 3 / 4, "it waited for nearly everything: {got}");
+    // The file gets its final name in the middle of the film.
+    let rest = part(3 * MB as u64, size);
+    let f = finish(h).await.unwrap();
+    t.change("1", wasl::play::From::File(f.path.clone()));
+    assert!(rest.await.unwrap() == data[3 * MB..]);
+    same(&f, &data);
+}

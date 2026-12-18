@@ -587,3 +587,33 @@ async fn a_link_that_leads_to_a_magnet_link() {
     let r = wait(download(Job::Get(format!("{}/get", w.at)), h.opts())).await;
     assert_eq!(r, Err(Error::IsMagnet(link)));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn playing_a_file_of_a_torrent() {
+    use wasl::play::{From, Theatre};
+    let files = [("a.bin", 3_000_000), ("film.mkv", 6_000_000)];
+    let s = seeder(&files, false, Some(2_000_000)).await;
+    let h = here();
+    let get = h.get(&s.link, None);
+    let p = until(&get, |p| p.phase == Phase::Downloading).await;
+    let film = p.files.iter().position(|f| f.path == "film.mkv").unwrap();
+    let t = Arc::new(Theatre::new().unwrap());
+    let hash = hash_of(&s.link).unwrap();
+    t.open(
+        "f",
+        "film.mkv",
+        6_000_000,
+        From::Torrent(h.all.clone(), hash, film),
+    );
+    let whole = tokio::spawn({
+        let t = t.clone();
+        async move { t.whole("f", 10_000_000).await.unwrap() }
+    });
+    let f = wait(get).await.unwrap();
+    t.change("f", From::File(f.path.join("film.mkv")));
+    assert!(whole.await.unwrap() == noise(2, 6_000_000));
+    assert!(
+        t.whole("f", 100).await.is_err(),
+        "too long for a small file"
+    );
+}

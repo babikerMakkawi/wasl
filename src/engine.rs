@@ -153,8 +153,67 @@ pub struct Progress {
     pub files: Arc<Vec<TorrentFile>>,
     #[serde(skip)]
     pub files_done: Arc<Vec<u64>>,
+    /// Looks into the unfinished file, for a player. None: not possible.
+    #[serde(skip)]
+    pub view: Option<Peek>,
     /// Latest plain-words note, for example about a dropped mirror.
     pub note: Option<String>,
+}
+
+/// A look into a file that is still being downloaded. It does not keep the
+/// download alive; when that is over, there is simply nothing to see.
+#[derive(Clone)]
+pub struct Peek(std::sync::Weak<Engine>);
+
+impl std::fmt::Debug for Peek {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Peek(..)")
+    }
+}
+
+impl Peek {
+    /// Somebody reads here: fetch this and what follows first.
+    pub fn wish(&self, key: u64, at: u64) {
+        if let Some(e) = self.0.upgrade() {
+            let mut p = e.pieces.lock().unwrap();
+            if at < p.size {
+                let piece = (at / p.piece) as u32;
+                p.read_from(key, piece);
+            }
+        }
+    }
+
+    pub fn unwish(&self, key: u64) {
+        if let Some(e) = self.0.upgrade() {
+            e.pieces.lock().unwrap().read_over(key);
+        }
+    }
+
+    /// Finished bytes from this place on. None: not here yet, or it is over.
+    pub async fn read(&self, at: u64, most: usize) -> Option<Vec<u8>> {
+        let e = self.0.upgrade()?;
+        let n = {
+            let p = e.pieces.lock().unwrap();
+            let (first, mut to) = ((at / p.piece) as u32, at);
+            for n in first..p.count() {
+                if !p.is_done(n) || to >= at + most as u64 {
+                    break;
+                }
+                to = p.range(n).1;
+            }
+            (to - at).min(most as u64) as usize
+        };
+        if n == 0 {
+            return None;
+        }
+        let part = e.part.clone();
+        drop(e);
+        let r = spawn_blocking(move || {
+            let mut buf = vec![0; n];
+            part.read_at(&mut buf, at).map(|()| buf)
+        });
+        r.await.ok()?.ok()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -870,7 +929,7 @@ impl Engine {
             p.resumed_from = resumed;
             p.can_resume = true;
         });
-        Arc::new(Engine {
+        let engine = Arc::new(Engine {
             client,
             limiter: Limiter::of(&opts),
             opts,
@@ -893,7 +952,10 @@ impl Engine {
             wanted: AtomicUsize::new(0),
             saving: Mutex::new(None),
             mirrors_allowed: AtomicBool::new(true),
-        })
+        });
+        let view = Peek(Arc::downgrade(&engine));
+        engine.tx.send_modify(|p| p.view = Some(view));
+        engine
     }
 
     fn fail(&self, e: Error) {

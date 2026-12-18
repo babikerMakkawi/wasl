@@ -4,12 +4,14 @@
 #![windows_subsystem = "windows"]
 
 mod bridge;
+mod cinema;
 mod dots;
 mod frame;
 mod i18n;
 mod list;
 mod look;
 mod picker;
+mod player;
 mod prefs;
 mod search;
 mod store;
@@ -27,6 +29,7 @@ use iced::widget::scrollable;
 use iced::{Event, Subscription, Task, Theme, event, keyboard, window};
 use list::{List, Status};
 use look::{Field, Hsva, Looks};
+use player::Player;
 use prefs::Pref;
 use search::{Order, Search};
 use std::collections::{HashMap, HashSet};
@@ -36,6 +39,7 @@ use std::time::Duration;
 use store::Settings;
 use system::After;
 use tokio_util::sync::CancellationToken;
+use wasl::play::Theatre;
 use wasl::search::{Finder, Hit, Kind as HitKind, Own};
 use wasl::torrent::{self, Setup, Torrents};
 use wasl::{Error, Finished, Job, Limiter, Options, Progress};
@@ -165,6 +169,24 @@ pub enum Msg {
     DropOwn(usize),
     /// Go on without the files that can never be complete.
     LeaveOut(u64),
+    // The player
+    /// A download, and which file of it. None: the first one worth it.
+    Play(u64, Option<usize>),
+    /// Another film of the same torrent: +1 or -1.
+    Other(i32),
+    Beat,
+    PlayPause,
+    Hold(f64),
+    Let,
+    Skip(f64),
+    Louder(i8),
+    Volume(u8),
+    FullScreen,
+    Stir,
+    StopPlaying,
+    Subtitle(Option<usize>),
+    GotSubtitle(usize, Vec<player::Line>),
+    Elsewhere,
     // Browsers and a second start
     Bridge(Ask, Reply),
     /// A browser has waited long enough for an answer.
@@ -237,6 +259,10 @@ pub struct App {
     torrents: Arc<Torrents>,
     finder: Arc<Finder>,
     pub look: Search,
+    theatre: Option<Arc<Theatre>>,
+    pub player: Option<Player>,
+    /// Play this download as soon as it has something to show.
+    watch_soon: Option<u64>,
     /// Magnet links anywhere in Windows open here.
     pub magnets: bool,
     pub logo: iced::widget::image::Handle,
@@ -353,6 +379,21 @@ fn on_event(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
             if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
                 return Some(Msg::Escape);
             }
+            if status == event::Status::Ignored && modifiers.is_empty() {
+                use keyboard::key::Named;
+                let m = match key {
+                    keyboard::Key::Named(Named::Space) => Some(Msg::PlayPause),
+                    keyboard::Key::Named(Named::ArrowLeft) => Some(Msg::Skip(-10.0)),
+                    keyboard::Key::Named(Named::ArrowRight) => Some(Msg::Skip(10.0)),
+                    keyboard::Key::Named(Named::ArrowUp) => Some(Msg::Louder(5)),
+                    keyboard::Key::Named(Named::ArrowDown) => Some(Msg::Louder(-5)),
+                    keyboard::Key::Named(Named::F11) => Some(Msg::FullScreen),
+                    _ => None,
+                };
+                if m.is_some() {
+                    return m;
+                }
+            }
             if !modifiers.command() || modifiers.alt() {
                 return None;
             }
@@ -395,6 +436,9 @@ impl App {
             magnets: bridge::has_magnets(),
             finder: Arc::new(Finder::new(home.join("search"))),
             look: Search::default(),
+            theatre: None,
+            player: None,
+            watch_soon: None,
             list,
             settings,
             home,
@@ -488,6 +532,10 @@ impl App {
             iced::system::theme_changes().map(Msg::SystemLook),
             Subscription::run(bridge::serve),
             Subscription::run(ticks),
+            match &self.player {
+                Some(_) => iced::time::every(Duration::from_millis(250)).map(|_| Msg::Beat),
+                None => Subscription::none(),
+            },
         ])
     }
 
@@ -568,10 +616,14 @@ impl App {
     }
 
     /// Torrent files become magnet links; links stay what they are.
-    fn open_these(&mut self, all: Vec<String>) -> Task<Msg> {
+    fn open_these(&mut self, mut all: Vec<String>) -> Task<Msg> {
+        let watch = all.first().is_some_and(|a| a == "--play");
+        if watch {
+            all.remove(0);
+        }
         let mut links = vec![];
         for one in &all {
-            if torrent::hash_of(one).is_some() {
+            if !list::only_links(one).is_empty() {
                 links.push(one.clone());
             } else {
                 match self.read_torrent(std::path::Path::new(one), None) {
@@ -580,7 +632,11 @@ impl App {
                 }
             }
         }
-        self.add(&links)
+        let done = self.add(&links);
+        if let Some(l) = links.first().filter(|_| watch) {
+            self.watch_soon = self.list.with_link(l).map(|i| i.id);
+        }
+        done
     }
 
     /// A small file that really is a torrent. `from`: the link it came from.
@@ -744,7 +800,8 @@ impl App {
         let offline = |l: &list::Live| l.progress.phase == wasl::Phase::WaitingForInternet;
         let moving = live().any(|l| !offline(l));
         // Without internet there is nothing to stay awake for.
-        let awake = self.settings.keep_awake && moving;
+        let watching = self.player.as_ref().is_some_and(|p| p.now.playing);
+        let awake = (self.settings.keep_awake && moving) || watching;
         let bar = match self.list.total().0 {
             _ if live().next().is_none() => system::Bar::Off,
             None => system::Bar::Busy,
@@ -761,6 +818,171 @@ impl App {
         }
     }
 
+    // --------------------------------------------------------- the player
+
+    fn play(&mut self, id: u64, file: Option<usize>) -> Task<Msg> {
+        let t = i18n::t(self.settings.lang);
+        self.stop_playing();
+        let Some(i) = self.list.get(id) else {
+            return Task::none();
+        };
+        let all = player::media(i);
+        // The one that was asked for, or the longest: a film, not its trailer.
+        let pick = match file {
+            Some(f) => all.into_iter().find(|m| m.0 == f),
+            None => all.into_iter().max_by_key(|m| m.2),
+        };
+        let Some((file, name, size)) = pick else {
+            return Task::none();
+        };
+        let mut p = Player::new(i, file, name, size);
+        let from = player::source(self, i, file);
+        let mut tasks = vec![];
+        if self.theatre.is_none() {
+            let Ok(th) = Theatre::new() else {
+                return self.say(t.cannot_play);
+            };
+            let th = Arc::new(th);
+            self.theatre = Some(th.clone());
+            tasks.push(Task::future(async move { th.serve().await }).discard());
+        }
+        let theatre = self.theatre.clone().expect("made above");
+        p.url = theatre.open(&p.key(), &p.name, p.size, from);
+        // A paused one goes on; otherwise there would be nothing to see.
+        if matches!(i.status, Status::Paused | Status::Queued) {
+            self.list.start_now(id);
+        }
+        if !cfg!(test) {
+            match cinema::Screen::open(&p.url) {
+                Ok(s) => {
+                    s.volume(self.settings.volume as f64 / 100.0);
+                    p.screen = Some(s);
+                }
+                Err(_) => p.alone = true,
+            }
+        }
+        self.player = Some(p);
+        self.page = Page::Player;
+        // Arabic subtitles for somebody who reads this window in Arabic.
+        let mine = |t: &&(usize, String, u64)| {
+            let n = player::language(&t.1).to_lowercase();
+            matches!(n.as_str(), "ar" | "ara" | "arabic" | "عربي")
+        };
+        let mine = self
+            .player
+            .as_ref()
+            .and_then(|p| p.tracks.iter().find(mine));
+        if let Some(n) = mine.map(|t| t.0).filter(|_| self.rtl()) {
+            tasks.push(self.handle(Msg::Subtitle(Some(n))));
+        }
+        tasks.push(self.changed());
+        Task::batch(tasks)
+    }
+
+    fn stop_playing(&mut self) {
+        self.remember_place();
+        let Some(p) = self.player.take() else { return };
+        if let Some(t) = &self.theatre {
+            t.close(&p.key());
+            for (n, _, _) in &p.tracks {
+                t.close(&format!("{}-{n}", p.item));
+            }
+        }
+        if self.page == Page::Player {
+            self.page = Page::Downloads;
+        }
+    }
+
+    /// Next time it goes on from here. Not from the first or the last moments.
+    fn remember_place(&mut self) {
+        let Some(p) = self.player.as_ref().filter(|p| p.now.ready) else {
+            return;
+        };
+        let (at, length) = (p.now.at, p.now.length);
+        let (id, file) = (p.item, p.file);
+        if let Some(i) = self.list.get_mut(id) {
+            if at > 30.0 && at < length - 60.0 {
+                i.watched.insert(file, at as u32);
+            } else {
+                i.watched.remove(&file);
+            }
+        }
+    }
+
+    /// Tell the player where its bytes are now.
+    fn feed_player(&mut self) {
+        let Some(p) = &self.player else { return };
+        let Some(i) = self.list.get(p.item) else {
+            self.stop_playing(); // it was deleted
+            return;
+        };
+        if let Some(t) = &self.theatre {
+            t.change(&p.key(), player::source(self, i, p.file));
+            for (n, _, _) in &p.tracks {
+                t.change(&format!("{}-{n}", p.item), player::source(self, i, *n));
+            }
+        }
+        if self.page != Page::Player
+            && let Some(s) = &p.screen
+        {
+            s.frames.hide(); // the sound goes on
+        }
+    }
+
+    fn beat(&mut self) -> Task<Msg> {
+        let Some(p) = &mut self.player else {
+            return Task::none();
+        };
+        let Some(s) = &p.screen else {
+            return Task::none();
+        };
+        p.now = s.now();
+        if p.now.ready
+            && let Some(at) = p.from.take()
+        {
+            s.seek(at);
+        }
+        if !p.now.ended {
+            return Task::none();
+        }
+        // The next one of the series by itself, then back to the list.
+        let next = self.neighbour(1);
+        let id = self.player.as_ref().map(|p| p.item);
+        match (id, next) {
+            (Some(id), Some(n)) => {
+                let full = self.player.as_ref().is_some_and(|p| p.full);
+                let go = self.play(id, Some(n));
+                if let Some(p) = &mut self.player {
+                    p.full = full;
+                }
+                go
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn neighbour(&self, step: i32) -> Option<usize> {
+        let p = self.player.as_ref()?;
+        let all = player::media(self.list.get(p.item)?);
+        let here = all.iter().position(|m| m.0 == p.file)? as i32;
+        let n = usize::try_from(here + step).ok()?;
+        all.get(n).map(|m| m.0)
+    }
+
+    fn full_screen(&mut self, on: bool) -> Task<Msg> {
+        let Some(p) = &mut self.player else {
+            return Task::none();
+        };
+        p.full = on;
+        p.stirred = std::time::Instant::now();
+        let mode = match on {
+            true => window::Mode::Fullscreen,
+            false => window::Mode::Windowed,
+        };
+        self.window
+            .map_or(Task::none(), |w| window::set_mode(w, mode))
+    }
+
     /// Open a finished file, or say that it is gone.
     fn with_file(&mut self, id: u64, f: impl Fn(&std::path::Path) -> bool) -> Task<Msg> {
         let path = self.list.get(id).and_then(|i| i.path.clone());
@@ -774,6 +996,7 @@ impl App {
     fn close(&mut self) -> Task<Msg> {
         self.closing = true;
         self.ask_close = false;
+        self.stop_playing();
         if self.list.running() == 0 {
             return Task::done(Msg::Quit);
         }
@@ -788,7 +1011,17 @@ impl App {
     // ------------------------------------------------------------- update
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
-        let next = self.handle(msg);
+        let mut next = self.handle(msg);
+        let ready = |id: &u64| self.list.get(*id).is_some_and(player::can_play);
+        if let Some(id) = self
+            .watch_soon
+            .filter(ready)
+            .filter(|_| self.raw_window.is_some())
+        {
+            self.watch_soon = None;
+            next = Task::batch([next, self.play(id, None)]);
+        }
+        self.feed_player();
         self.tell_system();
         next
     }
@@ -1238,6 +1471,129 @@ impl App {
                 return self.save();
             }
 
+            Msg::Play(id, file) => return self.play(id, file),
+            Msg::Other(step) => {
+                if let (Some(n), Some(p)) = (self.neighbour(step), &self.player) {
+                    let (id, full) = (p.item, p.full);
+                    let go = self.play(id, Some(n));
+                    if let Some(p) = &mut self.player {
+                        p.full = full;
+                    }
+                    return go;
+                }
+            }
+            Msg::Beat => return self.beat(),
+            Msg::PlayPause => {
+                if self.page == Page::Player
+                    && let Some(p) = &mut self.player
+                    && let Some(s) = &p.screen
+                {
+                    p.stirred = std::time::Instant::now();
+                    if p.now.ended {
+                        s.seek(0.0);
+                    }
+                    s.play(!p.now.playing);
+                    p.now = s.now();
+                }
+            }
+            Msg::Hold(v) => {
+                if let Some(p) = &mut self.player {
+                    p.held = Some(v);
+                }
+            }
+            Msg::Let => {
+                if let Some(p) = &mut self.player
+                    && let (Some(v), Some(s)) = (p.held.take(), &p.screen)
+                {
+                    s.seek(v);
+                    p.now.at = v;
+                }
+            }
+            Msg::Skip(by) => {
+                if self.page == Page::Player
+                    && let Some(p) = &mut self.player
+                    && let Some(s) = &p.screen
+                {
+                    let to = (p.now.at + by).clamp(0.0, p.now.length.max(0.0));
+                    s.seek(to);
+                    p.now.at = to;
+                    p.stirred = std::time::Instant::now();
+                }
+            }
+            Msg::Louder(by) => {
+                if self.page == Page::Player {
+                    let v = self.settings.volume as i32 + by as i32;
+                    return self.handle(Msg::Volume(v.clamp(0, 100) as u8));
+                }
+            }
+            Msg::Volume(v) => {
+                self.settings.volume = v;
+                if let Some(s) = self.player.as_ref().and_then(|p| p.screen.as_ref()) {
+                    s.volume(v as f64 / 100.0);
+                }
+            }
+            Msg::FullScreen => {
+                if self.page == Page::Player
+                    && let Some(p) = &self.player
+                {
+                    let on = !p.full;
+                    return self.full_screen(on);
+                }
+            }
+            Msg::Stir => {
+                if let Some(p) = &mut self.player {
+                    p.stirred = std::time::Instant::now();
+                }
+            }
+            Msg::StopPlaying => {
+                let full = self.player.as_ref().is_some_and(|p| p.full);
+                let back = if full {
+                    self.full_screen(false)
+                } else {
+                    Task::none()
+                };
+                self.stop_playing();
+                return Task::batch([back, self.save()]);
+            }
+            Msg::Subtitle(track) => {
+                let Some(p) = &mut self.player else {
+                    return Task::none();
+                };
+                p.track = track;
+                p.lines.clear();
+                let Some((n, name, size)) =
+                    track.and_then(|n| p.tracks.iter().find(|t| t.0 == n).cloned())
+                else {
+                    return Task::none();
+                };
+                let (id, key) = (p.item, format!("{}-{n}", p.item));
+                let (Some(th), Some(i)) = (self.theatre.clone(), self.list.get(id)) else {
+                    return Task::none();
+                };
+                th.open(&key, &name, size, player::source(self, i, n));
+                return Task::future(async move {
+                    let bytes = th.whole(&key, 8 << 20).await.unwrap_or_default();
+                    let lines = tokio::task::spawn_blocking(move || player::read_subtitles(&bytes));
+                    Msg::GotSubtitle(n, lines.await.unwrap_or_default())
+                });
+            }
+            Msg::GotSubtitle(n, lines) => {
+                if let Some(p) = self.player.as_mut().filter(|p| p.track == Some(n)) {
+                    p.lines = lines;
+                }
+            }
+            Msg::Elsewhere => {
+                let Some(p) = &self.player else {
+                    return Task::none();
+                };
+                if let Some(s) = &p.screen {
+                    s.play(false);
+                }
+                if !cinema::elsewhere(&p.url) {
+                    return self.say(t.no_player);
+                }
+            }
+
             Msg::PickTorrent => {
                 return Task::future(async move {
                     let picked = rfd::AsyncFileDialog::new()
@@ -1358,7 +1714,12 @@ impl App {
             }
             Msg::Resized(s) => (self.width, self.height) = (s.width, s.height),
             Msg::Escape => {
-                if self.editing.is_some() {
+                if self.page == Page::Player {
+                    if self.player.as_ref().is_some_and(|p| p.full) {
+                        return self.full_screen(false);
+                    }
+                    self.page = Page::Downloads;
+                } else if self.editing.is_some() {
                     self.editing = None;
                 } else if self.ask_close {
                     self.ask_close = false;

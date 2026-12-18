@@ -5981,6 +5981,7 @@ name = "wasl-gui"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "chardetng",
  "chrono",
  "csscolorparser",
  "dirs",
@@ -6000,6 +6001,7 @@ dependencies = [
  "url",
  "wasl",
  "windows 0.58.0",
+ "windows-core 0.58.0",
  "windows-registry",
  "windows-sys 0.61.2",
 ]

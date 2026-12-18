@@ -598,6 +598,11 @@ pub struct Setup {
     pub alone: bool,
 }
 
+/// A file of a torrent, read while it arrives.
+pub trait ReadSeek: tokio::io::AsyncRead + tokio::io::AsyncSeek + Send + Unpin {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncSeek + Send + Unpin> ReadSeek for T {}
+pub type Stream = Box<dyn ReadSeek>;
+
 #[derive(Clone)]
 struct Kept {
     store: Arc<Store>,
@@ -660,6 +665,14 @@ impl Torrents {
             servers: vec![],
         };
         Ok(m.link())
+    }
+
+    /// Read a file of a running torrent, also where it is not here yet: what
+    /// is read is fetched first. None: it does not run.
+    pub async fn reader(&self, hash: &str, file: usize) -> Option<Stream> {
+        let s = self.session.lock().await.clone()?;
+        let h = s.get(TorrentIdOrHash::parse(hash).ok()?)?;
+        Some(Box::new(h.stream(file).await.ok()?))
     }
 
     /// Choose other files of a torrent that is running.

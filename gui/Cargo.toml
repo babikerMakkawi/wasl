@@ -32,11 +32,20 @@ csscolorparser = "0.9"
 # Only to know the hour on the wall.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 sys-locale = "0.3"
+# Subtitles in old encodings.
+chardetng = "1"
 
 [target.'cfg(windows)'.dependencies]
 # The same versions that iced and reqwest bring along.
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell",
+    # The player: Media Foundation, and the graphics card for it.
+    "implement", "Win32_Media_MediaFoundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+# What `implement` writes into our code refers to it by name.
+windows-core = "0.58"
 windows-registry = "0.101"
 
 [dev-dependencies]

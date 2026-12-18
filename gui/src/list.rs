@@ -114,6 +114,9 @@ pub struct Item {
     /// The fingerprint the person gave, to be compared with the file.
     #[serde(default)]
     pub sha256: Option<String>,
+    /// Where watching stopped, in seconds, for each file.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub watched: std::collections::BTreeMap<usize, u32>,
     /// Cookies and such from the browser. In memory only, never saved.
     #[serde(skip)]
     pub session: wasl::net::Session,
@@ -304,6 +307,7 @@ impl List {
             allow_html: false,
             new_link: None,
             sha256: None,
+            watched: Default::default(),
             session: Default::default(),
             torrent: torrent::hash_of(link).map(|hash| Swarm {
                 hash,

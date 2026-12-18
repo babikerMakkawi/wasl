@@ -27,6 +27,19 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   Academic Torrents, FOSS Torrents) and in sources you add yourself. See below.
 - **History** keeps what you downloaded after the list is cleared.
 
+### Watching while it downloads
+
+Films and songs have a "Play" button, also while they download. What you watch is
+fetched first; jump ahead and Wasl fetches that part next. It goes on where you
+stopped last time, plays the next film of a series by itself, and shows subtitles
+that came with a torrent (SRT and WebVTT, also old Arabic files).
+
+On Windows the player uses Windows' own engine, so nothing has to be installed.
+It plays MP4, MKV, MP3 and more. If Windows lacks a format, "Open in another
+player" hands the file to VLC or a similar player, even unfinished.
+
+Keys: Space, arrows (10 seconds, volume), F11, Esc.
+
 ### Finding links in a page
 
 Click the Wasl button in the browser, then "Find links on this page" (or right
@@ -143,6 +156,8 @@ its list, with the links, in `%APPDATA%\Wasl` until you remove them from it.
 | `extension/finder.js` | Which links are real, and where wrapped ones lead |
 | `extension/shield*.js` | The ad shield |
 | `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
+| `src/play.rs` | Feeds players from unfinished files |
+| `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
 | `src/webseed.rs` | Torrent pieces from web servers |
 | `src/search.rs` | Search sources: what they are asked and what they answer |
 | `gui/src/main.rs` | What the window does |
