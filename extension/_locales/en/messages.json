@@ -107,26 +107,23 @@
       }
     }
   },
-  "openSafely": {
-    "message": "Open with ad shield"
-  },
   "choose": {
     "message": "This page has several. Choose one:"
   },
   "person_captcha": {
-    "message": "A captcha is in the way. Solve it yourself; the download then goes to Thrust."
+    "message": "A captcha is in the way. Jump to file, solve it there, and Thrust goes on."
   },
   "person_login": {
     "message": "This page wants you to sign in first."
   },
   "person_refused": {
-    "message": "The site does not let Thrust look. Open it yourself."
+    "message": "The site does not let anybody look from outside. Jump to file opens it in a tab and leads you through."
   },
   "person_nothing": {
-    "message": "No file link was found behind it. Open it to look yourself."
+    "message": "No file was found from outside. Jump to file opens it in a tab and leads you through."
   },
   "person_long": {
-    "message": "It leads from page to page. Open it to look yourself."
+    "message": "It leads from page to page. Jump to file opens it in a tab and leads you through."
   },
   "dead": {
     "message": "This link does not work any more"
@@ -298,5 +295,44 @@
   },
   "video_disk_full": {
     "message": "The disk is almost full"
+  },
+  "way_jump": {
+    "message": "Jump to file"
+  },
+  "way_setting": {
+    "message": "Offer to skip waiting pages"
+  },
+  "way_offer": {
+    "message": "This page makes you wait."
+  },
+  "way_skip": {
+    "message": "Jump to file"
+  },
+  "way_goes": {
+    "message": "On the way to your file… step $1"
+  },
+  "way_waits": {
+    "message": "This site checks the time, so Thrust waits for you… step $1"
+  },
+  "way_captcha": {
+    "message": "Your turn: show that you are a person. Then it goes on."
+  },
+  "way_login": {
+    "message": "This page wants you to sign in."
+  },
+  "way_press": {
+    "message": "Please press the button on the page yourself. Then it goes on."
+  },
+  "way_file": {
+    "message": "Here is your file: $1"
+  },
+  "way_files": {
+    "message": "The download is on this page."
+  },
+  "way_there": {
+    "message": "Done. Nothing here makes you wait any more."
+  },
+  "way_stuck": {
+    "message": "This page does not let go. Try it by hand."
   }
 }

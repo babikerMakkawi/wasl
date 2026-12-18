@@ -2,6 +2,7 @@
 // Nothing here leaves this computer. `node extension/tricks/serve.mjs [port]`,
 // then open http://films.localhost:8477/ in Chrome.
 import { readFileSync } from "node:fs";
+import { createCipheriv } from "node:crypto";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
@@ -262,6 +263,52 @@ const played = (port, path) =>
     </script>`,
   );
 
+// ---- the long way to a file: four sites that each make people wait, in their own way.
+const ADS = (port) => `<div class="banner-ad"><a class="big" href="http://ads.localhost:${port}/offer?id=9">Continue</a>
+    <button class="big" onclick="location.href='http://ads.localhost:${port}/offer?id=8'">Get Link</button></div>`;
+const POPS = (port) => `document.addEventListener("click", () => window.open("http://ads.localhost:${port}/pop-" + Math.random()), true);`;
+const waits = {
+  // 1. A countdown; then the button appears. Every click also opens an ad.
+  "/w/1": (port) => `<h1>Ten tips for loans</h1>${ADS(port)}<p id="n">Please wait <b id="s">10</b> seconds</p>
+    <button id="go" style="display:none">Continue</button>
+    <script>${POPS(port)} let n = 10; window.began = Date.now();
+      const i = setInterval(() => { s.textContent = --n; if (n <= 0) { clearInterval(i); document.getElementById("n").remove(); go.style.display = ""; } }, 1000);
+      go.onclick = () => (location.href = ["http://blog", "localhost:${port}/w/2"].join("."));</script>`,
+  // 2. Counts by the clock, only while one looks, and only after scrolling down.
+  "/w/2": (port) => `<h1>Insurance explained</h1>${ADS(port)}<div style="height:2600px">a lot of text</div>
+    <p>Your button comes in <span id="s">15</span> seconds</p><form method="post" action="/w/post"><button id="go" disabled>Get Link</button></form>
+    <script>${POPS(port)} let from = 0, left = 15;
+      addEventListener("scroll", () => { if (!from && scrollY + innerHeight > document.body.scrollHeight - 300) from = Date.now(); });
+      setInterval(() => { if (!from || document.hidden || left <= 0) return; left = Math.max(0, 15 - Math.floor((Date.now() - from) / 1000)); s.textContent = left; if (!left) go.disabled = false; }, 500);</script>`,
+  // 3. The server has a clock of its own and gives nothing before its time.
+  "/w/3": (port) => `<h1 style="color:#0af">YOUR LINK IS ALMOST READY.</h1><div style="border-radius:50%"><span id="timer">5</span><br>Seconds</div>
+    <a class="get-link disabled" id="go" href="javascript:void(0)">Please wait...</a>
+    <script>const given = ${Date.now()}; let n = 5;
+      const i = setInterval(async () => { timer.textContent = --n; if (n > 0) return; clearInterval(i);
+        const r = await fetch("/w/ask?given=" + given); if (!r.ok) return;
+        go.href = await r.text(); go.textContent = "Get Link"; go.classList.remove("disabled"); }, 1000);</script>`,
+  // 4. There it is, between two traps.
+  "/w/end": (port) => `<h1>Old Film (1968)</h1>${ADS(port)}<a id="real" href="http://files.localhost:${port}/Old.Film.1968.720p.mkv">Old.Film.1968.720p.mkv</a> 900 MB`,
+  // A person has to show that they are one. The test plays that person.
+  "/w/human": (port) => `<h1>One more step</h1><div class="g-recaptcha" style="width:300px;height:74px;background:#eee"><textarea name="g-recaptcha-response" style="display:none"></textarea>I'm not a robot</div>
+    <button id="go" onclick="window.early = !document.querySelector('textarea').value; if (!early) location.href = '/w/end'">Continue</button><p>Please wait <span>3</span> seconds</p>`,
+  // A sale with a clock, and buttons that mean something else.
+  "/w/shop": () => `<h1>Sale!</h1><p>Ends in <b id="s">90</b> seconds</p><button>Continue shopping and sign in</button><a href="/w/shop?2">Next post</a>
+    <script>let n = 90; setInterval(() => (s.textContent = --n), 1000)</script>`,
+  // A folder of links, handed to whatever download manager listens.
+  "/w/folder": (port) => `<h1>My folder</h1><iframe name="to" hidden></iframe>
+    <form action="http://127.0.0.1:9666/flash/addcrypted2" target="to" method="post"><input type="hidden" name="package" value="Old Film, all parts">
+    <input type="hidden" name="jk" value="function f(){ return '${KEY}';}"><input type="hidden" name="crypted" value="${locked([1, 2, 3].map((n) => `http://files.localhost:${port}/Old.Film.part${n}.rar`))}">
+    <button id="go">Click'n'Load</button></form>`,
+};
+const KEY = "31323334353637383930393837363534";
+function locked(links) {
+  const k = Buffer.from(KEY, "hex");
+  const t = Buffer.from(links.join("\r\n"));
+  const c = createCipheriv("aes-128-cbc", k, k).setAutoPadding(false);
+  return Buffer.concat([c.update(Buffer.concat([t, Buffer.alloc((16 - (t.length % 16)) % 16)])), c.final()]).toString("base64");
+}
+
 function answer(host, path, port) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
@@ -272,6 +319,12 @@ function answer(host, path, port) {
     const media = new URL(`../../tests/media/${path.split("/").pop()}`, import.meta.url);
     return ok(readFileSync(media), "video/mp2t", open);
   }
+  if (path === "/w/post") return to("/w/3");
+  if (path.startsWith("/w/ask")) {
+    const early = Date.now() - Number(path.split("=")[1]) < 4500;
+    return early ? [403, {}, "too early"] : ok(`http://films.localhost:${port}/w/end`, "text/plain");
+  }
+  if (waits[path.split("?")[0]]) return ok(page("Useful things", waits[path.split("?")[0]](port)));
   if (host === "played.localhost") return ok(played(port, path));
   if (path === "/social/1") return ok(social(port, true));
   if (path === "/social/loose") return ok(social(port, false));

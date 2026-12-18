@@ -167,6 +167,7 @@ export function judge(raw, page) {
   const title = words(page.title ?? "");
   const common = [...words(`${text} ${last}`)].some((w) => title.has(w));
   if (common) add(10, "title");
+  if (raw.how === "given") add(50, "given"); // the site calls it a download
   if (raw.how === "jump") add(30, "jump"); // the page itself goes there
 
   if (!magnet && (AD_SITES.has(siteOf(u.hostname)) || AD_SITES.has(siteOf(first?.hostname ?? "")))) add(-80, "adsite");

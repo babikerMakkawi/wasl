@@ -2,7 +2,7 @@
 // being lost or downloaded twice. No browser calls are made directly, so this
 // file can be tested with plain Node (see test.mjs).
 
-export const DEFAULTS = { on: true, minSize: 1024 * 1024, button: true };
+export const DEFAULTS = { on: true, minSize: 1024 * 1024, button: true, wait: true };
 
 /** Why a download stays in the browser, or null if Thrust may have it. */
 export function staysHere(item, settings, posted) {

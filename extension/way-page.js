@@ -1,0 +1,215 @@
+// Beside every page: notices when one makes people wait, and offers to go through it.
+// While somebody is being led, it looks, asks way.js (in background.js) for the next
+// step, and does that: press, scroll, go on. Only a person starts this, or a site that
+// a person has been led through before.
+(() => {
+  if (globalThis.thrustWay || window.top !== window) return;
+  globalThis.thrustWay = true;
+  const t = (k, ...a) => chrome.i18n.getMessage(k, a.map(String));
+  const ask = (m) => chrome.runtime.sendMessage(m).catch(() => null);
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const AD = /(^|[-_\s])(ads?|adv|advert(isement)?s?|adsbygoogle|sponsor(ed)?|banner-?ads?|promo(ted)?|taboola|outbrain)([-_\s\d]|$)/i;
+
+  // ---- looking
+  let list = []; // the buttons of the last look
+  let numbers = new Map();
+  let counted = 0;
+  let scrolled = false;
+  const blocked = [];
+  let listening = false;
+  document.addEventListener("thrust-popup", (e) => listening && blocked.push(String(e.detail).slice(0, 2000)));
+
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.1;
+  };
+  const inAd = (el) => {
+    for (let e = el, i = 0; e && i < 7; e = e.parentElement, i++)
+      if (AD.test(e.id ?? "") || AD.test(typeof e.className === "string" ? e.className : "")) return true;
+    return false;
+  };
+  const isOff = (el) =>
+    el.disabled || el.getAttribute("aria-disabled") === "true" || /(^|[\s_-])disabled([\s_-]|$)/i.test(el.className?.toString() ?? "") || getComputedStyle(el).pointerEvents === "none";
+
+  function buttons() {
+    const all = document.querySelectorAll("a,button,input[type=submit],input[type=button],input[type=image],[role=button],[onclick]");
+    list = [...all].slice(0, 1500);
+    const out = [];
+    list.forEach((el, i) => {
+      const text = (el.value || el.textContent || el.getAttribute("aria-label") || el.title || el.alt || "").replace(/\s+/g, " ").trim();
+      if (!text || text.length > 90) return;
+      const href = el.closest("a[href]")?.getAttribute("href") ?? "";
+      out.push({ i, text, href, ad: inAd(el) || /sponsored/i.test(el.getAttribute("rel") ?? ""), shown: visible(el), off: isOff(el) });
+    });
+    return out;
+  }
+  /** Is a number on the page going down? */
+  function counts() {
+    const seen = new Map();
+    const walk = document.createTreeWalker(document.body ?? document, NodeFilter.SHOW_TEXT);
+    for (let n = 0; n < 6000 && walk.nextNode(); n++) {
+      const x = /^\D{0,40}(\d{1,3})\D{0,40}$/.exec(walk.currentNode.data.trim());
+      if (!x) continue;
+      const el = walk.currentNode.parentElement;
+      const now = Number(x[1]);
+      const before = numbers.get(el);
+      if (before !== undefined && now < before && before - now <= 60) counted = Date.now();
+      seen.set(el, now);
+    }
+    numbers = seen;
+    return Date.now() - counted < 2500;
+  }
+  /** A captcha that can be seen and is not solved yet, or a page that wants a sign-in. */
+  function person() {
+    const boxes = document.querySelectorAll(
+      '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="recaptcha/api2/anchor"],iframe[src*="recaptcha/enterprise/anchor"],iframe[src*="hcaptcha.com"],iframe[src*="challenges.cloudflare.com"]',
+    );
+    const solved = [...document.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')].some((e) => e.value);
+    if (!solved && [...boxes].some((b) => visible(b) || b.childElementCount === 0)) return "captcha";
+    return [...document.querySelectorAll("input[type=password]")].some(visible) ? "login" : null;
+  }
+  function look(links) {
+    const counting = counts();
+    return {
+      url: location.href,
+      title: document.title,
+      person: person(),
+      counting,
+      scrolled,
+      words: (document.body?.innerText ?? "").slice(0, 4000),
+      buttons: buttons(),
+      links: links ? globalThis.thrustCollect(document, document.baseURI, true).items.slice(0, 1500) : null,
+      blocked: blocked.slice(-6),
+    };
+  }
+
+  // ---- a small bar at the top, in a closed box of its own
+  let box, words, go;
+  function bar(text, button, press) {
+    if (!box) {
+      box = document.createElement("div");
+      box.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%)";
+      const root = box.attachShadow({ mode: "closed" });
+      const style = document.createElement("style");
+      style.textContent = `
+        div { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 12px; background: #060908f2;
+          color: #d7ffe6; border: 1px solid #39ff8855; font: 600 13px/1.3 "Segoe UI", system-ui, sans-serif; white-space: nowrap; }
+        button { all: unset; cursor: pointer; color: #03140a; background: #39ff88; padding: 5px 11px; border-radius: 8px; }
+        button.quiet { color: #39ff88; background: none; padding: 5px 6px; }
+        button:focus-visible { outline: 2px solid #fff; }`;
+      const line = document.createElement("div");
+      line.dir = t("@@bidi_dir");
+      [words, go] = ["span", "button"].map((n) => document.createElement(n));
+      const shut = document.createElement("button");
+      shut.className = "quiet";
+      shut.textContent = "✕";
+      shut.setAttribute("aria-label", t("keep_close"));
+      shut.addEventListener("click", (e) => e.isTrusted && stop());
+      go.addEventListener("click", (e) => e.isTrusted && go.act?.());
+      line.append(words, go, shut);
+      root.append(style, line);
+    }
+    if (!box.isConnected) document.documentElement.append(box);
+    words.textContent = text;
+    go.hidden = !button;
+    go.style.display = button ? "" : "none";
+    go.textContent = button ?? "";
+    go.act = press;
+  }
+  let walking = false;
+  let closed = false;
+  function stop() {
+    closed = true;
+    if (walking) ask({ do: "way-end" });
+    walking = false;
+    speed(1);
+    box?.remove();
+  }
+  const speed = (n) => document.dispatchEvent(new CustomEvent("thrust-speed", { detail: String(n) }));
+
+  // ---- walking
+  async function walk(slow) {
+    walking = true;
+    for (let n = 0; walking; n++) {
+      const see = look(n % 3 === 0);
+      const a = await ask({ do: "way-next", see });
+      if (!a || !walking) return;
+      if (a.do !== "ask") bar(t(slow ? "way_waits" : "way_goes", a.step), t("keep_stop"), stop);
+      speed(slow || a.do !== "wait" ? 1 : 20);
+      if (a.do === "again") {
+        location.reload();
+        await nap(8000);
+      }
+      if (a.do === "done" && a.file) {
+        walking = false;
+        return bar(t("way_file", a.file), t("save"), async () => {
+          bar(t("sending"), null);
+          const b = await ask({ do: "way-take" });
+          bar(t(b?.say ?? "video_failed"), null);
+          setTimeout(() => box?.remove(), 4000);
+        });
+      }
+      if (a.do === "done") {
+        walking = false;
+        const known = { files: "way_files", stuck: "way_stuck" };
+        bar(t(known[a.why] ?? "way_there"), null);
+        setTimeout(() => box?.remove(), 6000);
+        return;
+      }
+      if (a.do === "ask") bar(t(a.why === "captcha" ? "way_captcha" : a.why === "login" ? "way_login" : "way_press"), t("keep_stop"), stop);
+      if (a.do === "go") {
+        location.assign(a.url);
+        await nap(8000); // the next page takes over
+      }
+      if (a.do === "press") {
+        const el = list[a.i];
+        el?.scrollIntoView({ block: "center" });
+        listening = true;
+        await nap(120);
+        el?.click();
+        await nap(700);
+      }
+      if (a.do === "scroll") {
+        for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 30_000); y += innerHeight * 0.8) {
+          scrollTo(0, y);
+          await nap(40);
+        }
+        scrolled = true;
+      }
+      await nap(a.do === "ask" ? 1000 : 450);
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((m, from, reply) => {
+    if (m.do !== "way-walk") return;
+    reply(true);
+    if (!walking) walk(false);
+  });
+
+  (async () => {
+    if (document.readyState === "loading") await new Promise((r) => addEventListener("DOMContentLoaded", r, { once: true }));
+    const there = !document.dispatchEvent(new CustomEvent("thrust-way-ask", { cancelable: true }));
+    const now = await ask({ do: "way-hello", there });
+    if (!now) return;
+    if (now.again) return location.reload();
+    if (now.walking) return walk(now.slow);
+    // Some quiet looks. Most pages are done after the first one.
+    for (const wait of [700, 1100, 1500, 3000]) {
+      await nap(wait);
+      if (closed || !document.querySelector("a,button,input")) return;
+      const see = look(false);
+      if (see.person === "login") return;
+      const a = await ask({ do: "way-look", see });
+      if (a?.begin) return walk(false);
+      if (a?.offer)
+        return bar(t("way_offer"), t("way_skip"), async () => {
+          const b = await ask({ do: "way-begin", url: location.href });
+          if (b?.again) return location.reload();
+          walk(false);
+        });
+      if (a?.quiet) return;
+    }
+  })();
+})();

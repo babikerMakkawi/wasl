@@ -76,6 +76,10 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   reads them out of a page, `links.js` is the list. `shield.js` runs inside the
   page, `shield-page.js` beside it. `extension/tricks/` is a page with the tricks
   of ad-heavy sites; a new trick gets added there first.
+- `extension/way.js` knows the way through pages that make people wait ("Jump to
+  file"): it only thinks, `way-page.js` looks and presses, `way-main.js` is the clock
+  inside the page. `cnl.js` reads lists that sites hand to download managers
+  (Click'n'Load). Test pages: `waits` in `tricks/serve.mjs`.
 - `extension/media.js` decides what is a video (no browser calls, tested with
   Node), `player.js` is the button on videos. One film is one entry: never offer
   its sizes or pieces.
@@ -144,6 +148,9 @@ thrust-gui --play <link>                    # play it as soon as possible
   `thrust.exe`, the command-line program, on Windows.
 - A browser hears "accepted" only when the site has really given Thrust the file.
   Until then its own download is paused, not cancelled. Keep it that way.
+- Jump to file never presses an ad, opens no pop-up, and leaves captchas and sign-ins to
+  the person. It starts on a press, and by itself only on sites it has been through. A
+  server that checks the time gets the time. No rules for single sites.
 - The link finder visits nothing before the person asks, sends no cookies while it
   looks, and stops at captchas, sign-ins and refusals. No rules for single sites.
 - Cookies from the browser live in memory only (`#[serde(skip)]`).

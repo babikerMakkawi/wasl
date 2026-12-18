@@ -13,6 +13,9 @@ min.value = String(now.minSize);
 const button = document.getElementById("button");
 button.checked = now.button;
 button.onchange = () => chrome.storage.local.set({ button: button.checked });
+const wait = document.getElementById("wait");
+wait.checked = now.wait;
+wait.onchange = () => chrome.storage.local.set({ wait: wait.checked });
 on.onchange = () => chrome.storage.local.set({ on: on.checked });
 min.onchange = () => chrome.storage.local.set({ minSize: Number(min.value) });
 
@@ -65,6 +68,14 @@ async function showVideos() {
   box.replaceChildren(...(all.length ? all.map(row) : [quiet]));
 }
 showVideos();
+
+const jump = document.getElementById("jump");
+jump.disabled = !host;
+jump.onclick = async () => {
+  jump.disabled = true;
+  if (await chrome.runtime.sendMessage({ do: "jump", tab: tab.id }).catch(() => false)) return close();
+  jump.textContent = t("unreadable");
+};
 
 const links = document.getElementById("links");
 links.disabled = !host;

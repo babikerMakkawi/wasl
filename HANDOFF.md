@@ -365,6 +365,22 @@ browser first (18 December 2026, signed out).
 - The window library puts long Arabic texts that wrap in the wrong place. Each sentence
   of an explanation has a line of its own.
 
+## Sixteenth round: Jump to file
+- **Looked at**: financeguidz.com and clksz.com (a front of clk.sh). Their first pages are
+  plain blogs; the waiting pages only come behind a short link, so they were rebuilt from
+  their known tricks: countdowns by timer and by clock, only while one looks, only after
+  scrolling, late buttons between fake ones, pop-ups on every click, forms, and a server
+  with its own clock. FastForward and others use rules for single sites or ask somebody
+  else's server; both were left out.
+- **The clock** (`way-main.js`) is in place before the page's scripts but runs normally
+  until a walk begins. It has to be registered for a site first, and fast sites win that
+  race: then the page is opened once more.
+- **Two tries**: fast, and if nothing comes of it, once more in real time.
+- **Measured** in Chrome and Brave: four pages with 30 seconds of waiting took 17.
+- **Click'n'Load** is a form to 127.0.0.1:9666. The extension reads it before it leaves the
+  browser, so Thrust opens no port. The key script that comes along is read, never run.
+- **Not tried**: the real waiting pages and a real filecrypt folder. That needs a link.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

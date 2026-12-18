@@ -1,5 +1,8 @@
 import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./media.js";
+import { ADDRESSES, linksIn, packageOf } from "./cnl.js";
+import { sort } from "./finder.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
+import { makesWait, nextStep, quiet } from "./way.js";
 
 const HOST = "com.thrust.host";
 
@@ -108,6 +111,7 @@ chrome.runtime.onInstalled.addListener(() => {
   });
   useShield(); // an update of the extension forgets them
   useButton();
+  useWay();
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "links") return void scan(tab.id);
@@ -131,13 +135,17 @@ async function scan(tabId) {
   if (!top) throw new Error("no page");
   const page = { url: top.url, title: top.title };
   const items = all.flatMap((f) => f.result?.items ?? []).slice(0, 8000);
+  return showList(page, items, (await chrome.tabs.get(tabId)).index);
+}
+
+/** Our own page with all the links, to choose from. */
+async function showList(page, items, beside) {
   // The last few lists stay; they live in memory only.
   const old = Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("scan-"));
   if (old.length > 4) await chrome.storage.session.remove(old);
   const id = crypto.randomUUID();
   await chrome.storage.session.set({ [`scan-${id}`]: { page, items } });
-  const tab = await chrome.tabs.get(tabId);
-  return chrome.tabs.create({ url: chrome.runtime.getURL(`links.html#${id}`), index: tab.index + 1 });
+  return chrome.tabs.create({ url: chrome.runtime.getURL(`links.html#${id}`), ...(beside === undefined ? {} : { index: beside + 1 }) });
 }
 
 async function sendAll(items) {
@@ -301,10 +309,188 @@ chrome.runtime.onStartup.addListener(async () => {
   const there = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
   if (!there.includes("player")) await useButton();
   if (!there.includes("shield")) await useShield();
+  if (!there.includes("way-page")) await useWay();
 });
 chrome.storage.onChanged.addListener((c, where) => {
   if (where === "local" && c.button) useButton();
+  if (where === "local" && c.wait) useWay();
 });
+
+// ---- the way through pages that make people wait, see way.js
+// A walk belongs to one tab. It is written down, because the browser stops this
+// worker now and then, but only in memory.
+const walks = new Map();
+const recalledWalks = chrome.storage.session.get({ walks: [] }).then((s) => {
+  for (const [t, w] of s.walks) if (!walks.has(t)) walks.set(t, w);
+});
+const writeWalks = () => chrome.storage.session.set({ walks: [...walks] });
+const LONGEST_WALK = 15 * 60_000;
+const hostIn = (url) => {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.hostname : "";
+  } catch {
+    return "";
+  }
+};
+const walkOf = (tab) => {
+  const w = walks.get(tab);
+  return w && Date.now() - w.since < LONGEST_WALK ? w : null;
+};
+
+/** Sites that made somebody wait before. There, the walk begins by itself. */
+const waitingSites = async () => (await chrome.storage.local.get({ way: [] })).way;
+
+let registering = Promise.resolve();
+/** Scripts for waiting pages, one after the other: the last word counts. */
+function useWay() {
+  registering = registering.then(async () => {
+    const ids = ["way-page", "way-main", "way-shield"];
+    const there = (await chrome.scripting.getRegisteredContentScripts({ ids })).map((s) => s.id);
+    const hosts = new Set([...(await waitingSites()), ...[...walks.values()].flatMap((w) => w.hosts)]);
+    const matches = [...hosts].map((h) => `*://${h}/*`);
+    const want = [];
+    if ((await settings()).wait || walks.size)
+      want.push({ id: "way-page", js: ["collect.js", "way-page.js"], matches: ["http://*/*", "https://*/*"], runAt: "document_idle" });
+    if (matches.length) {
+      want.push({ id: "way-main", js: ["shield.js", "way-main.js"], matches, runAt: "document_start", world: "MAIN" });
+      want.push({ id: "way-shield", js: ["shield-page.js"], matches, runAt: "document_start" });
+    }
+    const old = want.filter((w) => there.includes(w.id));
+    const fresh = want.filter((w) => !there.includes(w.id));
+    const gone = there.filter((id) => !want.some((w) => w.id === id));
+    if (gone.length) await chrome.scripting.unregisterContentScripts({ ids: gone });
+    if (old.length) await chrome.scripting.updateContentScripts(old);
+    if (fresh.length) await chrome.scripting.registerContentScripts(fresh);
+  }).catch(() => {});
+  return registering;
+}
+
+/** Gives true if the page should be opened again, so that its scripts find ours. */
+async function beginWalk(tab, url) {
+  await remembered;
+  walks.set(tab, { since: Date.now(), steps: 0, idle: 0, pressed: {}, went: [], visits: {}, fresh: {}, slow: {}, hosts: [hostIn(url)].filter(Boolean), waited: [] });
+  writeWalks();
+  await useWay();
+  // A page that answered a form cannot simply be asked for again.
+  return !posted(url);
+}
+async function endWalk(tab) {
+  const w = walks.get(tab);
+  if (!w) return;
+  walks.delete(tab);
+  writeWalks();
+  const all = new Set(await waitingSites());
+  for (const h of w.waited) all.add(h);
+  await chrome.storage.local.set({ way: [...all].slice(-300) });
+  await useWay();
+}
+// The next site of the walk gets its scripts while it is still on its way.
+chrome.webRequest.onBeforeRequest.addListener(
+  (r) => {
+    const w = walkOf(r.tabId);
+    const h = hostIn(r.url);
+    if (!w || !h || w.hosts.includes(h)) return;
+    w.hosts.push(h);
+    writeWalks();
+    useWay();
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
+);
+
+const pageKey = (url) => url.split(/[?#]/)[0];
+const bestFile = (see) => sort(see.links ?? [], { url: see.url, title: see.title }).find((l) => l.group === "files");
+/** What way-page.js may ask. */
+const ways = {
+  async "way-hello"(m, tab, url) {
+    const w = walkOf(tab);
+    if (!w) return (await settings()).wait ? { walking: false } : null;
+    const k = pageKey(url);
+    // The site was faster than our script for it. Once more, if that does no harm.
+    if (!m.there && !w.fresh[k] && !posted(url)) {
+      w.fresh[k] = true;
+      if (!w.hosts.includes(hostIn(url))) w.hosts.push(hostIn(url));
+      writeWalks();
+      await useWay();
+      return { again: true };
+    }
+    w.visits[k] = (w.visits[k] ?? 0) + 1;
+    w.idle = 0;
+    w.raced = false;
+    if (w.visits[k] >= 4) w.slow[k] = true;
+    writeWalks();
+    return { walking: true, slow: !!w.slow[k] };
+  },
+  async "way-look"(m, tab, url) {
+    if (!makesWait(m.see)) return { quiet: quiet(m.see) };
+    if (!(await waitingSites()).includes(hostIn(url))) return { offer: true };
+    await beginWalk(tab, url);
+    return { begin: true };
+  },
+  async "way-begin"(m, tab, url) {
+    return { again: await beginWalk(tab, url) };
+  },
+  async "way-next"(m, tab, url) {
+    const w = walkOf(tab);
+    if (!w) return null;
+    const see = { ...m.see, url };
+    const step = nextStep(see, w);
+    const k = pageKey(url);
+    if ((see.counting || step.do === "press" || makesWait(see)) && !w.waited.includes(hostIn(url))) w.waited.push(hostIn(url));
+    if (step.do === "wait") {
+      w.idle = see.counting ? 0 : w.idle + 1;
+      if (see.counting && !w.slow[k]) w.raced = true;
+    } else if (step.do !== "ask" && step.do !== "scroll") {
+      w.idle = 0;
+      w.steps++;
+    }
+    if (step.do === "go") w.went.push(step.url);
+    if (step.do === "press") w.pressed[step.key] = (w.pressed[step.key] ?? 0) + 1;
+    if (step.do === "again") {
+      w.slow[k] = true;
+      if (posted(url)) step.do = "done";
+    }
+    writeWalks();
+    if (step.do !== "done") return { ...step, step: w.steps + 1 };
+    const file = step.why === "files" ? bestFile(see) : null;
+    if (file) found.set(tab, { url: file.url, page: url, title: see.title });
+    await endWalk(tab);
+    return { ...step, file: file?.name.slice(0, 60) };
+  },
+  async "way-take"(m, tab) {
+    const f = found.get(tab);
+    if (!f) return null;
+    const a = await ask({ do: "add", ...(await offer(f.url, f.page)) }).catch(() => null);
+    const key = !a ? "video_missing" : `video_${a.answer === "refused" ? a.code : a.answer}`;
+    return { say: chrome.i18n.getMessage(key) ? key : "video_failed" };
+  },
+  async "way-end"(m, tab) {
+    await endWalk(tab);
+    return true;
+  },
+};
+const found = new Map(); // tab -> the file at the end of its walk
+async function onWay(way, m, from) {
+  await recalledWalks;
+  return from.frameId === 0 ? way(m, from.tab.id, from.url) : null;
+}
+
+// ---- links that a site hands to a download manager, see cnl.js
+chrome.webRequest.onBeforeRequest.addListener(
+  (r) => {
+    const form = r.requestBody?.formData;
+    if (r.method === "POST" && form) takeList(form, r).catch(() => {});
+  },
+  { urls: ADDRESSES },
+  ["requestBody"],
+);
+async function takeList(form, r) {
+  const links = await linksIn(form);
+  if (!links.length) return;
+  const tab = r.tabId >= 0 ? await chrome.tabs.get(r.tabId).catch(() => null) : null;
+  const page = { url: tab?.url ?? r.initiator ?? "https://example.invalid/", title: packageOf(form, tab?.title) };
+  await showList(page, links.map((url) => ({ url, how: "given", text: "" })), tab?.index);
+}
 
 // ---- films without any file: kept while they play, see keep.js
 /** Somebody pressed the button. The page loads again, and may then speak to Thrust. */
@@ -416,6 +602,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 });
 chrome.tabs.onRemoved.addListener((id) => {
   wanted.delete(id);
+  if (walks.delete(id)) writeWalks();
   chrome.storage.session.remove(`caught-${id}`);
   forget(id, Infinity);
 });
@@ -452,6 +639,26 @@ const jobs = {
     const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
     return grab(one, await chrome.tabs.get(m.tab), (await filmOf(m.tab)) ?? {});
   },
+  /** "Jump to file", from the popup. */
+  async jump(m) {
+    const tab = await chrome.tabs.get(m.tab);
+    await recalledWalks;
+    const again = await beginWalk(tab.id, tab.url);
+    if (again) await chrome.tabs.reload(tab.id);
+    else {
+      const there = await chrome.tabs.sendMessage(tab.id, { do: "way-walk" }, { frameId: 0 }).catch(() => null);
+      if (!there) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["collect.js", "way-page.js"] });
+    }
+    return true;
+  },
+  /** The same for a link, in a new tab. */
+  async walk(m) {
+    const tab = await chrome.tabs.create({ url: "about:blank" });
+    await recalledWalks;
+    await beginWalk(tab.id, m.url);
+    await chrome.tabs.update(tab.id, { url: m.url });
+    return true;
+  },
   async open(m) {
     await setShield(new URL(m.url).hostname, true);
     await chrome.tabs.create({ url: m.url });
@@ -462,8 +669,9 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   if (from.tab && !from.url?.startsWith(chrome.runtime.getURL(""))) {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
-    if (!["has", "grab", "keep"].includes(m.do)) return;
-    fromPage(m, from).then(reply, () => reply(null));
+    const way = ways[m.do];
+    if (!way && !["has", "grab", "keep"].includes(m.do)) return;
+    (way ? onWay(way, m, from) : fromPage(m, from)).then(reply, () => reply(null));
     return true;
   }
   if (!Object.hasOwn(jobs, m.do)) return;

@@ -138,6 +138,18 @@ and the download goes to Thrust.
 - Only download what you are allowed to.
 - On the command line: `thrust search <words>`.
 
+### Jump to file
+
+Some pages make you wait, scroll and press "continue" on one site after another before
+they show the link. **Jump to file** in the extension goes through them for you: it runs
+the countdowns faster, presses the real buttons, leaves ads and pop-ups alone, and stops
+at the file. If a site checks the time itself, Thrust waits there in your place. At a
+captcha it is your turn; then it goes on. Pages like that also offer it by themselves,
+and on sites it has been through before it starts on its own.
+
+Sites that hand a list of links to download managers (Click'n'Load) can hand it to
+Thrust: press their button, and the list opens, ready to send.
+
 ### Make it yours
 
 Settings > Appearance: four templates (Strand, Cockpit, Phosphor, Deep field),

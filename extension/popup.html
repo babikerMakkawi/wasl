@@ -113,6 +113,12 @@
         color: var(--muted);
         font-size: 12px;
       }
+      #links {
+        margin-top: 8px;
+        color: #39ff88;
+        background: none;
+        border: 1px solid #39ff8855;
+      }
       #videos button {
         width: auto;
         min-height: 32px;
@@ -146,6 +152,7 @@
     <div id="state" role="status" data-t="looking"></div>
     <h2 data-t="videos"></h2>
     <ul id="videos"></ul>
+    <button id="jump" data-t="way_jump"></button>
     <button id="links" data-t="links"></button>
     <label title=""><span data-t="shield"></span><input type="checkbox" id="shield" /></label>
     <hr />
@@ -160,6 +167,7 @@
       </select></label
     >
     <label><span data-t="videoButton"></span><input type="checkbox" id="button" /></label>
+    <label><span data-t="way_setting"></span><input type="checkbox" id="wait" /></label>
     <p data-t="privacy"></p>
     <script type="module" src="popup.js"></script>
   </body>

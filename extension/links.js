@@ -135,9 +135,9 @@ async function find(l) {
   draw();
 }
 
-/** The page itself, with the ad shield on. What the person starts there goes to
- *  Thrust like any other download. */
-const openSafely = (url) => chrome.runtime.sendMessage({ do: "open", url });
+/** The page itself, in a tab of its own, with somebody who leads through it. What
+ *  starts there goes to Thrust like any other download. */
+const walk = (url) => chrome.runtime.sendMessage({ do: "walk", url });
 
 // --------------------------------------------------------------- drawing
 
@@ -157,7 +157,7 @@ function row(l) {
   if (l.found) facts.append(el("span", { textContent: t("why_found") }));
   else if (why) facts.append(el("span", { className: "why", textContent: t(`why_${why}`) }));
   const acts = el("div", { className: "acts" });
-  if (l.person) acts.append(el("button", { textContent: t("openSafely"), onclick: () => openSafely(l.person) }));
+  if (l.person) acts.append(el("button", { textContent: t("way_jump"), onclick: () => walk(l.person) }));
   if (!l.found && l.kind === "page")
     acts.append(el("button", { textContent: t(l.busy ? "finding" : "findFile"), disabled: !!l.busy, onclick: () => find(l) }));
   const li = el(
@@ -240,5 +240,7 @@ $("send").onclick = async () => {
   draw();
 };
 
+// A site has put this list together itself: take it as it is.
+for (const l of links) if (l.why.includes("given")) chosen.add(l);
 chips();
 draw();

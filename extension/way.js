@@ -1,0 +1,129 @@
+// The way through pages that make people wait: countdowns, "continue" buttons, one
+// site after another. Given what can be seen on a page, what comes next? Pure
+// thinking, like finder.js (see way.test.mjs). No rules for single sites, no click on
+// an ad, and a captcha or a sign-in is always left to the person.
+import { siteOf, sort, unwrap } from "./finder.js";
+
+/** Words on the button that leads out. */
+const OUT =
+  /\bget\s*(the\s*|your\s*)?link|\b(go|continue|proceed) to (the\s*|your\s*)?(link|site|page|destination|download)|\bopen (the\s*)?link|\bvisit link|down\s?load|(الحصول على|احصل على|فتح|افتح|انتقل إلى|الذهاب إلى|اذهب إلى) ?(ال)?رابط|تحميل|تنزيل/i;
+/** Words on those in between. */
+const ON =
+  /\bcontinue\b|\bproceed\b|\bnext( step)?\b|\bskip\b|\bclick here\b|\bgenerate\b|\bunlock\b|\bstart\b|\bstep \d|متابعة|استمرار|أكمل|التالي|تخطي|اضغط هنا|انقر هنا/i;
+/** The same words, meaning something else. */
+const NOT =
+  /cookie|accept|agree|subscri|notif|\ballow\b|sign|log\s?in|regist|comment|share|reply|search|read|article|post\b|\bpage \d|human|robot|captcha|app\b|install|extension|vpn|اشترك|تسجيل|قراءة|موافق|إشعار|تعليق|مشاركة|روبوت|إنسان|تثبيت/i;
+const WAITS = /\bwait|\bloading|\bseconds?\b|\bsecs?\b|\b\d+\s*s\b|انتظر|ثانية|ثوان/i;
+
+/** "Your link is almost ready." */
+const SOON = /link (is|will be) (almost |nearly )?(ready|generated|shown|available)|(الرابط|رابطك) (جاهز|سيظهر|قيد)/i;
+
+/** Button of an ad company, or one that cannot be pressed now. */
+const fine = (b) => !b.ad && b.shown && !b.off && !WAITS.test(b.text);
+const says = (b) => {
+  const t = b.text.replace(/\s+/g, " ").trim();
+  if (!t || t.length > 60 || NOT.test(t)) return 0;
+  return OUT.test(t) ? 2 : ON.test(t) ? 1 : 0;
+};
+const local = (h) => /(^|\.)localhost$|\.local$|^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\.|^\[|^[^.]+$/.test(h);
+const parse = (u, base) => {
+  try {
+    return new URL(u, base);
+  } catch {
+    return null;
+  }
+};
+/** May we send the tab there? Not into the home network of somebody. */
+function open(to, here) {
+  const u = parse(to, here.href);
+  return u && /^https?:$/.test(u.protocol) && (!local(u.hostname) || local(here.hostname)) ? u.href : null;
+}
+
+/**
+ * Does this look like a page that makes people wait? `see` comes from way-page.js.
+ * Both signs are needed: something counts down, and a button leads on.
+ */
+export function makesWait(see) {
+  const leads = see.buttons.some((b) => !b.ad && says(b) > 0);
+  const waits = see.counting || see.buttons.some((b) => !b.ad && (b.off || !b.shown) && says(b) > 0) || WAITS.test(see.words ?? "");
+  const holds = see.buttons.some((b) => !b.ad && b.text.length < 40 && WAITS.test(b.text));
+  if (see.counting && (holds || SOON.test(see.words ?? ""))) return true;
+  return (leads && see.counting) || (waits && see.buttons.some((b) => !b.ad && says(b) === 2 && (b.off || !b.shown)));
+}
+
+/**
+ * see: { url, title, person, counting, scrolled, buttons, links, blocked }
+ *   buttons: [{ i, text, href, ad, shown, off }]    links: from collect.js, or none yet
+ *   blocked: [addresses of pop-ups that were stopped after our last presses]
+ * past: { steps, idle, pressed: { key: times }, went: [addresses], raced }
+ *   raced: the countdown of this page was made to run faster
+ * Gives { do, ... }: "ask" (a person is needed), "go" (url), "press" (i, key),
+ * "scroll", "wait", "again" (slowly, the server has its own clock), "done" (why).
+ */
+export function nextStep(see, past) {
+  const here = parse(see.url);
+  if (!here) return { do: "done", why: "lost" };
+  if (see.person) return { do: "ask", why: see.person };
+  if (past.steps >= 40) return { do: "done", why: "stuck" };
+  const page = { url: see.url, title: see.title };
+  const judged = see.links ? sort(see.links, page) : [];
+  // There it is: something to download, on this very page.
+  if (judged.some((l) => l.group === "files")) return { do: "done", why: "files" };
+
+  // The address of the page carries the one it leads to.
+  const inside = unwrap(here.href);
+  if (inside !== here.href && !past.went.includes(inside)) {
+    if (inside.startsWith("magnet:")) return { do: "done", why: "files" };
+    const to = open(inside, here);
+    if (to && siteOf(new URL(to).hostname) !== siteOf(here.hostname)) return { do: "go", url: to, why: "carried" };
+  }
+
+  const bad = new Set(judged.filter((l) => l.group === "ads").map((l) => l.first));
+  const key = (b) => `${here.pathname} ${b.text.trim().slice(0, 40)}`;
+  const tries = (b) => past.pressed[key(b)] ?? 0;
+  const ready = see.buttons.filter((b) => fine(b) && says(b) > 0 && !bad.has(b.href));
+  const best = ready.filter((b) => tries(b) < 3).sort((a, b) => says(b) - says(a) || tries(a) - tries(b) || b.i - a.i)[0];
+  // Pressed twice, and both times the same address wanted to open elsewhere: no ad
+  // does that, they change.
+  const last = see.blocked?.at(-1);
+  if (last && see.blocked.filter((u) => u === last).length > 1 && !past.went.includes(last)) {
+    const to = open(last, here);
+    if (to && !bad.has(to)) return { do: "go", url: to, why: "window" };
+  }
+  if (best) {
+    const to = best.href ? parse(best.href, here.href) : null;
+    const leaves = to && /^https?:$/.test(to.protocol) && to.href.split("#")[0] !== here.href.split("#")[0];
+    if (leaves && !past.went.includes(to.href)) {
+      const url = open(to.href, here);
+      if (url) return { do: "go", url: unwrapped(url, here), why: "link" };
+    }
+    return { do: "press", i: best.i, key: key(best) };
+  }
+  if (see.person === "press" || ready.length) return { do: "ask", why: "press" };
+
+  // "This page moves on in 5 seconds." The address can also be that of an ad in some
+  // script, so it is only taken when the page itself does nothing for a while.
+  const jumps = judged.filter((l) => l.why.includes("jump") && l.group !== "ads" && !past.went.includes(l.url));
+  if (jumps.length === 1 && !see.counting && past.idle >= 6) {
+    const to = open(jumps[0].url, here);
+    if (to && to.split("#")[0] !== here.href.split("#")[0]) return { do: "go", url: to, why: "jump" };
+  }
+  const holds = (b) => b.text.length < 40 && WAITS.test(b.text);
+  const later = see.buttons.some((b) => !b.ad && ((says(b) > 0 && !fine(b)) || holds(b)));
+  if (!see.scrolled) return { do: "scroll" };
+  if (past.raced && !see.counting && past.idle >= 9) return { do: "again" };
+  if (see.counting || (later && past.idle < 90)) return { do: "wait" };
+  if (later) return { do: "done", why: "stuck" };
+  return past.idle < 10 ? { do: "wait" } : { do: "done", why: "nothing" };
+}
+
+/** Nothing here that leads on or counts: no need to look again. */
+export function quiet(see) {
+  return !see.counting && !WAITS.test(see.words ?? "") && !see.buttons.some((b) => says(b) > 0);
+}
+
+/** Steps that only pass an address on can be left out. */
+function unwrapped(url, here) {
+  const to = unwrap(url);
+  return to !== url && !to.startsWith("magnet:") ? (open(to, here) ?? url) : url;
+}

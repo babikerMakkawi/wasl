@@ -170,6 +170,73 @@ try {
     await loose.close();
   });
 
+  // ---- pages that make people wait
+  const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
+  const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
+  const bar = (tab) => tab.run("[...document.documentElement.children].some((e) => e.style.zIndex === '2147483647')");
+  await test("jump to file: four waiting pages, one press, no ad", async () => {
+    web.seen.length = 0;
+    const t = await Tab.at(w("wait", 1));
+    const began = Date.now();
+    assert.equal(await ask({ do: "jump", tab: await walker(w("wait", 1)) }), true);
+    await until("the second page", () => t.run("location.pathname === '/w/2'"), 12_000);
+    const first = Date.now() - began;
+    await until("the third page", () => t.run("location.pathname === '/w/3'"), 15_000);
+    const second = Date.now() - began;
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 30_000);
+    console.log(`     10 s became ${(first / 1000).toFixed(1)}, 15 s became ${((second - first) / 1000).toFixed(1)}, all together ${((Date.now() - began) / 1000).toFixed(1)}`);
+    assert.ok(first < 9000 && second - first < 12_000, "countdowns run faster");
+    await until("the file is named", () => bar(t));
+    await nap(900);
+    await t.picture("way-end");
+    assert.deepEqual(web.seen.filter((s) => s.startsWith("ads.")), [], "no ad was opened");
+    assert.equal(web.seen.filter((s) => s.includes("/w/ask")).length, 2, "once too early, once in time");
+    assert.deepEqual((await ads()).map((x) => x.url), []);
+    await t.close();
+    // It knows these sites now, and begins by itself.
+    const known = await popup.run("chrome.storage.local.get('way').then((s) => s.way)");
+    assert.deepEqual(known.filter((h) => h !== "films.localhost").sort(), ["blog.localhost", "wait.localhost"]);
+    const again = await Tab.at(w("wait", 1));
+    await until("by itself", () => again.run("location.pathname !== '/w/1'"), 15_000);
+    await again.close();
+  });
+  await test("it offers itself on waiting pages only", async () => {
+    await popup.run("chrome.storage.local.set({ way: [] })");
+    const shop = await Tab.at(w("shop", "shop"));
+    const t = await Tab.at(w("other", 1));
+    await until("the offer", () => bar(t), 8000);
+    await t.picture("way-offer");
+    await nap(4500);
+    assert.ok(!(await bar(shop)), "a sale with a clock is not a waiting page");
+    assert.equal(await t.run("location.pathname"), "/w/1", "nothing moves before somebody asks");
+    await shop.close();
+    await t.close();
+  });
+  await test("a captcha stays with the person, then it goes on", async () => {
+    const t = await Tab.at(w("wait", "human"));
+    await ask({ do: "jump", tab: await walker(w("wait", "human")) });
+    await nap(3500);
+    assert.equal(await t.run("location.pathname"), "/w/human");
+    assert.equal(await t.run("window.early"), undefined, "it was not even pressed");
+    await t.picture("way-captcha");
+    await t.run("document.querySelector('textarea').value = 'solved by a person'");
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 12_000);
+    await t.close();
+  });
+  await test("links that a site hands to a download manager", async () => {
+    const t = await Tab.at(w("wait", "folder"));
+    await t.click(...(await t.middle("#go")));
+    const list2 = await until("the list", async () => (await targets()).filter((x) => x.url.includes("links.html")).find((x) => x.targetId !== list?.id));
+    const l = await Tab.of(list2.targetId);
+    await until("rows", () => l.run("document.querySelectorAll('#files li').length === 3"));
+    const names = await l.run("[...document.querySelectorAll('#files .name')].map((n) => n.textContent)");
+    assert.deepEqual(names.sort(), [1, 2, 3].map((n) => `Old.Film.part${n}.rar`));
+    assert.equal(await l.run("document.querySelectorAll('#files input:checked').length"), 3);
+    await l.picture("way-folder");
+    await l.close();
+    await t.close();
+  });
+
   // The whole way of a download that somebody clicks on. Only browsers know
   // names like films.localhost, so the files have a plain address.
   if (thrust && process.env.THRUST_REAL) {

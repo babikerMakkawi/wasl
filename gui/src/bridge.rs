@@ -463,7 +463,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 20] = [
+const FILES: [(&str, &[u8]); 24] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -494,6 +494,10 @@ const FILES: [(&str, &[u8]); 20] = [
         include_bytes!("../../extension/keep-page.js"),
     ),
     ("finder.js", include_bytes!("../../extension/finder.js")),
+    ("way.js", include_bytes!("../../extension/way.js")),
+    ("way-main.js", include_bytes!("../../extension/way-main.js")),
+    ("way-page.js", include_bytes!("../../extension/way-page.js")),
+    ("cnl.js", include_bytes!("../../extension/cnl.js")),
     ("collect.js", include_bytes!("../../extension/collect.js")),
     ("links.html", include_bytes!("../../extension/links.html")),
     ("links.js", include_bytes!("../../extension/links.js")),
