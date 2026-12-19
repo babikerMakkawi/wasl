@@ -33,7 +33,9 @@ chrome.webRequest.onBeforeRequest.addListener(
 const settings = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) });
 
 /** One question to Thrust. The open port also keeps this worker alive. */
+let talking = 0;
 function ask(message) {
+  talking++;
   return new Promise((done, failed) => {
     const port = chrome.runtime.connectNative(HOST);
     // Thrust itself decides within 20 seconds; this is only for a hung one.
@@ -51,7 +53,7 @@ function ask(message) {
       failed(new Error(chrome.runtime.lastError?.message ?? "closed"));
     });
     port.postMessage(message);
-  });
+  }).finally(() => talking--);
 }
 
 async function offer(url, referrer, name) {
@@ -260,25 +262,35 @@ chrome.tabs.onUpdated.addListener((tab, change) => {
   if (change.url) forget(tab, Date.now() - 4000);
 });
 
-/** `film`: what the page says about the video itself. */
-async function grab(m, tab, film = {}) {
+/** What Thrust has to know about a video. `film`: what the page says about it. */
+async function describe(m, tab, film) {
   const page = { title: tab.title, url: tab.url };
   // A stream can be asked for again later; a list from the page only once.
   const written = m?.kind !== "stream" && m?.kind !== "file" && film.manifest;
-  if (!m && !written) return { say: "video_failed" };
-  let o;
-  if (written || m.kind === "parts") {
-    // It has no link, so the page stands for it. No cookies: nobody asks the page.
-    const key = film.id || Math.round((film.seconds ?? 0) * 1000);
-    o = {
-      url: `${tab.url.split("#")[0]}#film-${encodeURIComponent(key)}`,
-      referrer: page.url,
-      user_agent: navigator.userAgent,
-      name: nameOf({ kind: "parts" }, page),
-      ...(written ? { manifest: film.manifest, files: film.files ?? [] } : { files: m.files }),
-      seconds: film.seconds ?? 0,
-    };
-  } else o = await offer(m.url, asker(m, page), nameOf(m, page));
+  if (!m && !written) return null;
+  if (!written && m.kind !== "parts") return offer(m.url, asker(m, page), nameOf(m, page));
+  // It has no link, so the page stands for it. No cookies: nobody asks the page.
+  const key = film.id || Math.round((film.seconds ?? 0) * 1000);
+  return {
+    url: `${tab.url.split("#")[0]}#film-${encodeURIComponent(key)}`,
+    referrer: page.url,
+    user_agent: navigator.userAgent,
+    name: nameOf({ kind: "parts" }, page),
+    ...(written ? { manifest: film.manifest, files: film.files ?? [] } : { files: m.files }),
+    seconds: film.seconds ?? 0,
+  };
+}
+/** Which sizes does it have? An older Thrust does not know, and takes the best. */
+async function sizesOf(m, tab, film = {}) {
+  if (m?.kind === "file") return [];
+  const o = await describe(m, tab, film);
+  const a = o && (await ask({ do: "sizes", ...o }).catch(() => null));
+  return a?.answer === "sizes" ? a.all : [];
+}
+async function grab(m, tab, film = {}) {
+  const o = await describe(m, tab, film);
+  if (!o) return { say: "video_failed" };
+  if (film.quality > 0) o.quality = film.quality;
   const a = await ask({ do: "add", ...o }).catch(() => null);
   if (!a) return { say: "video_missing" };
   const key = `video_${a.answer === "refused" ? a.code : a.answer}`;
@@ -497,14 +509,17 @@ async function takeList(form, r) {
 async function orderKeep(m, from) {
   if (!(m.seconds > 0)) return { say: "video_live_stream" };
   if (!(await jobs.hello())) return { say: "video_missing" };
-  const order = { page: String(m.page), at: Date.now() };
-  await chrome.storage.session.set({ [`keep-${from.tab.id}-${from.frameId}`]: order });
+  // For this tab: the page opens once more in a frame of it, or in its own place.
+  const order = { page: String(m.page), title: String(m.title ?? ""), at: Date.now() };
+  await chrome.storage.session.set({ [`keep-${from.tab.id}`]: order });
   return { say: "keep_start" };
 }
 
+let keeping = 0; // films that are being kept right now
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "keep" || !port.sender.tab) return;
-  const { tab, frameId, url } = port.sender;
+  const { tab, url } = port.sender;
+  let title = "";
   const id = crypto.randomUUID();
   const early = [];
   const expected = []; // what to do with the next answers of Thrust, in their order
@@ -521,6 +536,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (!host) return;
     const old = host;
     host = null;
+    keeping--;
     if (finished) return old.disconnect();
     old.postMessage({ do: "forget", id });
     expected.push(() => old.disconnect());
@@ -542,7 +558,7 @@ chrome.runtime.onConnect.addListener((port) => {
       expected.push(async (a) => {
         if (a.answer === "missing") return port.postMessage({ again: a.at });
         if (a.answer !== "ok") return end(a.code === "protected" ? "video_protected" : "keep_failed");
-        const page = { title: (await chrome.tabs.get(tab.id)).title, url };
+        const page = { title: title || (await chrome.tabs.get(tab.id)).title, url };
         const place = new URL(url);
         place.searchParams.delete("t");
         place.hash = `film-${Math.round(seconds * 1000)}`;
@@ -563,10 +579,12 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((m) => (host ? go(m) : early.push(m)));
   port.onDisconnect.addListener(close);
   (async () => {
-    const k = `keep-${tab.id}-${frameId}`;
+    const k = `keep-${tab.id}`;
     const order = (await chrome.storage.session.get(k))[k];
     await chrome.storage.session.remove(k);
     if (!order || order.page !== url.split("#")[0] || Date.now() - order.at > 60_000) return port.disconnect();
+    title = order.title;
+    keeping++;
     host = chrome.runtime.connectNative(HOST);
     host.onMessage.addListener((a) => expected.shift()?.(a));
     host.onDisconnect.addListener(() => host && end("video_missing"));
@@ -583,7 +601,8 @@ async function fromPage(m, from) {
   if (playsOnly(from.url ?? "")) return m.do === "has" ? "played" : m.do === "keep" ? orderKeep(m, from) : null;
   const list = media.get(from.tab.id) ?? [];
   const one = meant(list, m.src, from.frameId);
-  return m.do === "has" ? !!one : grab(one && { from: from.origin, ...one }, from.tab, m);
+  if (m.do === "has") return !!one;
+  return (m.do === "sizes" ? sizesOf : grab)(one && { from: from.origin, ...one }, from.tab, m);
 }
 
 chrome.tabs.onCreated.addListener(async (tab) => {
@@ -626,7 +645,7 @@ const jobs = {
     const tab = await chrome.tabs.get(m.tab);
     const page = { title: tab.title, url: tab.url };
     const film = await filmOf(m.tab);
-    if (playsOnly(page.url)) return film?.seconds > 0 ? [{ kind: "played", url: page.url, save: nameOf({ kind: "parts" }, page) }] : [];
+    if (playsOnly(page.url)) return film?.seconds > 0 ? [{ kind: "played", url: page.url, save: nameOf({ kind: "parts" }, page)}] : [];
     const all = shown(media.get(m.tab) ?? []);
     // The list of the page knows more than the parts that were seen.
     const some = film?.manifest ? all.filter((v) => v.kind === "stream" || v.kind === "file") : all;
@@ -634,10 +653,21 @@ const jobs = {
     return some.map((v) => ({ ...v, save: nameOf(v, page) }));
   },
   async video(m) {
-    if (m.kind === "played") return chrome.tabs.sendMessage(m.tab, { do: "keep" });
+    if (m.kind === "played") return chrome.tabs.sendMessage(m.tab, { do: "keep", size: m.size });
     await recalled;
     const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
-    return grab(one, await chrome.tabs.get(m.tab), (await filmOf(m.tab)) ?? {});
+    const film = (await filmOf(m.tab)) ?? {};
+    // A file of another size beside the one that plays.
+    if (film.sizes?.some((s) => s.src && s.src === m.src)) return grab(meant([], m.src, 0), await chrome.tabs.get(m.tab), {});
+    return grab(one, await chrome.tabs.get(m.tab), { ...film, quality: m.quality });
+  },
+  /** What there is to choose, before it starts. */
+  async sizes(m) {
+    await recalled;
+    const film = (await filmOf(m.tab)) ?? {};
+    if (m.kind === "played" || (m.kind === "file" && film.sizes?.some((s) => s.src === m.url))) return film.sizes ?? [];
+    const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
+    return sizesOf(one, await chrome.tabs.get(m.tab), film);
   },
   /** "Jump to file", from the popup. */
   async jump(m) {
@@ -670,7 +700,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
     const way = ways[m.do];
-    if (!way && !["has", "grab", "keep"].includes(m.do)) return;
+    if (!way && !["has", "grab", "keep", "sizes"].includes(m.do)) return;
     (way ? onWay(way, m, from) : fromPage(m, from)).then(reply, () => reply(null));
     return true;
   }
@@ -678,3 +708,23 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
   jobs[m.do](m).then(reply, () => reply(null));
   return true; // the answer comes later
 });
+
+// ---- a new version in the folder: take it, when nothing is going on
+// A browser reads the folder only when it starts. Thrust writes the manifest last.
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
+  for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+async function renew() {
+  const there = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })
+    .then((r) => r.json())
+    .catch(() => null);
+  if (!there || !newer(there.version, chrome.runtime.getManifest().version)) return;
+  // Starting again closes our own pages, and forgets what is on its way.
+  const open = await chrome.runtime.getContexts({});
+  if (talking || keeping || walks.size || open.some((c) => c.contextType !== "BACKGROUND")) return;
+  chrome.runtime.reload();
+}
+// The worker sleeps after 30 quiet seconds, and nearly everything wakes it up.
+setTimeout(renew, 20_000);

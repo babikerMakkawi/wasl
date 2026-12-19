@@ -63,7 +63,17 @@ impl Found {
             && seconds > 0.0
             && near(self.seconds, seconds)
     }
-    fn common(&self) -> bool {
+    /// How much there is of it, as far as its index says. At the same size and
+    /// length, more is better to look at and to listen to.
+    fn bytes(&self) -> u64 {
+        let of = |p: &Piece| p.place.range.map_or(0, |(a, b)| b.saturating_sub(a));
+        self.pieces.iter().flatten().map(of).sum()
+    }
+    /// The picture of a film of this length, with or without its sound.
+    pub fn shows(&self, seconds: f64) -> bool {
+        self.has(Kind::Video) && (seconds <= 0.0 || near(self.seconds, seconds))
+    }
+    pub fn common(&self) -> bool {
         let known = [b"avc1", b"avc3", b"mp4a"];
         let name = |t: &Track| t.about.entry.get(4..8).map(|n| n.to_vec());
         let all = self.tracks.iter().filter_map(name);
@@ -264,7 +274,8 @@ pub(crate) fn pair(
     let fits = |f: &Found| height.is_none_or(|h| f.height() <= h);
     let worth = |f: &Found| {
         // Sound in the same file is worth more than a few lines.
-        (fits(f), f.height(), f.common(), f.has(Kind::Audio))
+        let sound = f.has(Kind::Audio);
+        (fits(f), f.height(), f.common(), sound, f.bytes())
     };
     let best = (0..all.len())
         .filter(|i| all[*i].has(Kind::Video) && mine(&all[*i]))
@@ -283,7 +294,8 @@ pub(crate) fn pair(
     }
     let sound = (0..all.len())
         .filter(|i| !all[*i].has(Kind::Video) && near(all[*i].seconds, picture.seconds))
-        .max_by_key(|i| (all[*i].common(), *i));
+        // Not the first one that came: players begin with the weakest.
+        .max_by_key(|i| (all[*i].common(), all[*i].bytes(), *i));
     match sound {
         Some(i) => {
             let s = all.swap_remove(i);
@@ -350,5 +362,41 @@ mod tests {
             film("sound", A, 0, b"mp4a", 9.0),
         ];
         assert_eq!(two(pair(both, 0.0, None)), ("both".into(), None));
+        // Players begin with the weakest sound, and take a better one later.
+        let sized = |mut f: Found, bytes: u64| {
+            let place = Place {
+                url: f.url.clone(),
+                range: Some((100, 100 + bytes)),
+                key: None,
+            };
+            let (seconds, start, jump) = (f.seconds, None, 0);
+            f.pieces = Some(vec![Piece {
+                place,
+                seconds,
+                start,
+                jump,
+            }]);
+            f
+        };
+        let mut page = [
+            film("picture", V, 720, b"avc1", 9.0),
+            sized(film("middle", A, 0, b"mp4a", 9.0), 70_000),
+            sized(film("best", A, 0, b"mp4a", 9.0), 140_000),
+            sized(film("weak", A, 0, b"mp4a", 9.0), 50_000),
+        ];
+        for _ in 0..4 {
+            page.rotate_left(1);
+            let page = page.iter().map(|f| Found {
+                url: f.url.clone(),
+                tracks: f.tracks.clone(),
+                seconds: f.seconds,
+                pieces: f.pieces.clone(),
+            });
+            let best = Some("best".to_string());
+            assert_eq!(
+                two(pair(page.collect(), 9.0, None)),
+                ("picture".into(), best)
+            );
+        }
     }
 }

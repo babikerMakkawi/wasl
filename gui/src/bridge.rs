@@ -35,6 +35,8 @@ pub enum Ask {
     /// Is anybody there?
     Hello,
     Add(Offer),
+    /// Which sizes does this film have? Nothing is downloaded yet.
+    Sizes(Offer),
     /// Links somebody chose from a page. They wait in the list like any other.
     AddMany {
         items: Vec<Offer>,
@@ -79,6 +81,9 @@ pub struct Offer {
     /// files its player has loaded. The link is then that of the page.
     #[serde(flatten)]
     pub film: thrust::parts::Given,
+    /// Not higher than this, if the person has chosen a size.
+    #[serde(default)]
+    pub quality: Option<u32>,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -117,6 +122,10 @@ pub enum Answer {
     /// So many new ones are in the list.
     Added {
         count: usize,
+    },
+    /// What there is to choose, the largest first.
+    Sizes {
+        all: Vec<thrust::Size>,
     },
     /// This second of a kept film did not come, or not whole.
     Missing {
@@ -567,7 +576,9 @@ pub fn connected(home: &Path) -> bool {
 
 fn write_files(home: &Path) -> io::Result<()> {
     let to = extension_folder(home);
-    for (name, data) in FILES {
+    // The extension watches its manifest and starts again when that has another
+    // version, so it comes last (it is the first in the list).
+    for (name, data) in FILES.iter().rev() {
         let path = to.join(name);
         std::fs::create_dir_all(path.parent().unwrap_or(&to))?;
         std::fs::write(path, data)?;
@@ -648,6 +659,7 @@ mod tests {
         let mut o = Offer {
             name: String::new(),
             film: Default::default(),
+            quality: None,
             url: "https://a.com/x".into(),
             cookies: "a=1; b=2".into(),
             referrer: "https://a.com/\r\nX-Evil: 1".into(),

@@ -267,16 +267,16 @@
     "message": "يُحفظ أثناء تشغيله"
   },
   "keep_start": {
-    "message": "تُفتح الصفحة من جديد…"
+    "message": "جارٍ التحضير…"
   },
   "keep_saving": {
-    "message": "يحفظ Thrust هذا الفيديو: $1%"
+    "message": "$1%"
   },
   "keep_waits": {
-    "message": "يُعرض إعلان. يكمل Thrust بعده."
+    "message": "بانتظار انتهاء إعلان"
   },
   "keep_checks": {
-    "message": "يتأكد Thrust أن الفيديو كامل…"
+    "message": "أوشك على الانتهاء…"
   },
   "keep_stop": {
     "message": "إيقاف"
@@ -334,5 +334,23 @@
   },
   "way_stuck": {
     "message": "لا تسمح هذه الصفحة بالمتابعة. جرّب يدوياً."
+  },
+  "keep_size": {
+    "message": "أي جودة؟"
+  },
+  "keep_busy": {
+    "message": "فيديو واحد في كل مرة من فضلك"
+  },
+  "keep_front": {
+    "message": "لا يمكن جمع هذا الفيديو في الخلفية."
+  },
+  "keep_again": {
+    "message": "استخدم هذه الصفحة"
+  },
+  "keep_look": {
+    "message": "أبحث عن الجودات المتاحة…"
+  },
+  "size_rare": {
+    "message": "لا تعمل في كل مشغّل"
   }
 }

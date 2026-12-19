@@ -1,10 +1,22 @@
-// Inside the page, on sites whose videos have no file to fetch. It does nothing at
-// all until somebody has pressed Thrust's button and the page has loaded again for it.
+// Inside the page, on sites whose videos have no file to fetch. It only says which
+// sizes a video has, until somebody has pressed Thrust's button. Then the page is
+// opened once more, in a small frame nobody sees (or, if a site does not allow that,
+// in its own place), and this runs there.
 // Then it copies what the site's own player gives to the browser, piece by piece,
 // and moves the player on to what is still missing. Ads play as they are, and what
 // is copy-protected is left alone. Its other half is `keep-page.js`.
 (() => {
   const here = () => location.href.split("#")[0];
+  // ---- "which sizes are there?", asked by player.js. The largest come only in formats
+  // that this computer may not play and Thrust cannot join.
+  const SIZES = ["hd1080", "hd720", "large", "medium", "small", "tiny"];
+  const levels = () => document.getElementById("movie_player")?.getAvailableQualityLevels?.() ?? [];
+  document.addEventListener("thrust-sizes-ask", () => {
+    const all = levels();
+    const fit = SIZES.filter((s) => all.includes(s));
+    document.dispatchEvent(new CustomEvent("thrust-sizes", { detail: JSON.stringify(fit) }));
+  });
+
   let order = null;
   try {
     order = JSON.parse(sessionStorage.getItem("thrust-keep"));
@@ -12,11 +24,23 @@
     /* no order */
   }
   if (!order || order.page !== here() || Date.now() - order.at > 60_000) return;
+  if (!!order.frame !== (window !== window.top)) return;
   if (window[Symbol.for("thrust-keep")]) return;
   Object.defineProperty(window, Symbol.for("thrust-keep"), { value: true });
 
   const say = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const state = (s) => say("thrust-keep-state", JSON.stringify(s));
+
+  // The site remembers the sound of its player. It must not hear that this one is
+  // silent, or the next video would be, too.
+  if (order.frame) {
+    document.addEventListener("volumechange", (e) => e.stopImmediatePropagation(), true);
+    // The same for the size: it is wished for this one film only.
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (!/quality|volume/i.test(k)) put.call(this, k, v);
+    };
+  }
 
   // ---- ask for what plays everywhere: H.264 and AAC
   const other = (t) => /webm|vp0?[89]|av01|opus|hev1|hvc1|dvh/i.test(String(t));
@@ -146,8 +170,8 @@
   function end(code) {
     if (over) return;
     over = true;
-    if (loud) loud.muted = false;
     document.querySelectorAll("video").forEach((v) => v.pause());
+    if (loud) loud.muted = false;
     state({ end: code });
   }
 
@@ -172,8 +196,24 @@
     if (!sized) {
       sized = true;
       const player = document.getElementById("movie_player");
-      const top = player?.getAvailableQualityLevels?.().find((q) => q !== "auto");
-      if (top) player.setPlaybackQualityRange?.(top, top);
+      const there = SIZES.filter((s) => levels().includes(s));
+      // The wished one, or the next smaller.
+      const want = there.find((s) => SIZES.indexOf(s) >= SIZES.indexOf(order.size)) ?? there[0];
+      if (want && player.getPlaybackQuality?.() !== want) {
+        player.setPlaybackQualityRange?.(want, want);
+        // What came before was another size. All of it again, from the beginning.
+        for (const [s, i] of all) {
+          if (i.sound) continue;
+          i.had = [];
+          try {
+            s.remove(0, v.duration);
+          } catch {
+            /* busy: then those seconds stay as they came */
+          }
+        }
+        moved = 0;
+        return void (v.currentTime = 0);
+      }
     }
     if (!v.muted) {
       loud = v;

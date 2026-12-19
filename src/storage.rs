@@ -2,10 +2,11 @@
 //! joining step at 99%.
 
 use crate::error::{Error, Result};
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub struct PartFile {
@@ -253,8 +254,40 @@ fn with_suffix(p: &Path, s: &str) -> PathBuf {
     o.into()
 }
 
+/// Names that downloads of this program have chosen, also before their files exist.
+static CLAIMED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Holds a name as long as it lives.
+pub struct Claim(String);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        CLAIMED.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// `free_name`, and nobody else gets the same one. Between choosing a name and
+/// creating the file a server may be asked something, and another download with the
+/// same name may begin.
+pub fn claim(dir: &Path, name: &str) -> (PathBuf, Claim) {
+    let mut all = CLAIMED.lock().unwrap();
+    let p = free(dir, name, &all);
+    let key = key(&p);
+    all.insert(key.clone());
+    (p, Claim(key))
+}
+
+/// Windows does not tell large letters from small ones.
+fn key(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase()
+}
+
 /// A name nobody uses: `a.zip`, `a (1).zip`, `a (2).zip`...
 pub fn free_name(dir: &Path, name: &str) -> PathBuf {
+    free(dir, name, &CLAIMED.lock().unwrap())
+}
+
+fn free(dir: &Path, name: &str, claimed: &BTreeSet<String>) -> PathBuf {
     let (stem, ext) = crate::filename::split_ext(name);
     let mut i = 0;
     loop {
@@ -263,7 +296,8 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
         } else {
             format!("{stem} ({i}){ext}")
         });
-        if !p.exists() && !part_path(&p).exists() && !journal_path(&p).exists() {
+        let taken = p.exists() || part_path(&p).exists() || journal_path(&p).exists();
+        if !taken && !claimed.contains(&key(&p)) {
             return p;
         }
         i += 1;

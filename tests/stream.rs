@@ -326,6 +326,11 @@ async fn parts_of_one_file_and_separate_sound() {
     };
     let (both, sound) = (media("both.mp4"), media("sound.mp4"));
     let (a, b) = (cut(&both, "both.mp4"), cut(&sound, "sound.mp4"));
+    let sizes = "#EXTM3U\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=640x360,CODECS=\"avc1.4d401e\"\na\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=90,RESOLUTION=1920x1080,CODECS=\"hvc1.1\"\nb\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=70,RESOLUTION=1280x720,CODECS=\"hvc1.1\"\nc\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=50,RESOLUTION=1280x720,CODECS=\"avc1.4d401e\"\nd\n";
     let master = "#EXTM3U\n\
         #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",DEFAULT=YES,URI=\"sound.m3u8\"\n\
         #EXT-X-STREAM-INF:BANDWIDTH=90000,RESOLUTION=128x72,AUDIO=\"a\"\nboth.m3u8\n";
@@ -334,6 +339,7 @@ async fn parts_of_one_file_and_separate_sound() {
         let s = Site::new(move |p, _, _| {
             let r = match p {
                 "/master.m3u8" => ok(master),
+                "/sizes.m3u8" => ok(sizes),
                 "/both.m3u8" => ok(a.clone()),
                 "/sound.m3u8" => ok(b.clone()),
                 "/both.mp4" => ok(both.clone()),
@@ -343,6 +349,12 @@ async fn parts_of_one_file_and_separate_sound() {
         })
         .await;
         let d = tempfile::tempdir().unwrap();
+        let o = opts(d.path());
+        let all = thrust::sizes(&s.url("/sizes.m3u8"), &o).await.unwrap();
+        let all: Vec<_> = all.iter().map(|s| (s.height, s.common)).collect();
+        assert_eq!(all, [(1080, false), (720, true), (360, true)]);
+        // A list without sizes has nothing to choose.
+        assert_eq!(thrust::sizes(&s.url("/both.m3u8"), &o).await, Ok(vec![]));
         let alone = get(s.url("/both.m3u8"), opts(d.path())).await.unwrap();
         let alone = samples(&alone.path);
         let f = get(s.url("/master.m3u8"), opts(d.path())).await.unwrap();
@@ -551,6 +563,12 @@ async fn a_list_written_in_the_page() {
     let mut o = opts(d.path());
     (o.given, o.name) = (given(&manifest), Some("She survived".into()));
     o.session.headers = vec![("Cookie".into(), "id=secret".into())];
+    // What there is to choose can be asked before, without a trace.
+    let all = thrust::sizes(&s.url("/watch/1#film-1"), &o).await.unwrap();
+    let size = |height, common| thrust::Size { height, common };
+    assert_eq!(all, [size(1080, true), size(360, true)]);
+    assert!(s.seen.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
     let mut h = download(Job::Get(s.url("/watch/1#film-1")), o.clone());
     let sizes = loop {
         h.progress.changed().await.unwrap();
@@ -708,6 +726,15 @@ async fn what_plays_everywhere_comes_first() {
             (p.stream, sizes, p.quality, samples(&f.path).len())
         }
     };
+    // The file counts as a size, and is the only one that every player knows.
+    let mut ask = o.clone();
+    ask.given = given(Some(list(100)), &["/gone.mp4", "/hd.mp4"]);
+    let all = thrust::sizes(&s.url("/page#film-1"), &ask).await.unwrap();
+    let all: Vec<_> = all.iter().map(|s| (s.height, s.common)).collect();
+    assert_eq!(all, [(100, false), (72, true), (36, false)]);
+    ask.given = given(None, &["/v.mp4", "/a.mp4"]);
+    let all = thrust::sizes(&s.url("/page#film-1"), &ask).await.unwrap();
+    assert_eq!((all.len(), all[0].height), (1, 72));
     // The file has 72 lines, the list 100: near enough, and it plays.
     let (stream, sizes, height, tracks) = fetch(list(100), None).await;
     assert_eq!(

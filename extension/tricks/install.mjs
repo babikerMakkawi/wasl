@@ -5,7 +5,7 @@
 //   THRUST_REAL=1 ...                              also hands a file to the installed Thrust
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,6 +84,39 @@ await step("the update keeps the settings, and everything new works at once", as
   assert.equal(await p.run("chrome.storage.local.get('minSize').then((s) => s.minSize)"), 8388608);
   await t.close();
   await p.close();
+});
+
+// Who loads it from a folder has this switch on. Without it a browser would not start it again.
+await (await b.Tab.at("chrome://extensions/")).run(
+  "new Promise((r) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, r))",
+);
+await step("a newer version in its folder: it takes that by itself, but not while it is in use", async () => {
+  const manifest = join(folder, "manifest.json");
+  const text = readFileSync(manifest, "utf8");
+  const now = async (p) => p.run("chrome.runtime.getManifest().version");
+  const wake = async () => {
+    const w = (await b.targets()).find((t) => t.type === "service_worker" && t.url.includes(id));
+    if (w) await b.send("Target.closeTarget", { targetId: w.targetId });
+    return b.Tab.at(film); // it hears of the film
+  };
+  writeFileSync(manifest, text.replace(`"version": "${version}"`, '"version": "99.0"'));
+  let p = await popup(id);
+  let t = await wake();
+  await nap(22_000);
+  assert.equal(await now(p), version, "a page of ours is open");
+  await p.close();
+  await t.close();
+  t = await wake();
+  await nap(22_500);
+  await until("the new version", async () => {
+    p = await popup(id);
+    if ((await now(p).catch(() => "")) === "99.0") return true;
+    await p.close();
+  });
+  await p.close();
+  await t.close();
+  writeFileSync(manifest, text);
+  assert.equal(await install(), id);
 });
 
 await step("the browser puts it to sleep, and it wakes up with what it knew", async () => {

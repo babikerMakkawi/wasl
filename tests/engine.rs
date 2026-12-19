@@ -627,6 +627,29 @@ async fn existing_files_are_never_overwritten() {
 }
 
 /// Cookies must not travel to a redirect target or to a mirror.
+/// Two files with the same name, from two places, at the same moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_name_for_two_at_once() {
+    for ranges in [true, false] {
+        let (a, b) = (noise(5 * MB, 71), noise(5 * MB + 9, 72));
+        let rules = |data: &Vec<u8>| Rules {
+            ranges,
+            ..Rules::new(data.clone())
+        };
+        let one = Server::start(rules(&a)).await;
+        let two = Server::start(rules(&b)).await;
+        for _ in 0..8 {
+            let d = tempfile::tempdir().unwrap();
+            let go = |s: &Server| download(Job::Get(s.url("same.bin")), opts(d.path()));
+            let (x, y) = (go(&one), go(&two));
+            let (x, y) = tokio::join!(finish(x), finish(y));
+            same(&x.unwrap(), &a);
+            same(&y.unwrap(), &b);
+            assert_eq!(leftovers(d.path()), ["same (1).bin", "same.bin"]);
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cookies_stay_at_home() {
     let data = noise(9 * MB, 26);

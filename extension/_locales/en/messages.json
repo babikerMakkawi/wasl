@@ -267,16 +267,16 @@
     "message": "Kept while it plays"
   },
   "keep_start": {
-    "message": "The page opens again…"
+    "message": "Getting ready…"
   },
   "keep_saving": {
-    "message": "Thrust is keeping this video: $1%"
+    "message": "$1%"
   },
   "keep_waits": {
-    "message": "An ad is playing. Thrust goes on after it."
+    "message": "Waiting for an ad to end"
   },
   "keep_checks": {
-    "message": "Looking whether all of it is here…"
+    "message": "Almost done…"
   },
   "keep_stop": {
     "message": "Stop"
@@ -334,5 +334,23 @@
   },
   "way_stuck": {
     "message": "This page does not let go. Try it by hand."
+  },
+  "keep_size": {
+    "message": "Which size?"
+  },
+  "keep_busy": {
+    "message": "One video at a time, please"
+  },
+  "keep_front": {
+    "message": "This video cannot be collected in the background."
+  },
+  "keep_again": {
+    "message": "Use this page"
+  },
+  "keep_look": {
+    "message": "Which sizes are there?…"
+  },
+  "size_rare": {
+    "message": "not for every player"
   }
 }

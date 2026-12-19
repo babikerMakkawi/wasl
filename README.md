@@ -49,7 +49,8 @@ Settings, General. What Thrust cannot get stays in the browser.
 
 When a page plays a video, Thrust's button in the browser shows a number. Click it
 to see the videos, or move the mouse onto the video and press "Download with
-Thrust". You choose the quality in the window that opens.
+Thrust". If it comes in several sizes, you choose one before anything starts. A size
+marked "not for every player" exists only in a newer format.
 
 Streamed videos (HLS) come in hundreds of small pieces, often with the sound on
 its own. Thrust fetches them side by side, goes on after a pause, and joins them
@@ -58,8 +59,9 @@ into one ordinary MP4. Nothing is encoded again and no other program is needed.
 Not possible: copy-protected videos (DRM), and live broadcasts before they end.
 
 YouTube has no file to fetch. There Thrust keeps what the player receives **while it
-plays**: press the button, the page opens again, and a bar shows how far it is.
-Leave the tab open until then. Nothing is recorded from the screen, so the quality
+plays**: press the button and choose a size. A second player that you neither see nor
+hear does the collecting, your own video goes on as it was, and a ring in the corner
+shows how far it is. Leave the tab open until then. Nothing is recorded from the screen, so the quality
 is what the site sent. YouTube's terms allow saving only with permission; whether
 you have it is up to you.
 

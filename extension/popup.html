@@ -131,6 +131,24 @@
         font-weight: 600;
         color: var(--muted);
       }
+      #videos p {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 8px 0 2px;
+      }
+      #videos p button {
+        color: var(--text, inherit);
+        background: none;
+        border: 1px solid #39ff8855;
+      }
+      #videos p .last {
+        border-color: #39ff88;
+        border-width: 2px;
+      }
+      #videos p .rare {
+        opacity: 0.6;
+      }
       #videos .quiet {
         color: var(--muted);
         font-size: 13px;

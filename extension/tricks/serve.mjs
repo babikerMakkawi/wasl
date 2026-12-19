@@ -180,9 +180,19 @@ const played = (port, path) =>
   page(
     "Films of the sea - Played",
     `<meta itemprop="duration" content="PT0M3.3S">
-    <video id="v" style="width:640px;height:360px;background:#222"></video>
+    <div id="movie_player"><video id="v" style="width:640px;height:360px;background:#222"></video></div>
     <script type="module">
       const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+      // Its sizes, and which one was wished for.
+      let size = "medium";
+      window.wishes = [];
+      Object.assign(movie_player, {
+        getAvailableQualityLevels: () => ["hd2160", "hd1080", "hd720", "large", "medium", "auto"],
+        getPlaybackQuality: () => size,
+        setPlaybackQualityRange: (s) => { size = s; wishes.push(s); },
+      });
+      window.heard = 0; // how often the site is told of another sound
+      v.addEventListener("volumechange", () => heard++);
       const load = async (n) => new Uint8Array(await (await fetch("http://127.0.0.1:${port}/social/" + n + ".mp4?film=1")).arrayBuffer());
       const files = { picture: await load("only-picture"), sound: await load("only-sound") };
       const types = { picture: 'video/mp4; codecs="avc1.42E01E"', sound: 'audio/mp4; codecs="mp4a.40.2"' };
@@ -325,7 +335,9 @@ function answer(host, path, port) {
     return early ? [403, {}, "too early"] : ok(`http://films.localhost:${port}/w/end`, "text/plain");
   }
   if (waits[path.split("?")[0]]) return ok(page("Useful things", waits[path.split("?")[0]](port)));
-  if (host === "played.localhost") return ok(played(port, path));
+  if (host === "played.localhost")
+    // One of them does not let itself be opened inside of a page.
+    return path === "/alone" ? [200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" }, played(port, path)] : ok(played(port, path));
   if (path === "/social/1") return ok(social(port, true));
   if (path === "/social/loose") return ok(social(port, false));
   if (path === "/social-data") return ok("for (;;);" + careful({ data: careful({ film: film(port, 2, 9.5) }) }), "text/javascript");
@@ -350,6 +362,11 @@ function answer(host, path, port) {
     );
   if (path === "/plain")
     return ok(page("Home video - Films", `<video id="v" src="/1080p.mp4" style="width:500px;height:300px"></video>`));
+  // Files of several sizes, side by side.
+  if (path === "/beside")
+    return ok(page("Three sizes - Films", `<video id="v" style="width:500px;height:300px;background:#777"><source src="/1080p.mp4" type="video/mp4" size="1080">
+      <source src="/720p.mp4" type="video/mp4" size="720"><source src="/720p.webm" type="video/webm" size="720"><source src="/4k.webm" type="video/webm" label="2160p"></video>`));
+  if (path === "/720p.mp4") return ok(Buffer.alloc(2_000_000, 7), "video/mp4");
   if (path === "/1080p.mp4") return ok(Buffer.alloc(3_000_000, 7), "video/mp4");
   if (path.startsWith("/slow/")) return ok(Buffer.alloc(6_000_000, 7), "application/zip");
   if (host === "films.localhost") return path === "/" ? ok(main(port)) : ok(page("Films", `<p>${path}`));

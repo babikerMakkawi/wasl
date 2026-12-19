@@ -178,9 +178,12 @@ async fn from_kept(
     let name = name_for(opts.name.as_deref(), &link, &link);
     let dir = opts.place(&name);
     std::fs::create_dir_all(&dir)?;
-    let target = match opts.overwrite {
-        true => dir.join(&name),
-        false => storage::free_name(&dir, &name),
+    let (target, _claim) = match opts.overwrite {
+        true => (dir.join(&name), None),
+        false => {
+            let (target, claim) = storage::claim(&dir, &name);
+            (target, Some(claim))
+        }
     };
     let all = std::fs::read_dir(&k.folder)
         .map_err(|_| Error::NothingToResume("what was kept is gone".into()))?;
@@ -379,9 +382,12 @@ pub(crate) async fn begin(
         shape: vec![],
         given: opts.given.clone(),
     };
-    let target = match opts.overwrite {
-        true => dir.join(&name),
-        false => storage::free_name(&dir, &name),
+    let (target, _claim) = match opts.overwrite {
+        true => (dir.join(&name), None),
+        false => {
+            let (target, claim) = storage::claim(&dir, &name);
+            (target, Some(claim))
+        }
     };
     let first = Some((at, text)).filter(|f| !f.1.is_empty());
     go(target, plan, first, opts, client, tx, stop).await
@@ -615,6 +621,60 @@ async fn lists(
         qualities: m.qualities(),
         chosen: variant.quality.clone(),
     })
+}
+
+/// One size to choose before a film is fetched.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Size {
+    pub height: u32,
+    /// It plays everywhere. Other formats need a player that knows them.
+    pub common: bool,
+}
+
+/// Which sizes does a film have? Only lists and the beginnings of files are read,
+/// and nothing is written. Empty: there is nothing to choose.
+pub async fn sizes(link: &str, opts: &Options) -> Result<Vec<Size>> {
+    let link = engine::parse_link(link)?;
+    let client = Client::new(opts.connect_timeout)?;
+    let who = Who::new(&link, &opts.session, &site_of(&opts.session));
+    let (tx, _) = watch::channel(Progress::default());
+    let stop = CancellationToken::new();
+    let mut all: Vec<(u32, bool)> = vec![];
+    let forms =
+        |s: &Stretch| -> Vec<_> { s.pictures.iter().map(|f| (f.height, f.common)).collect() };
+    let given = opts.given.clone().unwrap_or_default();
+    if let Some(text) = &given.manifest {
+        let film = dash::read(text, &link)?;
+        all = forms(&film[0]);
+        // As in `plain_file`: ordinary files count where the list is in a format
+        // that many computers lack.
+        let best = dash::choose(&film[0].pictures, None);
+        if best.is_some_and(|f| !f.common) && !given.files.is_empty() {
+            let (files, _) = looks(&client, &who, &link, &given.files, opts, &stop).await?;
+            let ready = files.iter().filter(|f| f.is_ready(given.seconds));
+            all.extend(ready.map(|f| (f.height(), true)));
+        }
+    } else if !given.files.is_empty() {
+        let (files, _) = looks(&client, &who, &link, &given.files, opts, &stop).await?;
+        let pictures = files.iter().filter(|f| f.shows(given.seconds));
+        all.extend(pictures.map(|f| (f.height(), f.common())));
+    } else {
+        let (at, text) = text_of(&client, &who, &link, opts, &tx, &stop).await?;
+        if dash::is_list(&text) {
+            all = forms(&dash::read(&text, &at)?[0]);
+        } else if hls::is_list(text.as_bytes())
+            && let List::Master(m) = hls::read(&text, &at)?
+        {
+            let each = m.variants.iter().map(|v| (v.quality.height, v.common));
+            all = each.collect();
+        }
+    }
+    all.retain(|s| s.0 > 0);
+    // Each height once; at the same one, what plays everywhere is taken.
+    all.sort_by_key(|s| std::cmp::Reverse(*s));
+    all.dedup_by_key(|s| s.0);
+    let size = |(height, common)| Size { height, common };
+    Ok(all.into_iter().map(size).collect())
 }
 
 /// The sizes there are, best first.

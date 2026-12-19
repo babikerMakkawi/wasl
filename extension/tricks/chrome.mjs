@@ -3,7 +3,7 @@
 //   node extension/tricks/chrome.mjs [folder for pictures]
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nap, start, until } from "./drive.mjs";
@@ -111,6 +111,19 @@ try {
   /** The middle of our round button on a video. */
   const spot = (tab) =>
     tab.run("(() => { const e = [...document.documentElement.children].find((e) => e.style.zIndex === '2147483647' && e.style.display === 'block'); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
+  // In the list of sizes under the button, from the middle of the button on.
+  const ROW = (n) => 74 + 29.5 * n;
+  await test("files of other sizes beside the one that plays", async () => {
+    const at = `http://films.localhost:${web.port}/beside`;
+    const t = await Tab.at(at);
+    const tab = await tabOf(at);
+    await until("the video", async () => (await ask({ do: "videos", tab })).length);
+    const url = at.replace("beside", "1080p.mp4");
+    const all = await ask({ do: "sizes", tab, kind: "file", url });
+    const short = (u) => u.split("/").pop();
+    assert.deepEqual(all.map((s) => [s.height, s.common, short(s.src)]), [[2160, false, "4k.webm"], [1080, true, "1080p.mp4"], [720, true, "720p.mp4"]]);
+    await t.close();
+  });
   await test("the round button keeps off other buttons, and can be moved", async () => {
     const at = `http://films.localhost:${web.port}/controls`;
     const open = async () => {
@@ -299,6 +312,8 @@ try {
       await until("Thrust has it", async () => inThrust(url), 30_000);
       await until("Chrome has let go", async () => !(await inChrome(url)));
       assert.ok(!existsSync(join(files, "holiday.zip")), "nobody may download it twice");
+      const item = await until("all of it", async () => inThrust(url)?.status === "Finished" && inThrust(url), 30_000);
+      rmSync(item.path);
     });
     await test("the button on a video saves the whole film", async () => {
       const film = await Tab.at(`http://films.localhost:${web.port}/watch`);
@@ -309,14 +324,20 @@ try {
       await nap(400);
       const [x, y] = await spot(film);
       await film.click(x, y);
+      await nap(1500);
       const url = `http://127.0.0.1:${web.port}/stream/master.m3u8`;
+      assert.ok(!inThrust(url), "nothing starts before the size is chosen");
+      await film.picture("video-sizes-stream");
+      await film.click(x, y + ROW(1));
       const item = await until("the film", async () => {
         const i = inThrust(url);
         return i?.status === "Finished" && i;
       }, 30_000);
-      assert.equal(item.name, "Old Film, part 1.mp4");
+      assert.match(item.name, /^Old Film, part 1( \(\d+\))?\.mp4$/);
+      assert.equal(item.quality, 108, "the second size was chosen");
       assert.ok(item.stream && item.size > 100_000 && existsSync(item.path), JSON.stringify(item));
       await film.picture("video-saved");
+      rmSync(item.path); // it lies in the real Downloads folder
       await film.close();
     });
     await test("a film without a link, with its sound", async () => {
@@ -330,16 +351,23 @@ try {
         await nap(400);
         const [x, y] = await spot(t);
         await t.click(x, y);
+        // Loose ends have one size, and begin at once.
+        if (film === "1a") {
+          await nap(1500);
+          await t.click(x, y + ROW(1));
+        }
         const item = await until(`the film of ${path}`, async () => {
           const f = join(profile, "thrust", "state.json");
           const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
           return all.find((i) => i.link.startsWith(`${page}#film-`) && i.status === "Finished");
         }, 30_000);
-        assert.match(item.name, /^Our holiday( \(1\))?\.mp4$/);
+        assert.equal(item.quality ?? null, film === "1a" ? 360 : null);
+        assert.match(item.name, /^Our holiday( \(\d+\))?\.mp4$/);
         const bytes = readFileSync(item.path);
         // One track for the picture and one for the sound.
         assert.equal(bytes.toString("latin1").split("mdhd").length - 1, 2, path);
         assert.ok(film === "3310" || item.link.endsWith(`#film-${film}`), item.link);
+        rmSync(item.path);
         await t.close();
       }
     });
@@ -354,6 +382,9 @@ try {
         }
         const [x, y] = await spot(t);
         await t.click(x, y);
+        await nap(400);
+        await t.picture("video-sizes");
+        return [x, y];
       };
       await until("the player", () => t.run("!!window.takes"));
       assert.deepEqual(await t.run("takes"), [true, true], "nothing changes before somebody asks");
@@ -363,45 +394,78 @@ try {
       assert.ok(!existsSync(join(profile, "thrust", "kept")), "nobody has pressed the button");
       await t.run("location.reload()");
       await nap(500);
-      await press();
-      await until("the page opens again for it", () => t.run("window.takes?.[0] === false"));
-      await nap(900);
+      const [x, y] = await press();
+      assert.equal(await t.run("document.querySelectorAll('iframe').length"), 0, "first it asks which size");
+      // Watching goes on, with everything as it was.
+      await t.run(`window.mine = 1; window.jumps = 0; v.volume = 0.5; v.muted = false; setTimeout(() => (window.heard = 0), 100); window.loop = setInterval(() => v.ended && v.play(), 50);
+        window.inside = []; window.look = setInterval(() => { const w = document.querySelector("iframe")?.contentWindow; if (w?.wishes) inside = [w.takes?.[0], w.wishes.join(), w.heard, w.v.muted, w.broken, w.adWasMovedTo]; }, 20)`);
+      await nap(200);
+      await t.click(x, y + ROW(1)); // 720p
+      await until("a second player that nobody sees", () => t.run("inside.length > 0"));
+      await nap(1500);
       await t.picture("video-kept");
+      assert.deepEqual(await t.run("[window.mine, v.muted, v.volume, wishes.length, takes[0]]"), [1, false, 0.5, 0, true], "the video people watch is left alone");
+      assert.equal(await t.run("heard"), 0, "nor did its sound change");
       const item = await until("the film", async () => {
         const f = join(profile, "thrust", "state.json");
         const all = existsSync(f) ? JSON.parse(readFileSync(f)).list.items : [];
         return all.find((i) => i.link.startsWith(page) && i.status === "Finished");
       }, 40_000);
-      assert.equal(item.name, "Films of the sea.mp4");
+      const saved = [item.path];
+      assert.match(item.name, /^Films of the sea( \(\d+\))?\.mp4$/);
       const bytes = readFileSync(item.path).toString("latin1");
       assert.equal(bytes.split("mdhd").length - 1, 2, "picture and sound");
-      const [broken, ad, quiet] = await t.run("[broken, adWasMovedTo, v.muted]");
+      const [webm, wishes, heard, , broken, ad] = await t.run("inside");
+      assert.deepEqual([webm, wishes, heard], [false, "hd720", 0]);
       assert.ok(broken === 2 && ad < 2, `broken ${broken}, the ad was at ${ad}`);
-      assert.equal(quiet, false, "its sound is on again");
+      await until("the second player is gone", () => t.run("!document.querySelector('iframe')"));
       assert.deepEqual(readdirSync(join(profile, "thrust", "kept")), [], "nothing is left behind");
       await t.close();
       // Thrust misses what did not arrive, and has it played again.
       const lossy = `http://played.localhost:${web.port}/lossy`;
       const second = await Tab.at(lossy);
       await until("the film", () => second.run("window.loaded > 0"));
-      assert.deepEqual(await ask({ do: "video", tab: await tabOf(lossy), kind: "played", url: lossy }), { say: "keep_start" });
+      await second.run(`setInterval(() => { const w = document.querySelector("iframe")?.contentWindow; if (w?.lost) lostInside = w.lost; }, 20)`);
+      assert.deepEqual(await ask({ do: "video", tab: await tabOf(lossy), kind: "played", url: lossy, size: "large" }), { say: "keep_start" });
       const other = await until("the second film", async () => {
         const all = JSON.parse(readFileSync(join(profile, "thrust", "state.json"))).list.items;
         return all.find((i) => i.link.startsWith(lossy) && i.status === "Finished");
       }, 40_000);
-      assert.equal(await second.run("lost"), 2);
+      assert.equal(await second.run("window.lostInside"), 2);
       const parts = (f) => readFileSync(f).toString("latin1").split("mdhd").length - 1;
       assert.ok(parts(other.path) === 2 && Math.abs(other.size - item.size) < 2000, `${other.size} and ${item.size}`);
       await second.close();
+      // Own files only: Thrust saves them in the real Downloads folder.
+      for (const f of [...saved, other.path]) rmSync(f);
       const locked = await Tab.at(`http://played.localhost:${web.port}/locked`);
       await until("the player", () => locked.run("window.broken > 0"));
       const tab = await tabOf(`http://played.localhost:${web.port}/locked`);
       const [row] = await ask({ do: "videos", tab });
       assert.deepEqual([row.kind, row.save], ["played", "Films of the sea"]);
+      assert.deepEqual((await ask({ do: "sizes", tab, kind: "played", url: row.url })).map((s) => s.height), [1080, 720, 480, 360], "only what plays everywhere");
       assert.deepEqual(await ask({ do: "video", tab, kind: "played", url: row.url }), { say: "keep_start" });
       await nap(3500);
       assert.deepEqual(readdirSync(join(profile, "thrust", "kept")), [], "what is protected is not kept");
       await locked.close();
+    });
+    await test("a page that cannot be opened twice says so, and goes on in its own place", async () => {
+      const page = `http://played.localhost:${web.port}/alone`;
+      const t = await Tab.at(page);
+      await until("the film", () => t.run("window.loaded > 0"));
+      await t.run("window.mine = 1");
+      assert.deepEqual(await ask({ do: "video", tab: await tabOf(page), kind: "played", url: page, size: "medium" }), { say: "keep_start" });
+      const sign = () => t.run("(() => { const e = [...document.documentElement.children].find((e) => e.style.bottom === '16px'); const r = e?.getBoundingClientRect(); return r && !document.querySelector('iframe') ? [r.right, r.y + r.height / 2] : null; })()");
+      const [right, y] = await until("the question", sign);
+      await t.picture("video-front");
+      assert.equal(await t.run("window.mine"), 1, "it does not load again without being asked");
+      await t.click(right - 40, y);
+      const item = await until("the film", async () => {
+        const all = JSON.parse(readFileSync(join(profile, "thrust", "state.json"))).list.items;
+        return all.find((i) => i.link.startsWith(page) && i.status === "Finished");
+      }, 40_000);
+      assert.equal(await t.run("window.mine ?? 0"), 0);
+      rmSync(item.path);
+      await t.close();
     });
     await test("a protected video is refused in plain words", async () => {
       const page = `http://films.localhost:${web.port}/watch-drm`;

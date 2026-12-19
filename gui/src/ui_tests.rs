@@ -1917,6 +1917,20 @@ fn a_streamed_film() {
         assert_eq!(d.app.settings.quality, Some(720));
         let id = d.add("other.m3u8");
         assert_eq!(d.item(id).quality, Some(720));
+        // Chosen in the browser, before it began: that counts more.
+        let url = "https://cdn.example.com/chosen.m3u8";
+        let ask = format!(r#"{{"do":"add","url":"{url}","quality":360}}"#);
+        let (reply, _answer) = Reply::new();
+        d.say(Msg::Bridge(serde_json::from_str(&ask).unwrap(), reply));
+        let chosen = d.app.list.with_link(url).unwrap();
+        assert_eq!(chosen.quality, Some(360));
+        let all = vec![thrust::Size {
+            height: 360,
+            common: true,
+        }];
+        let told = serde_json::to_string(&Answer::Sizes { all }).unwrap();
+        let line = r#"{"answer":"sizes","all":[{"height":360,"common":true}]}"#;
+        assert_eq!(told, line);
         // Protected: the browser hears it, and nothing stays in the list.
         let url = "https://cdn.example.com/drm.m3u8";
         let mut answer = says(&mut d, offer(url));

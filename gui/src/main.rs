@@ -374,6 +374,25 @@ fn view_of(app: &App, id: window::Id) -> view::El<'_> {
     small::window(app, id).unwrap_or_else(|| frame::window(app))
 }
 
+/// A browser asks before it offers a film. Not being able to say is no trouble:
+/// then it simply offers it.
+fn sizes_of(o: bridge::Offer, reply: Reply) -> Task<Msg> {
+    let opts = Options {
+        session: o.session(),
+        given: (!o.film.is_empty()).then_some(o.film),
+        ..Default::default()
+    };
+    Task::future(async move {
+        let look = thrust::sizes(&o.url, &opts);
+        let all = tokio::time::timeout(Duration::from_secs(10), look).await;
+        reply.send(match all {
+            Ok(Ok(all)) => Answer::Sizes { all },
+            _ => Answer::refused("no_sizes"),
+        });
+    })
+    .discard()
+}
+
 /// Run one download and report everything that happens to it.
 fn engine(id: u64, job: Job, opts: Options, stop: CancellationToken) -> Task<Msg> {
     let share = matches!(job, Job::Share(_));
@@ -894,7 +913,7 @@ impl App {
             i.title = name
                 .filter(|_| !o.name.trim().is_empty())
                 .or(i.title.take());
-            i.quality = i.quality.or(quality);
+            i.quality = o.quality.or(i.quality).or(quality);
             if !film.is_empty() {
                 i.film = Some(film);
             }
@@ -2008,6 +2027,7 @@ impl App {
                     }
                 }
                 Ask::Add(o) => return self.add_from_browser(o, reply),
+                Ask::Sizes(o) => return sizes_of(o, reply),
                 Ask::AddMany { items } => return self.add_many(items, reply),
                 Ask::Open { what } => {
                     let front = self.handle(Msg::Bridge(Ask::Show, reply));

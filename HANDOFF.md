@@ -321,8 +321,8 @@ browser first (18 December 2026, signed out).
   driven by a program, with or without Thrust. That was not worked around, so a whole
   film from YouTube has not been tried by a program; a person has to.
 - A page that nobody has looked at yet loads no video, so the tab has to be seen once.
-- Not built: going on with a half-kept film after its page was closed; choosing a
-  smaller size; showing the progress in Thrust's own window.
+- Not built: going on with a half-kept film after its page was closed; showing the
+  progress in Thrust's own window. (Its place and the sizes: see the seventeenth round.)
 
 ## Thirteenth round: the name Thrust
 - Until 18 December 2026 the working name was Wasl, which many delivery apps share.
@@ -380,6 +380,32 @@ browser first (18 December 2026, signed out).
 - **Click'n'Load** is a form to 127.0.0.1:9666. The extension reads it before it leaves the
   browser, so Thrust opens no port. The key script that comes along is read, never run.
 - **Not tried**: the real waiting pages and a real filecrypt folder. That needs a link.
+
+## Seventeenth round: the size first, and out of sight
+- **A second player.** A film without a file is now collected in a hidden frame of the same
+  page, so the video people watch does not load again, jump or go silent. Tried on YouTube:
+  the page inside itself works, its player for other sites does not (error 152). At
+  1280x720 the hidden frame made the browser's page process crash every time, at 480x270
+  never, so it is small; the size of the film does not depend on that.
+- The frame must leave no trace: it tells the site nothing of its silence, and does not let
+  it remember the size. A site that cannot be opened inside itself (`X-Frame-Options`) is
+  noticed at once, and Thrust asks whether it may use the page itself, as before.
+- **The size is asked before anything starts**, on every site. Thrust reads the list
+  (`thrust::sizes`, `Ask::Sizes`), so there is one opinion about what a list says; only
+  players like YouTube's and `<source size>` are asked in the page. It also says which sizes
+  play everywhere. An older Thrust does not know the question, and takes the best.
+- **Sound**: of loose files the best is taken now, not the first one. Players begin with
+  the weakest. YouTube sends AAC with 128 kbit/s also with small pictures; Facebook often
+  has only HE-AAC with about 70.
+- **The extension renews itself.** Browsers read a folder only when they start, so it
+  compares the manifest on the disk with its own 20 seconds after it woke up, and starts
+  again if nothing is going on. Thrust writes the manifest last. It works only with the
+  developer mode on, which loading from a folder needs anyway.
+- **One name, two downloads.** Two files of the same name that began in the same moment got
+  the same unfinished file: an error, or without resume both in one. `storage::claim` now
+  holds a name from the moment it is chosen. Two browsers tested at once showed it.
+- The tests with the real program saved films into the real Downloads folder and left them
+  there. They remove them now.
 
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other

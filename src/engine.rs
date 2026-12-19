@@ -619,10 +619,12 @@ pub(crate) async fn fresh(
     }
     opts.dir = opts.place(&name);
     std::fs::create_dir_all(&opts.dir)?;
-    let target = if opts.overwrite {
-        opts.dir.join(&name)
+    // The claim ends with the download.
+    let (target, _claim) = if opts.overwrite {
+        (opts.dir.join(&name), None)
     } else {
-        storage::free_name(&opts.dir, &name)
+        let (target, claim) = storage::claim(&opts.dir, &name);
+        (target, Some(claim))
     };
     if let Some(size) = o.meta.size {
         storage::check_space(&opts.dir, size)?;
@@ -2515,6 +2517,16 @@ struct Simple {
 impl Simple {
     async fn run(self, opened: Opened, first: Option<Bytes>) -> Result<Finished> {
         let part_path = storage::part_path(&self.target);
+        // Another Thrust may have begun this very file a moment ago.
+        if !self.opts.overwrite {
+            let mut new = std::fs::OpenOptions::new();
+            match new.write(true).create_new(true).open(&part_path) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(Error::AlreadyRunning);
+                }
+                r => drop(r?),
+            }
+        }
         let r = self.attempts(opened, first, &part_path).await;
         if r.is_err() {
             let _ = std::fs::remove_file(&part_path); // useless without resume

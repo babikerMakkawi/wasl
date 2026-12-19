@@ -49,12 +49,40 @@ function row(v) {
   li.append(words);
   const go = document.createElement("button");
   go.textContent = t("save");
-  go.onclick = async () => {
+  const send = async (one = {}) => {
     go.disabled = true;
     facts.textContent = t("sending");
-    const a = await chrome.runtime.sendMessage({ do: "video", tab: tab.id, url: v.url, kind: v.kind }).catch(() => null);
+    const { size, height, src } = one;
+    const what = { do: "video", tab: tab.id, url: v.url, kind: v.kind, size, src, quality: height };
+    const a = await chrome.runtime.sendMessage(what).catch(() => null);
     facts.textContent = t(a?.say ?? "video_failed");
     go.disabled = a?.say === "video_accepted" || a?.say === "keep_start";
+  };
+  // Which size? Asked before anything starts, if there is a choice.
+  go.onclick = async () => {
+    go.disabled = true;
+    facts.textContent = t("keep_look");
+    const all = (await chrome.runtime.sendMessage({ do: "sizes", tab: tab.id, url: v.url, kind: v.kind }).catch(() => [])) ?? [];
+    if (all.length < 2) return send();
+    const last = (await chrome.storage.local.get({ size: 0 })).size;
+    facts.textContent = t("keep_size");
+    go.remove();
+    const box = document.createElement("p");
+    for (const one of all) {
+      const b = document.createElement("button");
+      b.textContent = `${one.height}p`;
+      if (one.height === last) b.className = "last";
+      if (!one.common) b.title = t("size_rare");
+      b.classList.toggle("rare", !one.common);
+      b.onclick = () => {
+        chrome.storage.local.set({ size: one.height });
+        box.remove();
+        li.append(go);
+        send(one);
+      };
+      box.append(b);
+    }
+    words.append(box);
   };
   li.append(go);
   return li;
