@@ -153,7 +153,9 @@ impl App {
                 self.save()
             }
             Msg::Escape | Msg::FullScreen => self.float(Do::Back),
-            Msg::PlayPause | Msg::Skip(_) | Msg::Louder(_) | Msg::Float(_) => self.handle(m),
+            Msg::PlayPause | Msg::Skip(_) | Msg::Louder(_) | Msg::Float(_) | Msg::Dropped(_) => {
+                self.handle(m)
+            }
             Msg::Resized(s) => {
                 if s != self.float.size {
                     self.float.size = s;

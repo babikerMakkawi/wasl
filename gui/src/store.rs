@@ -49,6 +49,8 @@ pub struct Settings {
     /// Where the film was in its own window.
     pub float: crate::float::Place,
     pub subs: crate::caption::Wishes,
+    /// Where somebody stopped in films that are no downloads, the newest last.
+    pub stopped: Vec<(PathBuf, u32)>,
     pub ask: AskFirst,
     /// Streamed films: not higher than this many lines. None: the best.
     pub quality: Option<u32>,
@@ -83,6 +85,7 @@ impl Default for Settings {
             volume: 80,
             float: Default::default(),
             subs: Default::default(),
+            stopped: vec![],
             ask: AskFirst::default(),
             quality: None,
             small: true,

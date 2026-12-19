@@ -51,9 +51,15 @@ try {
   assert.equal(execFileSync("powershell", ["-NoProfile", "-Command", link]).toString().trim().toLowerCase(), app.toLowerCase());
   console.log("ok   the Start menu leads to it");
 
+  const command = spawnSync("reg", ["query", `${key}\\with\\shell\\open\\command`, "/ve"]).stdout.toString();
+  assert.ok(command.toLowerCase().includes(`"${app.toLowerCase()}" "%1"`), command);
+  for (const e of [".mkv", ".mp4", ".mp3"]) assert.equal(spawnSync("reg", ["query", `${key}\\with\\SupportedTypes`, "/v", e]).status, 0, e);
+  console.log("ok   Windows can offer it under Open with");
+
   await new Promise((r) => spawn(app, ["--uninstall", "--silent"], { env }).on("exit", r));
   await until("the end", () => running().length === 0);
   assert.ok(!existsSync(join(place, "app")) && !existsSync(join(place, "menu", "Thrust.lnk")) && !listed());
+  assert.notEqual(spawnSync("reg", ["query", `${key}\\with`]).status, 0, "nothing is offered any more");
   assert.ok(existsSync(join(home, "state.json")), "the list stays unless somebody says no");
   console.log("ok   removed: program, shortcut and entry are gone, the list is kept");
 } catch (e) {

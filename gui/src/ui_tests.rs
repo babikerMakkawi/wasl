@@ -1503,6 +1503,88 @@ fn plays(d: &mut Desk, t: &i18n::T, size: (u32, u32)) -> u64 {
 }
 
 #[test]
+fn any_film_of_this_computer() {
+    both(|mut d, t| {
+        d.app.width = 1250.0;
+        d.click(t.player);
+        assert!(d.shows(t.film_title) && d.shows(t.open_film));
+        for (template, name) in Template::ALL {
+            d.look(|l| l.template = template);
+            for wide in [1250.0, 760.0] {
+                d.app.width = wide;
+                assert!(d.shows(t.film_title) && d.shows(t.play), "{name} {wide}");
+                d.picture(&format!("open-{name}-{wide}"));
+            }
+        }
+        d.app.width = 1250.0;
+        let dir = d.dir.path().join("my films");
+        std::fs::create_dir(&dir).unwrap();
+        for n in ["Show s01e01.mkv", "Show s01e02.mkv", "Show s01e03.mkv"] {
+            std::fs::write(dir.join(n), "film").unwrap();
+        }
+        let srt = "1\n00:01:00,000 --> 00:01:05,000\nBeside it\n";
+        std::fs::write(dir.join("Show s01e02.srt"), srt).unwrap();
+        let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        // From the menu "Open with" of Windows.
+        d.say(Msg::OpenThese(vec![at("Show s01e02.mkv")]));
+        let name = |d: &Desk| d.app.player.as_ref().unwrap().name.clone();
+        assert_eq!(name(&d), "Show s01e02.mkv");
+        assert!(d.app.page == Page::Player && d.app.list.items.is_empty());
+        let play = |d: &mut Desk, at: f64, ended: bool| {
+            d.app.player.as_mut().unwrap().now = cinema::Now {
+                at,
+                length: 888.0,
+                playing: !ended,
+                ended,
+                ready: true,
+                picture: Some((1280, 720)),
+                sound: true,
+                ..Default::default()
+            };
+        };
+        play(&mut d, 62.0, false);
+        assert!(
+            d.shows("Beside it"),
+            "subtitles beside the film come by themselves"
+        );
+        d.picture("own");
+        // It stays when nothing is downloaded, and is remembered without being in the list.
+        d.say(Msg::Tick);
+        d.click(t.next);
+        assert_eq!(name(&d), "Show s01e03.mkv");
+        assert!(!d.shows(t.next) && d.shows(t.previous));
+        d.say(Msg::Other(-1));
+        let p = d.app.player.as_ref().unwrap();
+        assert_eq!((p.name.as_str(), p.from), ("Show s01e02.mkv", Some(62.0)));
+        play(&mut d, 62.0, false);
+        d.say(Msg::StopPlaying);
+        assert!(
+            d.app.player.is_none() && d.shows(t.open_film),
+            "ready for another one"
+        );
+        // Dropped, several at once: the first one plays.
+        d.say(Msg::Go(Page::Downloads));
+        d.say(Msg::Dropped(dir.join("Show s01e01.mkv")));
+        d.say(Msg::Dropped(dir.join("Show s01e03.mkv")));
+        assert_eq!(name(&d), "Show s01e01.mkv");
+        d.say(Msg::FilmPicked(Some(dir.join("gone.mkv"))));
+        assert!(d.shows(t.file_missing) && name(&d) == "Show s01e01.mkv");
+        // What was watched goes with the history.
+        assert!(!d.app.settings.stopped.is_empty());
+        d.say(Msg::ClearHistory);
+        assert!(d.app.settings.stopped.is_empty());
+        // A link from the page of the player is downloaded and watched.
+        d.say(Msg::StopPlaying);
+        d.say(Msg::FilmLink("hello".into()));
+        d.say(Msg::PlayLink);
+        assert!(d.shows(t.not_a_link) && d.app.list.items.is_empty());
+        d.say(Msg::FilmLink("https://example.com/film.mp4".into()));
+        d.say(Msg::PlayLink);
+        assert!(d.app.list.items.len() == 1 && d.app.film_link.is_empty());
+    });
+}
+
+#[test]
 fn the_film_in_a_window_of_its_own() {
     both(|mut d, t| {
         plays(&mut d, t, (1280, 720));

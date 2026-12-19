@@ -3,15 +3,22 @@
 
 use crate::caption::{self, Captions};
 use crate::cinema::{Film, Look, Now, Screen};
+use crate::field::field;
 use crate::list::{Item, Status};
 use crate::style::{self, Kind, SEMIBOLD, glyph, icon, line, start};
 use crate::view::{El, Kit, act, muted, shorten, wide};
 use crate::{App, Msg, float, tune};
-use iced::widget::{Shader, column, container, mouse_area, slider, space, stack, text};
+use iced::widget::{Shader, column, container, mouse_area, slider, space, stack, text, text_input};
 use iced::{Center, Color, Fill};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use thrust::play::From;
+
+/// Endings of films and songs, as in `style::file_type`.
+pub const MEDIA: [&str; 19] = [
+    "mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "mpg", "mpeg", "ts", "mp3", "flac",
+    "wav", "ogg", "opus", "m4a", "aac", "wma",
+];
 
 /// A film or song worth a "Play" button.
 pub fn is_media(name: &str) -> bool {
@@ -104,8 +111,83 @@ pub fn source(app: &App, i: &Item, file: usize) -> From {
     }
 }
 
+/// Not a download: any film or song of this computer, and what lies beside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Own {
+    pub all: Vec<PathBuf>,
+    pub at: usize,
+}
+
+impl Own {
+    /// The others in its folder are its series: films beside a film, songs beside a song.
+    pub fn new(path: &std::path::Path) -> Self {
+        let kind = |p: &std::path::Path| style::file_type(&p.to_string_lossy(), true).0;
+        let name = |p: &std::path::Path| {
+            let n = p.file_name().unwrap_or_default();
+            natural(&n.to_string_lossy())
+        };
+        let dir = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+        let all = dir.into_iter().flatten().flatten().take(20_000);
+        let mut all: Vec<PathBuf> = all
+            .map(|e| e.path())
+            .filter(|p| kind(p) == kind(path) && p.is_file())
+            .collect();
+        all.sort_by_key(|p| name(p));
+        let at = all.iter().position(|p| p == path).unwrap_or_else(|| {
+            all = vec![path.to_path_buf()];
+            0
+        });
+        Own { all, at }
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.all[self.at]
+    }
+
+    /// Does the next one go on with the same story? In a folder full of films it does not.
+    pub fn goes_on(&self) -> bool {
+        let title = |p: &PathBuf| {
+            let n = p.file_name().unwrap_or_default().to_string_lossy();
+            thrust::subs::Title::read(&n)
+        };
+        let Some(next) = self.all.get(self.at + 1) else {
+            return false;
+        };
+        let (a, b) = (title(&self.all[self.at]), title(next));
+        a.episode.is_some() && b.episode.is_some() && a.words.eq_ignore_ascii_case(&b.words)
+    }
+}
+
+/// No download has this number.
+const NOBODY: u64 = u64::MAX;
+
+/// Where the bytes are, of a download or of any other file.
+pub fn bytes(app: &App, p: &Player, file: usize) -> From {
+    match (&p.own, app.list.get(p.item)) {
+        (Some(o), _) => From::File(o.path().to_path_buf()),
+        (None, Some(i)) => source(app, i, file),
+        _ => From::Nowhere,
+    }
+}
+
+/// All parts of the series, and which of them is on.
+pub fn series(app: &App, p: &Player) -> (Vec<usize>, Option<usize>) {
+    let all: Vec<usize> = match &p.own {
+        Some(o) => (0..o.all.len()).collect(),
+        None => {
+            let all = app.list.get(p.item).map(media).unwrap_or_default();
+            all.into_iter().map(|m| m.0).collect()
+        }
+    };
+    let here = all.iter().position(|n| *n == p.file);
+    (all, here)
+}
+
 pub struct Player {
+    /// The number of the download.
     pub item: u64,
+    /// Or a file that is none.
+    pub own: Option<Own>,
     pub file: usize,
     pub name: String,
     pub size: u64,
@@ -135,6 +217,7 @@ impl Player {
     pub fn new(i: &Item, file: usize, name: String, size: u64) -> Self {
         Player {
             item: i.id,
+            own: None,
             file,
             name,
             size,
@@ -156,8 +239,44 @@ impl Player {
         }
     }
 
+    /// Any file of this computer. `from`: where somebody stopped the last time.
+    pub fn of_file(own: Own, size: u64, from: Option<f64>) -> Self {
+        let name = own.path().file_name().unwrap_or_default();
+        Player {
+            item: NOBODY,
+            file: own.at,
+            name: name.to_string_lossy().into_owned(),
+            size,
+            url: String::new(),
+            screen: None,
+            alone: false,
+            now: Now::default(),
+            full: false,
+            stirred: Instant::now(),
+            held: None,
+            from,
+            tracks: vec![],
+            track: None,
+            lines: vec![],
+            captions: Captions::default(),
+            look: Look::default(),
+            tune: false,
+            out: false,
+            own: Some(own),
+        }
+    }
+
     pub fn key(&self) -> String {
-        format!("{}-{}", self.item, self.file)
+        match &self.own {
+            // The same number in another folder is another film.
+            Some(o) => {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut h = DefaultHasher::new();
+                o.path().hash(&mut h);
+                format!("own-{:x}", h.finish())
+            }
+            None => format!("{}-{}", self.item, self.file),
+        }
     }
 
     /// In full screen the controls go away when the mouse rests.
@@ -332,7 +451,7 @@ fn other<'a>(k: Kit) -> El<'a> {
 pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let t = k.t;
     let Some(p) = &app.player else {
-        return space().into();
+        return empty(app, k);
     };
     let film: El<'a> = if p.out {
         container(float::away(k))
@@ -384,10 +503,12 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
         }
         return all.into();
     }
-    let name = shorten(&p.name, ((k.room - 260.0) / 8.4).max(16.0) as usize);
+    let name = shorten(&p.name, ((k.room - 400.0) / 8.4).max(16.0) as usize);
+    let (sign, go) = (icon::FOLDER_OPEN, Msg::PickFilm);
     let stop = act(k, Kind::Quiet, icon::X, t.stop, Msg::StopPlaying);
     let head = vec![
         wide(k, text(name).size(17).font(SEMIBOLD)),
+        act(k, Kind::Plain, sign, t.open_film, go).into(),
         other(k),
         stop.into(),
     ];
@@ -404,6 +525,40 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     .height(Fill)
     .width(Fill)
     .into()
+}
+
+/// Nothing plays: what can be opened here.
+fn empty<'a>(app: &'a App, k: Kit) -> El<'a> {
+    let t = k.t;
+    let link = text_input(t.film_link, &app.film_link)
+        .on_input(Msg::FilmLink)
+        .on_submit(Msg::PlayLink)
+        .padding([10, 14])
+        .size(14)
+        .style(style::input_style(k.p));
+    let go = act(k, Kind::Plain, icon::PLAY, t.play, Msg::PlayLink);
+    let link = line(
+        k.rtl,
+        vec![
+            container(field(k, &app.film_link, link)).width(Fill).into(),
+            go.into(),
+        ],
+    );
+    // Each line by itself, as Arabic text must not be centred together.
+    let muted = |s: &'static str| text(s).size(14).color(k.p.muted);
+    let all = column![
+        glyph(icon::VIDEO, 46.0).color(k.p.accent),
+        text(t.film_title).size(22).font(SEMIBOLD),
+        muted(t.film_about),
+        act(k, Kind::Main, icon::FOLDER_OPEN, t.open_film, Msg::PickFilm),
+        space().height(10),
+        container(link.spacing(8)).max_width(520),
+        muted(t.film_link_about),
+    ];
+    container(all.spacing(14).align_x(Center))
+        .center(Fill)
+        .padding(24)
+        .into()
 }
 
 fn controls<'a>(app: &'a App, k: Kit, p: &'a Player) -> El<'a> {
@@ -426,8 +581,7 @@ fn controls<'a>(app: &'a App, k: Kit, p: &'a Player) -> El<'a> {
     .spacing(12);
     let playing = p.now.playing;
     let mut left: Vec<El<'a>> = vec![];
-    let all = app.list.get(p.item).map(media).unwrap_or_default();
-    let here = all.iter().position(|m| m.0 == p.file);
+    let (all, here) = series(app, p);
     if here.is_some_and(|h| h > 0) {
         left.push(act(k, Kind::Quiet, icon::PLAY, t.previous, Msg::Other(-1)).into());
     }
@@ -533,6 +687,43 @@ mod tests {
         ] {
             assert!(read_subtitles(bad.as_bytes()).is_empty(), "{bad}");
         }
+    }
+
+    #[test]
+    fn every_ending_is_known() {
+        assert!(MEDIA.iter().all(|e| is_media(&format!("a.{e}"))));
+    }
+
+    #[test]
+    fn what_lies_beside_a_film() {
+        let d = tempfile::tempdir().unwrap();
+        let all = [
+            "Show s01e10.mkv",
+            "Show s01e2.mkv",
+            "Show s01e1.mkv",
+            "song.mp3",
+            "a.txt",
+        ];
+        for n in all {
+            std::fs::write(d.path().join(n), "x").unwrap();
+        }
+        let o = Own::new(&d.path().join("Show s01e2.mkv"));
+        let names: Vec<_> = o.all.iter().map(|p| p.file_name().unwrap()).collect();
+        assert_eq!(
+            names,
+            ["Show s01e1.mkv", "Show s01e2.mkv", "Show s01e10.mkv"]
+        );
+        assert!(o.at == 1 && o.goes_on());
+        assert!(
+            !Own::new(&d.path().join("Show s01e10.mkv")).goes_on(),
+            "the last one"
+        );
+        assert_eq!(Own::new(&d.path().join("song.mp3")).all.len(), 1);
+        // Two films that only share a folder do not follow each other.
+        std::fs::write(d.path().join("Zebra.mkv"), "x").unwrap();
+        assert!(!Own::new(&d.path().join("Show s01e10.mkv")).goes_on());
+        let gone = d.path().join("gone.mkv");
+        assert_eq!(Own::new(&gone).path(), gone);
     }
 
     #[test]

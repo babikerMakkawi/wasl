@@ -155,7 +155,7 @@ impl App {
     /// The film itself, if all of it is on this disk.
     fn film_file(&self) -> Option<PathBuf> {
         let p = self.player.as_ref()?;
-        match player::source(self, self.list.get(p.item)?, p.file) {
+        match player::bytes(self, p, p.file) {
             From::File(f) => Some(f),
             _ => None,
         }

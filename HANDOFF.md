@@ -566,6 +566,16 @@ browser first (18 December 2026, signed out).
   network (`torrent::from_outside`); an unfinished torrent belongs to us only if our own note says
   so; on names that many people share, like github.io, strict cookies do not go along.
 
+## Twenty-sixth round: any film, not only downloads
+- The owner could not open other films. Now there is always a page "Player". A file that is no
+  download is `Player::own` (`Own` in `player.rs`): it never goes into the list, its folder is its
+  series, and only episodes of one show follow each other by themselves.
+- Ways in: the button, a drop (the first of several plays), a path or link on the page, the command
+  line, and "Open with" in Windows. `install.rs` (`offer_it`) only offers Thrust there; what opens
+  films by a double click stays the person's choice.
+- Where somebody stopped is in `Settings::stopped`, at most 200, and goes with the history.
+- In the template Deep Field messages were seen on the page of the downloads only.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

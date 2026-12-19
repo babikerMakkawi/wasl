@@ -25,6 +25,8 @@ pub struct Place {
     menu: PathBuf,
     /// In the registry, below the person's own part of it.
     key: String,
+    /// There Windows looks for what it offers under "Open with".
+    with: String,
 }
 
 impl Place {
@@ -42,6 +44,7 @@ impl Place {
                 .ok_or_else(none)?
                 .join(r"Microsoft\Windows\Start Menu\Programs"),
             key: r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Thrust".into(),
+            with: r"Software\Classes\Applications\Thrust.exe".into(),
         })
     }
     fn inside(d: &Path) -> Place {
@@ -50,6 +53,7 @@ impl Place {
             dir: d.join("app"),
             menu: d.join("menu"),
             key: format!(r"Software\ThrustTest\{name}"),
+            with: format!(r"Software\ThrustTest\{name}\with"),
         }
     }
     fn exe(&self) -> PathBuf {
@@ -116,7 +120,23 @@ fn install(p: &Place, from: &Path) -> io::Result<()> {
     forget_old_ones(&p.dir);
     std::fs::create_dir_all(&p.menu)?;
     shortcut(&p.shortcut(), &p.exe())?;
-    list_it(p, program.len()).map_err(io::Error::other)
+    list_it(p, program.len()).map_err(io::Error::other)?;
+    offer_it(p).map_err(io::Error::other)
+}
+
+/// "Open with" for films and songs. What opens them by a double click stays as it is:
+/// that is the person's choice, in the same menu of Windows.
+fn offer_it(p: &Place) -> windows_registry::Result<()> {
+    let user = windows_registry::CURRENT_USER;
+    let k = user.create(&p.with)?;
+    k.set_string("FriendlyAppName", "Thrust")?;
+    let open = user.create(format!(r"{}\shell\open\command", p.with))?;
+    open.set_string("", format!("\"{}\" \"%1\"", p.exe().display()))?;
+    let types = user.create(format!(r"{}\SupportedTypes", p.with))?;
+    for e in crate::player::MEDIA {
+        types.set_string(format!(".{e}"), "")?;
+    }
+    Ok(())
 }
 
 /// An open Thrust saves everything and closes. If it would lose a download by that,
@@ -235,6 +255,7 @@ fn uninstall(home: &Path, silent: bool) {
 /// Everything that `install` has made, and nothing else.
 fn remove(p: &Place) {
     let _ = std::fs::remove_file(p.shortcut());
+    let _ = windows_registry::CURRENT_USER.remove_tree(&p.with);
     let _ = windows_registry::CURRENT_USER.remove_tree(&p.key);
     forget_old_ones(&p.dir);
     // A program cannot delete itself while it runs, but it can move out. Windows

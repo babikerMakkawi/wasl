@@ -55,6 +55,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   our page; `player.rs` is the page. A picture window of its own ended up behind
   ours, so do not go back to that. The pictures never leave the graphics card (`ring`); measure
   before changing that. `film.wgsl` places and colours them, `tune.rs` is the panel for it.
+- The player also opens files that are no downloads (`Own` in `player.rs`). Ask `player::bytes` and
+  `player::series` for the bytes and the neighbours, never the list alone.
 - `gui/src/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
   `src/subs.rs` the questions to OpenSubtitles.com. That site hears something only when the person
   wants it, and the key goes nowhere else.

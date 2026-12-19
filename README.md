@@ -78,6 +78,9 @@ fetched first; jump ahead and Thrust fetches that part next. It goes on where yo
 stopped last time, plays the next film of a series by itself, and shows subtitles
 that came with a torrent (SRT and WebVTT, also old Arabic files).
 
+- **Any film of this computer**: open it on the page "Player", drop it on the window, or choose
+  Thrust under "Open with" in Windows. What lies beside it in the folder can be reached with Previous and
+  Next. A link to a film can be pasted there too; it is downloaded while it plays.
 - **Small window**: the film in a window of its own that stays above all others. Pull it
   anywhere, make it larger at its edges. The key is P.
 - **Picture**: brightness, contrast, colours, sharpness, filters, zoom, turning, shape. The file

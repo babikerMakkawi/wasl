@@ -388,6 +388,13 @@ fn deep_field<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
             );
     }
     main = with_page(app, k, main);
+    // There is no line at the bottom here, and every page may have something to say.
+    let said = app.notice.as_ref().filter(|_| app.page != Page::Downloads);
+    let said = said.map(|(_, s)| {
+        container(text(s).size(13).font(MEDIUM))
+            .padding([6, 14])
+            .style(style::boxed(k.p.card, k.p.border, 12.0))
+    });
     let dock = container(line(k.rtl, vec![logo(app, k), nav(app, k, false)]).spacing(14))
         .padding([7, 14])
         .style(style::boxed(k.p.card, k.p.border, k.p.round + 8.0));
@@ -397,8 +404,10 @@ fn deep_field<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
             .max_width(980.0 + 48.0)
             .padding(24)
             .height(Fill),
-        container(dock).padding(iced::Padding::ZERO.bottom(14)),
     ]
+    .push(said)
+    .push(container(dock).padding(iced::Padding::ZERO.bottom(14)))
+    .spacing(8)
     .align_x(Center)
     .width(Fill)
     .into()
@@ -455,9 +464,11 @@ fn pages(app: &App, k: Kit) -> Vec<(Page, char, &'static str)> {
         (Page::History, icon::CLOCK, k.t.history),
         (Page::Settings, icon::SETTINGS, k.t.settings),
     ];
-    if app.player.is_some() {
-        all.insert(1, (Page::Player, icon::PLAY, k.t.now_playing));
-    }
+    let name = match app.player {
+        Some(_) => k.t.now_playing,
+        None => k.t.player,
+    };
+    all.insert(1, (Page::Player, icon::PLAY, name));
     all
 }
 

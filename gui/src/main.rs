@@ -157,6 +157,11 @@ pub enum Msg {
     Again(String),
     ClearHistory,
     PickTorrent,
+    /// Choose a film or song of this computer.
+    PickFilm,
+    FilmPicked(Option<PathBuf>),
+    FilmLink(String),
+    PlayLink,
     /// Magnet links and torrent files, from a start, a drop or the dialog.
     OpenThese(Vec<String>),
     TakeMagnets,
@@ -320,6 +325,10 @@ pub struct App {
     pub player: Option<Player>,
     /// Play this download as soon as it has something to show.
     watch_soon: Option<u64>,
+    /// A link that is typed on the page of the player.
+    pub film_link: String,
+    /// When a film was dropped on the window.
+    dropped: Option<std::time::Instant>,
     /// Magnet links anywhere in Windows open here.
     pub magnets: bool,
     pub logo: iced::widget::image::Handle,
@@ -592,6 +601,8 @@ impl App {
             theatre: None,
             player: None,
             watch_soon: None,
+            film_link: String::new(),
+            dropped: None,
             list,
             settings,
             home,
@@ -796,6 +807,13 @@ impl App {
         let watch = all.first().is_some_and(|a| a == "--play");
         if watch {
             all.remove(0);
+        }
+        // One film of this computer: "Open with", or a drop.
+        if let [one] = all.as_slice()
+            && player::is_media(one)
+            && std::path::Path::new(one).is_file()
+        {
+            return self.play_file(PathBuf::from(one));
         }
         let mut links = vec![];
         for one in &all {
@@ -1089,7 +1107,6 @@ impl App {
     // --------------------------------------------------------- the player
 
     fn play(&mut self, id: u64, file: Option<usize>) -> Task<Msg> {
-        let t = i18n::t(self.settings.lang);
         self.stop_playing();
         let Some(i) = self.list.get(id) else {
             return Task::none();
@@ -1103,8 +1120,30 @@ impl App {
         let Some((file, name, size)) = pick else {
             return Task::none();
         };
-        let mut p = Player::new(i, file, name, size);
-        let from = player::source(self, i, file);
+        let p = Player::new(i, file, name, size);
+        // A paused one goes on; otherwise there would be nothing to see.
+        if matches!(i.status, Status::Paused | Status::Queued) {
+            self.list.start_now(id);
+        }
+        self.begin(p)
+    }
+
+    /// Any film or song of this computer. It does not go into the list.
+    fn play_file(&mut self, path: PathBuf) -> Task<Msg> {
+        let t = i18n::t(self.settings.lang);
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        if size == 0 || !path.is_file() {
+            return self.say(t.file_missing);
+        }
+        self.stop_playing();
+        let old = self.settings.stopped.iter().find(|s| s.0 == path);
+        let from = old.map(|s| s.1 as f64);
+        self.begin(Player::of_file(player::Own::new(&path), size, from))
+    }
+
+    fn begin(&mut self, mut p: Player) -> Task<Msg> {
+        let t = i18n::t(self.settings.lang);
+        let from = player::bytes(self, &p, p.file);
         let mut tasks = vec![];
         if self.theatre.is_none() {
             let Ok(th) = Theatre::new() else {
@@ -1116,10 +1155,6 @@ impl App {
         }
         let theatre = self.theatre.clone().expect("made above");
         p.url = theatre.open(&p.key(), &p.name, p.size, from);
-        // A paused one goes on; otherwise there would be nothing to see.
-        if matches!(i.status, Status::Paused | Status::Queued) {
-            self.list.start_now(id);
-        }
         if !cfg!(test) {
             match cinema::Screen::open(&p.url) {
                 Ok(s) => {
@@ -1149,13 +1184,17 @@ impl App {
     }
 
     /// Another one of the same series: the same window, and the same look.
-    fn play_also(&mut self, id: u64, n: usize) -> Task<Msg> {
-        let old = self
-            .player
-            .as_ref()
-            .map(|p| (p.full, p.out, p.tune, p.look));
+    fn play_also(&mut self, n: usize) -> Task<Msg> {
+        let Some(p) = &self.player else {
+            return Task::none();
+        };
+        let old = Some((p.full, p.out, p.tune, p.look));
         let page = self.page;
-        let go = self.play(id, Some(n));
+        let go = match p.own.as_ref().map(|o| o.all.get(n).cloned()) {
+            Some(Some(path)) => self.play_file(path),
+            Some(None) => return Task::none(),
+            None => self.play(p.item, Some(n)),
+        };
         if let (Some(p), Some(o)) = (&mut self.player, old) {
             (p.full, p.out, p.tune, p.look) = o;
             if p.out {
@@ -1174,7 +1213,7 @@ impl App {
                 t.close(&format!("{}-{n}", p.item));
             }
         }
-        if self.page == Page::Player {
+        if self.page == Page::Player && p.own.is_none() {
             self.page = Page::Downloads;
         }
     }
@@ -1186,8 +1225,18 @@ impl App {
         };
         let (at, length) = (p.now.at, p.now.length);
         let (id, file) = (p.item, p.file);
-        if let Some(i) = self.list.get_mut(id) {
-            if at > 30.0 && at < length - 60.0 {
+        let half = at > 30.0 && at < length - 60.0;
+        if let Some(own) = &p.own {
+            let path = own.path().to_path_buf();
+            let all = &mut self.settings.stopped;
+            all.retain(|s| s.0 != path);
+            if half {
+                all.push((path, at as u32));
+            }
+            let many = all.len().saturating_sub(200);
+            all.drain(..many);
+        } else if let Some(i) = self.list.get_mut(id) {
+            if half {
                 i.watched.insert(file, at as u32);
             } else {
                 i.watched.remove(&file);
@@ -1198,16 +1247,19 @@ impl App {
     /// Tell the player where its bytes are now.
     fn feed_player(&mut self) {
         let Some(p) = &self.player else { return };
-        let Some(i) = self.list.get(p.item) else {
-            self.stop_playing(); // it was deleted
-            return;
-        };
-        if let Some(t) = &self.theatre {
-            t.change(&p.key(), player::source(self, i, p.file));
-            for (n, _, _) in &p.tracks {
-                t.change(&format!("{}-{n}", p.item), player::source(self, i, *n));
+        if p.own.is_none() {
+            let Some(i) = self.list.get(p.item) else {
+                self.stop_playing(); // it was deleted
+                return;
+            };
+            if let Some(t) = &self.theatre {
+                t.change(&p.key(), player::source(self, i, p.file));
+                for (n, _, _) in &p.tracks {
+                    t.change(&format!("{}-{n}", p.item), player::source(self, i, *n));
+                }
             }
         }
+        let Some(p) = &self.player else { return };
         if !self.watching()
             && let Some(s) = &p.screen
         {
@@ -1232,20 +1284,18 @@ impl App {
             return Task::none();
         }
         // The next one of the series by itself, then back to the list.
-        let next = self.neighbour(1);
-        let id = self.player.as_ref().map(|p| p.item);
-        match (id, next) {
-            (Some(id), Some(n)) => self.play_also(id, n),
+        let own = self.player.as_ref().and_then(|p| p.own.as_ref());
+        match self.neighbour(1) {
+            Some(n) if own.is_none_or(|o| o.goes_on()) => self.play_also(n),
             _ => Task::none(),
         }
     }
 
     fn neighbour(&self, step: i32) -> Option<usize> {
         let p = self.player.as_ref()?;
-        let all = player::media(self.list.get(p.item)?);
-        let here = all.iter().position(|m| m.0 == p.file)? as i32;
-        let n = usize::try_from(here + step).ok()?;
-        all.get(n).map(|m| m.0)
+        let (all, here) = player::series(self, p);
+        let n = usize::try_from(here? as i32 + step).ok()?;
+        all.get(n).copied()
     }
 
     fn full_screen(&mut self, on: bool) -> Task<Msg> {
@@ -1708,6 +1758,9 @@ impl App {
             Msg::ClearHistory => {
                 self.history.clear();
                 let _ = store::save_history(&self.home, &mut self.history);
+                // What was watched is history too.
+                self.settings.stopped.clear();
+                return self.save();
             }
             Msg::LookFor(s) => self.look.text = s,
             Msg::Look => {
@@ -1875,9 +1928,35 @@ impl App {
             }
 
             Msg::Play(id, file) => return self.play(id, file),
+            Msg::PickFilm => {
+                return Task::future(async move {
+                    let picked = rfd::AsyncFileDialog::new()
+                        .add_filter(t.films_and_songs, &player::MEDIA)
+                        .add_filter(t.any_file, &["*"])
+                        .pick_file()
+                        .await;
+                    Msg::FilmPicked(picked.map(|f| f.path().to_path_buf()))
+                });
+            }
+            Msg::FilmPicked(None) => {}
+            Msg::FilmPicked(Some(p)) => return self.play_file(p),
+            Msg::FilmLink(s) => self.film_link = s,
+            Msg::PlayLink => {
+                let link = self.film_link.trim().trim_matches('"').to_string();
+                let file = PathBuf::from(&link);
+                if file.is_absolute() && file.is_file() {
+                    self.film_link.clear();
+                    return self.play_file(file);
+                }
+                if list::only_links(&link).is_empty() {
+                    return self.say(t.not_a_link);
+                }
+                self.film_link.clear();
+                return self.open_these(vec!["--play".into(), link]);
+            }
             Msg::Other(step) => {
-                if let (Some(n), Some(p)) = (self.neighbour(step), &self.player) {
-                    return self.play_also(p.item, n);
+                if let Some(n) = self.neighbour(step) {
+                    return self.play_also(n);
                 }
             }
             Msg::Beat => {
@@ -2113,8 +2192,17 @@ impl App {
                 if caption::is_one(&p) && self.page == Page::Player && self.player.is_some() {
                     return self.captions(caption::Do::Files(vec![p]));
                 }
-                if thrust::filename::extension(&p.to_string_lossy()) == "torrent" {
-                    return self.open_these(vec![p.to_string_lossy().into_owned()]);
+                let name = p.to_string_lossy().into_owned();
+                if thrust::filename::extension(&name) == "torrent" || player::is_media(&name) {
+                    // Several at once come one by one; the first of them plays.
+                    let just = self
+                        .dropped
+                        .is_some_and(|d| d.elapsed() < Duration::from_secs(1));
+                    if just && player::is_media(&name) {
+                        return Task::none();
+                    }
+                    self.dropped = player::is_media(&name).then(std::time::Instant::now);
+                    return self.open_these(vec![name]);
                 }
                 // A text file with links, or a Windows "internet shortcut".
                 let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= 1 << 20);
