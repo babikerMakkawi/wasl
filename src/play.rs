@@ -126,6 +126,27 @@ impl Theatre {
         Ok(all)
     }
 
+    /// Some bytes of it, as soon as they are here. They are fetched first.
+    pub async fn part(&self, key: &str, at: u64, size: u64) -> std::io::Result<Vec<u8>> {
+        let show = self.shows.lock().unwrap().get(key).cloned();
+        let show = show
+            .filter(|s| at + size <= s.size)
+            .ok_or(ErrorKind::NotFound)?;
+        let closed = show.closed.clone();
+        let mut r = self.reader(show);
+        let mut all: Vec<u8> = vec![];
+        while (all.len() as u64) < size {
+            let rest = (size - all.len() as u64).min(CHUNK as u64) as usize;
+            let more = tokio::select! {
+                _ = closed.cancelled() => return Err(ErrorKind::NotFound.into()),
+                b = r.next(at + all.len() as u64, rest) => b,
+            };
+            all.extend(more);
+        }
+        all.truncate(size as usize);
+        Ok(all)
+    }
+
     fn reader(&self, show: Arc<Show>) -> Reader {
         Reader {
             show,

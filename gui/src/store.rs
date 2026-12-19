@@ -46,6 +46,9 @@ pub struct Settings {
     pub search: crate::search::Sources,
     /// Of the player, 0 to 100.
     pub volume: u8,
+    /// Where the film was in its own window.
+    pub float: crate::float::Place,
+    pub subs: crate::caption::Wishes,
     pub ask: AskFirst,
     /// Streamed films: not higher than this many lines. None: the best.
     pub quality: Option<u32>,
@@ -78,6 +81,8 @@ impl Default for Settings {
             open_port: false,
             search: Default::default(),
             volume: 80,
+            float: Default::default(),
+            subs: Default::default(),
             ask: AskFirst::default(),
             quality: None,
             small: true,

@@ -32,12 +32,21 @@ export function linksOf(item, posted) {
   return [...new Set(all)];
 }
 
+// Here everybody has a site of their own under one name.
+const SHARED = /^(github|gitlab|codeberg|web|pages|vercel|netlify|herokuapp|blogspot|wordpress|weebly|wixsite|neocities|glitch|onrender|firebaseapp|workers|cloudfront|amazonaws|azurewebsites|myshopify|tumblr|surge)\.[a-z]+$/;
+/** Is a page of `from` at home at `url`, as a browser sees it? When in doubt: no. */
+function sameSite(url, from) {
+  const [a, b] = [hostOf(url), hostOf(from)];
+  if (!a || !b || url.split(":")[0].toLowerCase() !== from.split(":")[0].toLowerCase()) return false;
+  return a === b || (siteOf(a) === siteOf(b) && !SHARED.test(siteOf(a)));
+}
+
 /** Cookies as a header, for a download that began on the page `from`. Those bound to
  *  another top-level site are not sent, and neither are strict ones unless the page is of
  *  the same site: a browser holds them back too. If the site then says no, the browser goes
  *  on with its own download. */
 export function cookieHeader(cookies, url, from) {
-  const own = !!from && siteOf(hostOf(url)) === siteOf(hostOf(from));
+  const own = sameSite(url, from ?? "");
   return cookies
     .filter((c) => !c.partitionKey && (own || c.sameSite !== "strict"))
     .map((c) => `${c.name}=${c.value}`)

@@ -102,6 +102,46 @@ impl Client {
         Ok(Client { http })
     }
 
+    /// POST a small JSON text, and read the whole small answer, whatever its number is.
+    /// No redirects: what is sent belongs to this site only.
+    pub async fn post(
+        &self,
+        url: &Url,
+        session: &Session,
+        body: String,
+        wait: Duration,
+        most: usize,
+    ) -> Result<(u16, Vec<u8>)> {
+        let late = || Error::Unreachable("the server did not answer in time".into());
+        let mut r = self
+            .http
+            .post(url.clone())
+            .header(h::ACCEPT, "application/json")
+            .header(h::CONTENT_TYPE, "application/json")
+            .body(body);
+        if let Some(ua) = &session.user_agent {
+            r = r.header(h::USER_AGENT, ua);
+        }
+        for (k, v) in &session.headers {
+            r = r.header(k, v);
+        }
+        let lost = |e: reqwest::Error| Error::Unreachable(explain(&e));
+        let r = tokio::time::timeout(wait, r.send()).await;
+        let mut r = r.map_err(|_| late())?.map_err(lost)?;
+        let mut all = vec![];
+        while let Some(b) = tokio::time::timeout(wait, r.chunk())
+            .await
+            .map_err(|_| late())?
+            .map_err(lost)?
+        {
+            all.extend_from_slice(&b);
+            if all.len() > most {
+                return Err(Error::BadServer("the answer is far too long".into()));
+            }
+        }
+        Ok((r.status().as_u16(), all))
+    }
+
     /// GET `url`, following redirects. `range` is [start, end) with an open end.
     pub async fn get(
         &self,
@@ -155,6 +195,12 @@ impl Client {
                 if let Some(l) = text(&resp, h::LOCATION)
                     && crate::torrent::hash_of(&l).is_some()
                 {
+                    let near = !is_public(&at);
+                    let l = if near {
+                        l
+                    } else {
+                        crate::torrent::from_outside(&l)
+                    };
                     return Err(Trouble::Fatal(Error::IsMagnet(l)));
                 }
                 let to = text(&resp, h::LOCATION)

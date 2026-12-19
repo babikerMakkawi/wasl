@@ -17,6 +17,7 @@ pub mod search;
 pub mod sources;
 pub mod storage;
 mod stream;
+pub mod subs;
 pub mod torrent;
 pub mod ts;
 pub mod tuner;

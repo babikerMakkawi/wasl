@@ -78,6 +78,14 @@ fetched first; jump ahead and Thrust fetches that part next. It goes on where yo
 stopped last time, plays the next film of a series by itself, and shows subtitles
 that came with a torrent (SRT and WebVTT, also old Arabic files).
 
+- **Small window**: the film in a window of its own that stays above all others. Pull it
+  anywhere, make it larger at its edges. The key is P.
+- **Picture**: brightness, contrast, colours, sharpness, filters, zoom, turning, shape. The file
+  itself is never changed.
+- **Subtitles**: from the torrent, from a file beside the film, from a file you open or drop, or
+  from OpenSubtitles.com. That site wants a key, which is free there; it hears the name and the
+  fingerprint of the film, and only when you search. Timing and size can be changed.
+
 On Windows the player uses Windows' own engine, so nothing has to be installed.
 It plays MP4, MKV, MP3 and more. If Windows lacks a format, "Open in another
 player" hands the file to VLC or a similar player, even unfinished.
@@ -241,6 +249,8 @@ its list, with the links, in `%APPDATA%\Thrust` until you remove them from it.
 | `gui/src/many.rs` | Tick boxes, the bar for many, and the menu of a download |
 | `gui/src/pop.rs`, `field.rs` | The menus behind the right mouse button: above the page, and in text boxes |
 | `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
+| `gui/src/float.rs`, `gui/src/tune.rs`, `gui/src/caption.rs` | The film in its small window; how it looks; subtitles |
+| `src/subs.rs` | Asks OpenSubtitles.com |
 | `src/webseed.rs` | Torrent pieces from web servers |
 | `src/search.rs` | Search sources: what they are asked and what they answer |
 | `gui/src/main.rs` | What the window does |

@@ -56,7 +56,10 @@ test("strict cookies go along only if the page is of the same site", () => {
   ];
   const from = (page) => cookieHeader(c, "https://files.a.com/x.zip", page);
   assert.equal(from("https://www.a.com/list"), "login=1; lang=2");
-  for (const page of ["https://b.com/", "https://a.com.b.com/", "", undefined, "nonsense"]) assert.equal(from(page), "lang=2");
+  for (const page of ["https://b.com/", "https://a.com.b.com/", "http://files.a.com/", "", undefined, "nonsense"]) assert.equal(from(page), "lang=2");
+  // Two people who each have a site there.
+  assert.equal(cookieHeader(c, "https://one.github.io/x.zip", "https://two.github.io/"), "lang=2");
+  assert.equal(cookieHeader(c, "https://one.github.io/x.zip", "https://one.github.io/"), "login=1; lang=2");
 });
 
 /** A browser that writes down what happens to its download. */

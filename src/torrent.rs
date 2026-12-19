@@ -120,6 +120,25 @@ impl Magnet {
     }
 }
 
+/// A magnet link as a page or a person gives it, without addresses in this network:
+/// whoever wrote it must not make us ask a router for something. `adopt` keeps them, as
+/// there the person has given the address of the torrent file.
+pub fn from_outside(link: &str) -> String {
+    let Some((head, query)) = link.split_once('?').filter(|_| is_magnet(link)) else {
+        return link.to_string();
+    };
+    let near = |pair: &str| {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let v = percent_encoding::percent_decode_str(v).decode_utf8_lossy();
+        // A key may have a number: "xs.1".
+        let k = k.split('.').next().unwrap_or("").to_ascii_lowercase();
+        matches!(k.as_str(), "xs" | "as" | "ws")
+            && !url::Url::parse(&v).is_ok_and(|u| net::is_public(&u))
+    };
+    let rest: Vec<&str> = query.split('&').filter(|p| !near(p)).collect();
+    format!("{head}?{}", rest.join("&"))
+}
+
 /// A magnet link from its parts. `source`: the address of the torrent file, or
 /// nothing. None: that is no fingerprint.
 pub fn magnet(hash: &str, name: &str, source: &str) -> Option<String> {
@@ -1177,12 +1196,15 @@ fn place(
 ) -> Result<(PathBuf, Claim)> {
     let note = all.file(&plan.hash, "place");
     let others = all.places_but(&plan.hash);
-    let before = job.target.clone();
-    let before = before.or_else(|| std::fs::read_to_string(&note).ok().map(PathBuf::from));
+    let noted = std::fs::read_to_string(&note).ok().map(PathBuf::from);
+    let before = job.target.clone().or_else(|| noted.clone());
     let (target, claim) = 'found: {
         if let Some(t) = before {
-            // With a journal beside it, it belongs to a download from the web.
+            // Ours is what our own note names. With a journal beside it, it belongs to a
+            // download from the web.
+            let ours = job.more || noted.is_some_and(|n| storage::key(&n) == storage::key(&t));
             let begun = storage::part_path(&t).exists() && !storage::journal_path(&t).exists();
+            let begun = begun && ours;
             if (begun || (job.more && t.exists()))
                 && !others.contains(&storage::key(&t))
                 && let Some(claim) = storage::claim_again(&t)
@@ -1568,6 +1590,26 @@ mod tests {
         std::fs::remove_file(part.join("a/mine.txt")).unwrap();
         wipe(&part, &files);
         assert!(!part.exists());
+    }
+
+    #[test]
+    fn links_from_outside_lead_to_no_router() {
+        let hash = "a".repeat(40);
+        let at = |rest: &str| from_outside(&format!("magnet:?xt=urn:btih:{hash}{rest}"));
+        let same = "&dn=A%20B&tr=http%3A%2F%2F10.0.0.1%2Fa&xs=https%3A%2F%2Fx.org%2Fa.torrent";
+        assert!(at(same).ends_with(same));
+        for bad in [
+            "&xs=http%3A%2F%2F192.168.1.1%2Freboot",
+            "&XS=http://192.168.1.1/",
+            "&ws.1=http%3A%2F%2Flocalhost%3A9%2F&as=http://router/",
+            "&ws=http://[::1]/",
+        ] {
+            assert_eq!(at(&format!("{bad}&dn=x")), at("&dn=x"), "{bad}");
+        }
+        assert_eq!(
+            from_outside("http://nas/a?xs=http://nas/"),
+            "http://nas/a?xs=http://nas/"
+        );
     }
 
     /// A piece is being written in the moment when its file is chosen after all.

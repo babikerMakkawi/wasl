@@ -385,7 +385,7 @@ fn moving(app: &App) -> Vec<u64> {
     all.map(|i| i.id).collect()
 }
 
-fn kit(app: &App, width: f32) -> Kit {
+pub fn kit(app: &App, width: f32) -> Kit {
     Kit {
         p: app.pal,
         t: i18n::t(app.settings.lang),

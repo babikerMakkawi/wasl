@@ -24,6 +24,8 @@ pub enum Of {
     Main,
     Ask,
     Mini,
+    /// The film, see `float.rs`.
+    Float,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,12 +45,14 @@ impl App {
                 Of::Main => self.handle(Msg::AskClose),
                 Of::Ask => self.small(Do::No),
                 Of::Mini => self.small(Do::Shut),
+                Of::Float => self.in_float(Msg::AskClose),
             };
         }
         let id = match of {
             Of::Main => self.window,
             Of::Ask => self.small.ask.id,
             Of::Mini => self.small.mini.id,
+            Of::Float => self.float.id,
         };
         let Some(id) = id else { return Task::none() };
         match what {
@@ -57,6 +61,7 @@ impl App {
             Press::Min => window::minimize(id, true),
             Press::Max if of == Of::Main => window::toggle_maximize(id),
             Press::Edge(d) if of == Of::Main && !self.maximized => window::drag_resize(id, d),
+            Press::Edge(d) if of == Of::Float => window::drag_resize(id, d),
             _ => Task::none(),
         }
     }
@@ -81,7 +86,7 @@ pub fn under<'a>(
     if of != Of::Main || app.maximized {
         return all.into();
     }
-    stack![all, edges()].into()
+    stack![all, edges(of)].into()
 }
 
 fn bar<'a>(app: &'a App, k: Kit, of: Of, title: &'a str) -> El<'a> {
@@ -182,7 +187,7 @@ fn calm<'a>(k: Kit, what: impl Into<El<'a>>, air: [u16; 2]) -> El<'a> {
 }
 
 /// Thin invisible handles around the window.
-fn edges<'a>() -> El<'a> {
+pub fn edges<'a>(of: Of) -> El<'a> {
     let hold = |w: iced::Length, h: iced::Length, d: Direction| -> El<'a> {
         let hand = match d {
             Direction::North | Direction::South => Interaction::ResizingVertically,
@@ -192,7 +197,7 @@ fn edges<'a>() -> El<'a> {
         };
         mouse_area(space().width(w).height(h))
             .interaction(hand)
-            .on_press(Msg::Bar(Of::Main, Press::Edge(d)))
+            .on_press(Msg::Bar(of, Press::Edge(d)))
             .into()
     };
     let e = iced::Length::Fixed(EDGE);

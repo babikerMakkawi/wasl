@@ -1,12 +1,13 @@
 //! The player page: what plays, its controls and its subtitles. Picture and
 //! sound come from `cinema.rs`, the bytes from `thrust::play`.
 
-use crate::cinema::{Film, Now, Screen};
+use crate::caption::{self, Captions};
+use crate::cinema::{Film, Look, Now, Screen};
 use crate::list::{Item, Status};
-use crate::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
+use crate::style::{self, Kind, SEMIBOLD, glyph, icon, line, start};
 use crate::view::{El, Kit, act, muted, shorten, wide};
-use crate::{App, Msg};
-use iced::widget::{Shader, button, column, container, mouse_area, slider, space, stack, text};
+use crate::{App, Msg, float, tune};
+use iced::widget::{Shader, column, container, mouse_area, slider, space, stack, text};
 use iced::{Center, Color, Fill};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -122,6 +123,12 @@ pub struct Player {
     pub tracks: Vec<(usize, String, u64)>,
     pub track: Option<usize>,
     pub lines: Vec<Line>,
+    pub captions: Captions,
+    pub look: Look,
+    /// The panel for it is open.
+    pub tune: bool,
+    /// It plays in the small window, see `float.rs`.
+    pub out: bool,
 }
 
 impl Player {
@@ -142,6 +149,10 @@ impl Player {
             tracks: subtitles(i),
             track: None,
             lines: vec![],
+            captions: Captions::default(),
+            look: Look::default(),
+            tune: false,
+            out: false,
         }
     }
 
@@ -155,7 +166,7 @@ impl Player {
     }
 
     fn caption(&self) -> &str {
-        let at = self.now.at;
+        let at = self.now.at - self.captions.delay;
         let n = self.lines.partition_point(|l| l.from <= at);
         let l = self.lines[..n].iter().rev().take(4).find(|l| at < l.to);
         l.map_or("", |l| &l.text)
@@ -243,11 +254,10 @@ pub fn clock(secs: f64) -> String {
     }
 }
 
-pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
+/// Picture, subtitles, and what there is to say about them. `size`: of the subtitles,
+/// `below`: the room under them.
+pub fn stage<'a>(k: Kit, p: &'a Player, size: f32, below: f32, round: f32) -> El<'a> {
     let t = k.t;
-    let Some(p) = &app.player else {
-        return space().into();
-    };
     let words = |s: &'static str, about: Option<&'static str>| -> El<'a> {
         let mut c = column![text(s).size(18).font(SEMIBOLD)]
             .spacing(8)
@@ -257,19 +267,10 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
         }
         c.into()
     };
-    let other = || {
-        act(
-            k,
-            Kind::Plain,
-            icon::EXTERNAL,
-            t.other_player,
-            Msg::Elsewhere,
-        )
-    };
     let failed = p.alone || p.now.failed;
     let inside: El<'a> = if failed {
         let w = words(t.cannot_play, Some(t.cannot_about));
-        column![w, other()].spacing(16).align_x(Center).into()
+        column![w, other(k)].spacing(16).align_x(Center).into()
     } else if !p.now.ready || p.now.waiting {
         words(t.buffering, None)
     } else if p.now.picture.is_none() {
@@ -284,7 +285,6 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let picture = p.now.picture.is_some();
     let black = p.full || picture;
     let back = if black { Color::BLACK } else { k.p.card };
-    let round = if p.full { 0.0 } else { k.p.round };
     let mut stage = stack![
         container(space())
             .width(Fill)
@@ -295,6 +295,9 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
         let film = Film {
             frames: s.frames.clone(),
             playing: p.now.playing,
+            look: p.look,
+            hand: !p.out,
+            wheel: !p.out && (p.tune || p.look.zoom > 1.0),
         };
         stage = stage.push(Shader::new(film).width(Fill).height(Fill));
     }
@@ -302,7 +305,6 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let caption = p.caption();
     if !caption.is_empty() {
         // Line by line: Arabic text must not be centred by itself.
-        let size = if p.full { 30 } else { 20 };
         let one = |l: &'a str| -> El<'a> { text(l).size(size).color(Color::WHITE).into() };
         let words = iced::widget::Column::with_children(caption.lines().map(one)).align_x(Center);
         let dim = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
@@ -310,7 +312,6 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
             container(words)
                 .padding([4, 12])
                 .style(style::boxed(dim, Color::TRANSPARENT, 8.0));
-        let below = if p.full && !p.calm() { 130.0 } else { 22.0 };
         stage = stage.push(
             container(words)
                 .width(Fill)
@@ -320,14 +321,53 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
                 .padding(iced::Padding::ZERO.bottom(below)),
         );
     }
-    let mut area = mouse_area(stage)
+    stage.into()
+}
+
+fn other<'a>(k: Kit) -> El<'a> {
+    let (name, go) = (k.t.other_player, Msg::Elsewhere);
+    act(k, Kind::Plain, icon::EXTERNAL, name, go).into()
+}
+
+pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
+    let t = k.t;
+    let Some(p) = &app.player else {
+        return space().into();
+    };
+    let film: El<'a> = if p.out {
+        container(float::away(k))
+            .center(Fill)
+            .style(style::boxed(Color::BLACK, Color::BLACK, k.p.round))
+            .into()
+    } else {
+        let below = if p.full && !p.calm() { 130.0 } else { 22.0 };
+        let (size, round) = match p.full {
+            true => (30.0, 0.0),
+            false => (20.0, k.p.round),
+        };
+        let size = size * app.settings.subs.size as f32 / 100.0;
+        stage(k, p, size, below, round)
+    };
+    // Its panel lies on the film, at the side where a line ends.
+    let beside = |film: El<'a>| -> El<'a> {
+        let panel = match (p.tune, p.captions.open) {
+            _ if p.out => return film,
+            (true, _) => tune::panel(k, p),
+            (_, true) => caption::panel(app, k, p),
+            _ => return film,
+        };
+        let side = if k.rtl { iced::Left } else { iced::Right };
+        let panel = container(panel).padding(12);
+        stack![film, container(panel).width(Fill).align_x(side)].into()
+    };
+    let mut area = mouse_area(film)
         .on_press(Msg::PlayPause)
         .on_double_click(Msg::FullScreen);
     if p.full {
         area = area.on_move(|_| Msg::Stir);
     }
     if p.full {
-        let mut all = stack![area];
+        let mut all = stack![beside(area.into())];
         if !p.calm() {
             let bar = container(controls(app, k, p))
                 .padding([12, 18])
@@ -348,7 +388,7 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let stop = act(k, Kind::Quiet, icon::X, t.stop, Msg::StopPlaying);
     let head = vec![
         wide(k, text(name).size(17).font(SEMIBOLD)),
-        other().into(),
+        other(k),
         stop.into(),
     ];
     let bar = container(controls(app, k, p))
@@ -356,7 +396,7 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
         .style(style::boxed(k.p.card, k.p.border, k.p.round));
     column![
         line(k.rtl, head).spacing(8),
-        container(area).width(Fill).height(Fill),
+        container(beside(area.into())).width(Fill).height(Fill),
         bar,
         space().height(4)
     ]
@@ -404,44 +444,54 @@ fn controls<'a>(app: &'a App, k: Kit, p: &'a Player) -> El<'a> {
         left.push(muted(k, t.no_sound));
     }
     left.push(space::horizontal().into());
-    if !p.tracks.is_empty() {
-        left.push(muted(k, t.subtitles));
-        let chip = |on: bool, name: String, m: Msg| -> El<'a> {
-            let kind = if on { Kind::Chosen } else { Kind::Quiet };
-            button(text(name).size(13).font(MEDIUM))
-                .padding([6, 9])
-                .style(style::button_style(k.p, kind))
-                .on_press(m)
-                .into()
+    // In a narrow window the rest goes into a line of its own.
+    let mut more: Vec<El<'a>> = vec![];
+    let wide_enough = k.room > 900.0;
+    if p.now.picture.is_some() || !p.tracks.is_empty() {
+        let on = match p.captions.open || !p.lines.is_empty() {
+            true => Kind::Chosen,
+            false => Kind::Quiet,
         };
-        left.push(chip(
-            p.track.is_none(),
-            t.subs_off.into(),
-            Msg::Subtitle(None),
-        ));
-        for (n, name, _) in p.tracks.iter().take(if k.room > 900.0 { 10 } else { 4 }) {
-            left.push(chip(
-                p.track == Some(*n),
-                language(name),
-                Msg::Subtitle(Some(*n)),
-            ));
-        }
+        let go = Msg::Captions(caption::Do::Show);
+        more.push(act(k, on, icon::DOCUMENT, t.subtitles, go).into());
     }
     let volume = slider(0..=100u8, app.settings.volume, Msg::Volume)
         .on_release(Msg::Save)
         .width(90);
     left.push(muted(k, t.volume));
     left.push(volume.into());
-    let (sign, name) = if p.full {
-        (icon::X, t.window_again)
-    } else {
-        (icon::EXTERNAL, t.full_screen)
-    };
-    left.push(act(k, Kind::Quiet, sign, name, Msg::FullScreen).into());
-    column![seek, line(k.rtl, left).spacing(8)]
-        .spacing(10)
-        .align_x(start(k.rtl))
-        .into()
+    let picture = p.now.picture.is_some();
+    if picture && !p.out {
+        let on = if p.tune || p.look != Look::default() {
+            Kind::Chosen
+        } else {
+            Kind::Quiet
+        };
+        more.push(act(k, on, icon::SUN, t.picture, Msg::Tune(tune::Do::Show)).into());
+    }
+    if picture {
+        let (name, go) = match p.out {
+            true => (t.pop_back, float::Do::Back),
+            false => (t.pop_out, float::Do::Out),
+        };
+        more.push(act(k, Kind::Quiet, icon::WINDOW, name, Msg::Float(go)).into());
+    }
+    if !p.out {
+        let (sign, name) = match p.full {
+            true => (icon::X, t.window_again),
+            false => (icon::EXTERNAL, t.full_screen),
+        };
+        more.push(act(k, Kind::Quiet, sign, name, Msg::FullScreen).into());
+    }
+    let mut all = column![seek].spacing(10).align_x(start(k.rtl));
+    if wide_enough {
+        left.append(&mut more);
+    }
+    all = all.push(line(k.rtl, left).spacing(8));
+    if !more.is_empty() {
+        all = all.push(line(k.rtl, more).spacing(4));
+    }
+    all.into()
 }
 
 /// "Film.ar.srt" -> "ar": what tells subtitles apart.

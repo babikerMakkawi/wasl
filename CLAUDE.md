@@ -53,7 +53,11 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   or the torrent library, so those bytes come first.
 - `gui/src/cinema.rs` gets pictures from Media Foundation and draws them as part of
   our page; `player.rs` is the page. A picture window of its own ended up behind
-  ours, so do not go back to that.
+  ours, so do not go back to that. The pictures never leave the graphics card (`ring`); measure
+  before changing that. `film.wgsl` places and colours them, `tune.rs` is the panel for it.
+- `gui/src/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
+  `src/subs.rs` the questions to OpenSubtitles.com. That site hears something only when the person
+  wants it, and the key goes nowhere else.
 - `gui/src/small.rs` is the question before a download and the small progress
   window. `tend_small` opens, closes and resizes them after every message, from
   what is true in the list; nothing else touches them. The download already runs
@@ -182,6 +186,6 @@ thrust-gui --play <link>                    # play it as soon as possible
 - A change must work in all four templates, light and dark, both languages:
   `every_template_shows_everything` checks that. For pictures with the dots:
   `THRUST_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p thrust-gui`.
-- No sounds, and no windows beside the main one except the two in `small.rs`.
-  Never more than one of each, and both can be switched off. Nothing starts
+- No sounds, and no windows beside the main one except the two in `small.rs` and the film in
+  `float.rs`. Never more than one of each, and those in `small.rs` can be switched off. Nothing starts
   without the person asking for it; a click on a file in the browser is asking.

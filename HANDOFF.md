@@ -538,18 +538,40 @@ browser first (18 December 2026, signed out).
 - **Open, to be measured first**: lines with delay and loss, a list of 1,000 downloads, the list
   being saved on the window's thread.
 
+## Twenty-fifth round: the player
+- **Discussed with ChatGPT first**, then measured. On the owner's laptop one graphics card decoded
+  the film, the other one drew the page, and every picture went through the memory in between.
+- **Now the pictures stay on the card** (`ring` in `cinema.rs`): the page makes four textures in
+  DirectX 12, the engine opens them in DirectX 11 and paints on them. Both must use the same card,
+  found by its number (`remember_card`). A picture is shown when the card has finished it, and its
+  texture is free again when nobody has it any more (`Slot`). If any of it fails, the old way
+  through the memory goes on. `pictures_stay_on_the_card` plays a real film in a test.
+- **The page is drawn for a new picture, not all the time** (`Pace`), and Thrust uses the graphics
+  card that saves power (`WGPU_POWER_PREF`, kept if somebody has set it).
+- **Measured** full screen on the owner's laptop, old against new. HD, 24 pictures a second: 20 and
+  about 11 percent of one processor (six runs, 8 to 15), 400 and 240 MB. 4K: 29 and 10 percent,
+  430 and 290 MB (one run each, the test film is short). The NVIDIA card was at work before and
+  sleeps now.
+- **The small window** (`float.rs`) stays above all others, is pulled by its picture, takes the
+  shape of the film again after somebody has pulled at its edge, and comes back where it was.
+  Closing it stops nothing for good: the film waits on its page. The key is P.
+- **Light, colours, filters, zoom, turning** (`tune.rs`) are worked out in `film.wgsl`. Nothing of it
+  costs anything while nothing is changed. The wheel is for the sound, and zooms only while the
+  panel is open or the film is larger already.
+- **Subtitles** (`caption.rs`, `thrust::subs`): files beside the film, files of the person (also
+  dropped), timing, size, and OpenSubtitles.com by fingerprint, then by name. It needs a key. The
+  site was never asked for real yet, as there is no key: only a small server that answers like it.
+  SubDL and SubSource have official ways in too, each with a key of its own: not built yet.
+- **From the second look at the last fixes**: magnet links from outside lose addresses of the own
+  network (`torrent::from_outside`); an unfinished torrent belongs to us only if our own note says
+  so; on names that many people share, like github.io, strict cookies do not go along.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
-2. The player, asked for by the owner on 19 December 2026:
-   - a small window for the film that can be dragged and stays above all others. It is a third
-     window beside the main one, so the rule in `CLAUDE.md` changes with it;
-   - filters, zoom, contrast, brightness and more, in the shader of `cinema.rs`;
-   - best picture at the least cost. `Painter::bytes` copies every picture from the graphics
-     card into memory, and it goes back from there: share the texture instead. Measure before
-     and after, also in 4K;
-   - subtitles from other sites, found by themselves. First see which sites allow programs to
-     ask, and how; match by the file's fingerprint, then by name.
+2. The player: films in VP9, AV1 and HEVC (this Windows has no decoder for them), HDR, subtitles
+   inside of MKV files. A key for OpenSubtitles.com that belongs to Thrust: whoever builds it
+   gives it in `THRUST_SUBS_KEY`; the owner has to make it there.
 3. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
 4. The license is MIT (the owner chose it on 18 December 2026); all 500 or so

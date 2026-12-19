@@ -244,6 +244,7 @@ fn cloud() -> Vec<[f32; 4]> {
 
 impl Pipeline for Painter {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        crate::cinema::remember_card(device);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("thrust dots"),
             source: wgpu::ShaderSource::Wgsl(include_str!("dots.wgsl").into()),

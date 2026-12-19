@@ -266,6 +266,26 @@ pub fn copy_files(_: u64, _: &[PathBuf]) -> bool {
     false
 }
 
+/// Is this place on a screen that is there now? In units of the page.
+pub fn on_screen(x: f32, y: f32) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+        // Larger units than pixels, so this can only be too careful.
+        let at = POINT {
+            x: x as i32,
+            y: y as i32,
+        };
+        // SAFETY: only a question.
+        !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_null()
+    }
+    #[cfg(not(windows))]
+    {
+        x >= 0.0 && y >= 0.0
+    }
+}
+
 /// Windows' own question "How do you want to open this file?"
 pub fn open_with(p: &Path) -> bool {
     #[cfg(windows)]

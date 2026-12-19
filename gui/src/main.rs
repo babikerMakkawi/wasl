@@ -5,9 +5,11 @@
 
 mod bar;
 mod bridge;
+mod caption;
 mod cinema;
 mod dots;
 mod field;
+mod float;
 mod frame;
 mod i18n;
 #[cfg(windows)]
@@ -25,6 +27,7 @@ mod small;
 mod store;
 mod style;
 mod system;
+mod tune;
 #[cfg(test)]
 mod ui_tests;
 mod view;
@@ -238,6 +241,10 @@ pub enum Msg {
     Unfocused,
     Dropped(PathBuf),
     Resized(iced::Size),
+    Placed(iced::Point),
+    Float(float::Do),
+    Tune(tune::Do),
+    Captions(caption::Do),
     Escape,
     FindKey,
     Tick,
@@ -304,6 +311,7 @@ pub struct App {
     /// Limits of single downloads that run right now.
     own_limits: HashMap<u64, Arc<Limiter>>,
     pub small: Small,
+    pub float: float::Float,
     pub many: Many,
     torrents: Arc<Torrents>,
     finder: Arc<Finder>,
@@ -322,6 +330,12 @@ pub struct App {
 static ONLY_ONE: OnceLock<std::fs::File> = OnceLock::new();
 
 fn main() -> iced::Result {
+    // Laptops often have two graphics cards. The one that saves power is fast enough for
+    // us, and the other one stays asleep. Who has chosen something else keeps it.
+    if std::env::var_os("WGPU_POWER_PREF").is_none() {
+        // SAFETY: nothing else runs yet.
+        unsafe { std::env::set_var("WGPU_POWER_PREF", "low") };
+    }
     let home = store::home();
     if bridge::started_by_browser() {
         let _ = bridge::host(&home, &mut std::io::stdin(), &mut std::io::stdout());
@@ -384,7 +398,9 @@ fn any_window() -> window::Settings {
 
 /// Each window shows what it is for.
 fn view_of(app: &App, id: window::Id) -> view::El<'_> {
-    small::window(app, id).unwrap_or_else(|| frame::window(app))
+    small::window(app, id)
+        .or_else(|| float::window(app, id))
+        .unwrap_or_else(|| frame::window(app))
 }
 
 /// A browser asks before it offers a film. Not being able to say is no trouble:
@@ -471,6 +487,7 @@ fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
         Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused),
         Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
         Event::Window(window::Event::Resized(s)) => Some(Msg::Resized(s)),
+        Event::Window(window::Event::Moved(at)) => Some(Msg::Placed(at)),
         Event::Window(window::Event::CloseRequested) => Some(Msg::AskClose),
         Event::Keyboard(keyboard::Event::ModifiersChanged(k)) => Some(Msg::Many(many::Do::Keys(k))),
         Event::Keyboard(keyboard::Event::KeyPressed {
@@ -499,6 +516,12 @@ fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
                 };
                 if m.is_some() {
                     return m;
+                }
+                if key
+                    .to_latin(physical_key)
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&'p'))
+                {
+                    return Some(Msg::Float(float::Do::Swap));
                 }
             }
             if !modifiers.command() || modifiers.alt() {
@@ -560,6 +583,7 @@ impl App {
             limiter: Arc::new(Limiter::new(None)),
             own_limits: HashMap::new(),
             small: Small::default(),
+            float: Default::default(),
             many: Many::default(),
             torrents: Arc::new(Torrents::new(home.join("torrents"), setup(&settings))),
             magnets: bridge::has_magnets(),
@@ -1119,8 +1143,26 @@ impl App {
         if let Some(n) = mine.map(|t| t.0).filter(|_| self.rtl()) {
             tasks.push(self.handle(Msg::Subtitle(Some(n))));
         }
+        tasks.push(self.captions_first());
         tasks.push(self.changed());
         Task::batch(tasks)
+    }
+
+    /// Another one of the same series: the same window, and the same look.
+    fn play_also(&mut self, id: u64, n: usize) -> Task<Msg> {
+        let old = self
+            .player
+            .as_ref()
+            .map(|p| (p.full, p.out, p.tune, p.look));
+        let page = self.page;
+        let go = self.play(id, Some(n));
+        if let (Some(p), Some(o)) = (&mut self.player, old) {
+            (p.full, p.out, p.tune, p.look) = o;
+            if p.out {
+                self.page = page; // nobody has asked for the page of the player
+            }
+        }
+        go
     }
 
     fn stop_playing(&mut self) {
@@ -1166,7 +1208,7 @@ impl App {
                 t.change(&format!("{}-{n}", p.item), player::source(self, i, *n));
             }
         }
-        if self.page != Page::Player
+        if !self.watching()
             && let Some(s) = &p.screen
         {
             s.frames.hide(); // the sound goes on
@@ -1193,14 +1235,7 @@ impl App {
         let next = self.neighbour(1);
         let id = self.player.as_ref().map(|p| p.item);
         match (id, next) {
-            (Some(id), Some(n)) => {
-                let full = self.player.as_ref().is_some_and(|p| p.full);
-                let go = self.play(id, Some(n));
-                if let Some(p) = &mut self.player {
-                    p.full = full;
-                }
-                go
-            }
+            (Some(id), Some(n)) => self.play_also(id, n),
             _ => Task::none(),
         }
     }
@@ -1267,7 +1302,7 @@ impl App {
         }
         self.feed_player();
         self.tell_system();
-        Task::batch([next, self.tend_small()])
+        Task::batch([next, self.tend_small(), self.tend_float()])
     }
 
     fn handle(&mut self, msg: Msg) -> Task<Msg> {
@@ -1417,9 +1452,13 @@ impl App {
                     _ => Task::none(),
                 };
             }
+            Msg::In(id, m) if self.float.id == Some(id) => return self.in_float(*m),
             // A small window may say a last word after it has closed.
             Msg::In(id, m) if self.window == Some(id) => return self.handle(*m),
-            Msg::In(..) | Msg::Enter => {}
+            Msg::In(..) | Msg::Enter | Msg::Placed(_) => {}
+            Msg::Float(what) => return self.float(what),
+            Msg::Tune(what) => return self.tune(what),
+            Msg::Captions(what) => return self.captions(what),
 
             Msg::Shared(id, p) => self.list.shared(id, p),
             Msg::ShareEnded(id, r) => {
@@ -1838,17 +1877,15 @@ impl App {
             Msg::Play(id, file) => return self.play(id, file),
             Msg::Other(step) => {
                 if let (Some(n), Some(p)) = (self.neighbour(step), &self.player) {
-                    let (id, full) = (p.item, p.full);
-                    let go = self.play(id, Some(n));
-                    if let Some(p) = &mut self.player {
-                        p.full = full;
-                    }
-                    return go;
+                    return self.play_also(p.item, n);
                 }
             }
-            Msg::Beat => return self.beat(),
+            Msg::Beat => {
+                let next = self.beat();
+                return Task::batch([next, self.fit_float()]);
+            }
             Msg::PlayPause => {
-                if self.page == Page::Player
+                if self.watching()
                     && let Some(p) = &mut self.player
                     && let Some(s) = &p.screen
                 {
@@ -1874,7 +1911,7 @@ impl App {
                 }
             }
             Msg::Skip(by) => {
-                if self.page == Page::Player
+                if self.watching()
                     && let Some(p) = &mut self.player
                     && let Some(s) = &p.screen
                 {
@@ -1885,7 +1922,7 @@ impl App {
                 }
             }
             Msg::Louder(by) => {
-                if self.page == Page::Player {
+                if self.watching() {
                     let v = self.settings.volume as i32 + by as i32;
                     return self.handle(Msg::Volume(v.clamp(0, 100) as u8));
                 }
@@ -1898,7 +1935,7 @@ impl App {
             }
             Msg::FullScreen => {
                 if self.page == Page::Player
-                    && let Some(p) = &self.player
+                    && let Some(p) = self.player.as_ref().filter(|p| !p.out)
                 {
                     let on = !p.full;
                     return self.full_screen(on);
@@ -1923,7 +1960,7 @@ impl App {
                 let Some(p) = &mut self.player else {
                     return Task::none();
                 };
-                p.track = track;
+                (p.track, p.captions.on) = (track, None);
                 p.lines.clear();
                 let Some((n, name, size)) =
                     track.and_then(|n| p.tracks.iter().find(|t| t.0 == n).cloned())
@@ -2073,6 +2110,9 @@ impl App {
             Msg::Handle(h) => self.raw_window = Some(h),
             Msg::Unfocused => self.focused = false,
             Msg::Dropped(p) => {
+                if caption::is_one(&p) && self.page == Page::Player && self.player.is_some() {
+                    return self.captions(caption::Do::Files(vec![p]));
+                }
                 if thrust::filename::extension(&p.to_string_lossy()) == "torrent" {
                     return self.open_these(vec![p.to_string_lossy().into_owned()]);
                 }

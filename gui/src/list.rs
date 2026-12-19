@@ -1036,7 +1036,7 @@ pub fn links_in(text: &str) -> Vec<String> {
         if as_link(w).is_none() {
             continue;
         }
-        for l in row_of(w).unwrap_or_else(|| vec![w.to_string()]) {
+        for l in row_of(w).unwrap_or_else(|| vec![torrent::from_outside(w)]) {
             if !out.contains(&l) {
                 out.push(l);
             }
