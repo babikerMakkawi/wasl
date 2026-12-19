@@ -85,6 +85,9 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   reads them out of a page, `links.js` is the list. `shield.js` runs inside the
   page, `shield-page.js` beside it. `extension/tricks/` is a page with the tricks
   of ad-heavy sites; a new trick gets added there first.
+- `extension/boxes.js` tells false boxes over a page from real ones (no browser calls, tested with
+  Node); `shield-page.js` takes them away. Real captchas, sign-ins, cookie questions and words
+  about ad blockers always stay. New kinds go into `boxes.test.mjs` first.
 - `extension/way.js` knows the way through pages that make people wait ("Jump to
   file"): it only thinks, `way-page.js` looks and presses, `way-main.js` is the clock
   inside the page; it touches `Date` only if a countdown needs it, as some ad scripts freeze the

@@ -146,7 +146,8 @@ Some pages make you wait, scroll and press "continue" on one site after another 
 they show the link. **Jump to file** in the extension goes through them for you: it runs
 the countdowns faster, presses the real buttons, leaves ads and pop-ups alone, and stops
 at the file. If a site checks the time itself, Thrust waits there in your place. At a
-captcha it is your turn: a green frame shows it and the one real button, among those that
+captcha it is your turn: false ones ("Click Allow if you are not a robot") are taken away, and
+a green frame shows the real one and the one real button, among those that
 only look like it. Then it goes on. Pages like that also offer it by themselves,
 and on sites it has been through before it starts on its own.
 

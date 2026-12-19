@@ -113,6 +113,12 @@ export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-")), m
     browser.kill();
     await nap(500);
   }
-  const forget = () => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  const forget = () => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch {
+      console.log(`     (still in use, left behind: ${profile})`);
+    }
+  };
   return { profile, send, targets, Tab, stop, forget };
 }

@@ -468,6 +468,23 @@ browser first (18 December 2026, signed out).
 - **Load**: an ordinary page costs the same with and without the extension. Looking at a page
   takes at most a twentieth of the time, however heavy it is.
 
+## Twenty-first round: boxes that are not what they say
+- **Seen by the owner**: "Click Allow if you are not a robot" over the real button, which we had
+  just asked them to press. On the real page it is a see-through `div` over the whole window,
+  beside the body, with a frame that a script writes (`srcdoc`). Every click lands in it.
+- **What there is** (read about, and looked at): false captchas that want leave to send
+  notifications; false notifications in a corner; see-through sheets; "press Win + R, then
+  Ctrl + V", where the page has put a command into the clipboard.
+- **`boxes.js` judges**, `shield-page.js` looks and takes away. Either the words are a lure, or
+  there are two odd signs (beside the page, on the very top, a frame written by a script or from
+  elsewhere, nothing to be found in it); one is enough over the real button. Captchas, sign-ins,
+  cookies and words about ad blockers stay: those are for the person. What a person has opened
+  with a click stays too, where nobody is led.
+- Removed, not hidden, so that it does not go on working; after eight times only hidden.
+- While Thrust leads, a page gets no leave for notifications, no full screen, and cannot write
+  into the clipboard. "Leave this site?" is left alone: a tab that listens for it cannot be closed
+  when it is frozen (the test for frozen tabs found that).
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

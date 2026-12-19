@@ -172,7 +172,7 @@ async function useShield() {
   const always = { matches, runAt: "document_start", allFrames: true, matchOriginAsFallback: true };
   await chrome.scripting.registerContentScripts([
     { ...always, id: "shield", js: ["shield.js"], world: "MAIN" },
-    { ...always, id: "shield-page", js: ["shield-page.js"] },
+    { ...always, id: "shield-page", js: ["boxes.js", "shield-page.js"] },
   ]);
 }
 
@@ -406,7 +406,7 @@ function useWay() {
       if (clocked.length) want.push({ id: "way-main", js: ["way-main.js"], matches: clocked, runAt: "document_start", world: "MAIN" });
       const everywhere = { matches, runAt: "document_start", allFrames: true, matchOriginAsFallback: true };
       want.push({ ...everywhere, id: "way-guard", js: ["shield.js"], world: "MAIN" });
-      want.push({ ...everywhere, id: "way-shield", js: ["shield-page.js"] });
+      want.push({ ...everywhere, id: "way-shield", js: ["boxes.js", "shield-page.js"] });
     }
     const old = want.filter((w) => there.includes(w.id));
     const fresh = want.filter((w) => !there.includes(w.id));
@@ -418,6 +418,13 @@ function useWay() {
   return registering;
 }
 
+/** The shield for a page that is already there. */
+async function guardNow(tab) {
+  const target = { tabId: tab, allFrames: true };
+  await chrome.scripting.executeScript({ target, files: ["shield.js"], world: "MAIN" }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["boxes.js", "shield-page.js"] }).catch(() => {});
+}
+
 /** Gives true if the page should be opened again, so that its scripts find ours. */
 async function beginWalk(tab, url) {
   await remembered;
@@ -426,7 +433,9 @@ async function beginWalk(tab, url) {
   writeWalks();
   await useWay();
   // A page that answered a form cannot simply be asked for again.
-  return !posted(url);
+  if (!posted(url)) return true;
+  await guardNow(tab);
+  return false;
 }
 async function endWalk(tab) {
   deaf(tab);
@@ -485,9 +494,7 @@ const ways = {
     if (!(await waitingSites()).includes(hostIn(url))) {
       // The ads do not wait until somebody has decided.
       offered.set(tab, hostIn(url));
-      const target = { tabId: tab, allFrames: true };
-      await chrome.scripting.executeScript({ target, files: ["shield.js"], world: "MAIN" }).catch(() => {});
-      await chrome.scripting.executeScript({ target, files: ["shield-page.js"] }).catch(() => {});
+      await guardNow(tab);
       return { offer: true };
     }
     await beginWalk(tab, url);
@@ -779,7 +786,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.3";
+const VERSION = "0.9.4";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

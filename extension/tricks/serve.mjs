@@ -337,7 +337,22 @@ const waits = {
         if (e.target !== go) { window.open(location.href + "?step=2", "_blank"); location.href = ads("swap"); } // the tab becomes the ad
       }, true);
       window.solve = () => { document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
-  "/w/popad": (port) => `<h1>AD</h1><script>location.href = "http://ads.localhost:${port}/popad"</script>`,
+  // An ad that looks like a captcha lies over the real button, and comes back. The
+  // window of a real captcha does the same, and has to stay.
+  "/w/robot": () => `<h1>Useful things</h1><input type="hidden" name="cf-turnstile-response">
+    <div class="cf-turnstile" id="real" style="width:300px;height:65px;background:#333"></div>
+    <button id="go" disabled onclick="location.href = '/w/end'">Continue</button><div style="height:1500px">a lot of text</div>
+    <script>window.came = 0; window.asked = [];
+      const fake = () => { came++; const d = document.createElement("div"); d.className = "fake"; d.style.cssText = "position:fixed;z-index:2147483640;inset:60px 100px;background:#000;color:#fff";
+        d.attachShadow({ mode: "closed" }).innerHTML = "<h2>Click Allow if you are not a robot</h2><button>Continue</button>"; d.onclick = () => (window.trapped = true); document.body.append(d); };
+      setTimeout(fake, 2500); setTimeout(fake, 5000);
+      const add = (id, where, css, inside) => { const d = document.createElement("div"); d.id = id; d.style.cssText = css; d.innerHTML = inside; where.append(d); };
+      window.sheet = () => { document.body.style.overflow = "hidden"; add("sheet", document.documentElement, "position:fixed;inset:0;z-index:2147483647", '<div><iframe srcdoc="<button>Continue</button>" style="width:100%;height:100vh;border:0"></iframe></div>'); };
+      window.corner = () => add("corner", document.body, "position:fixed;right:10px;top:10px;width:300px;height:90px;z-index:2147483647", '<iframe srcdoc="<b>(1) New message</b>"></iframe>');
+      window.cookies = () => add("cookies", document.body, "position:fixed;left:0;right:0;bottom:0;height:90px;z-index:2147483647;background:#fff", "We use cookies. <button>Reject all</button>");
+      window.challenge = () => { const d = document.createElement("div"); d.id = "challenge"; d.style.cssText = "position:absolute;z-index:2000000000;inset:0 0 auto 0;height:500px;background:#fff"; d.innerHTML = '<iframe src="/w/popad?recaptcha/api2/bframe"></iframe>'; document.body.append(d); };
+      window.solve = () => { document.getElementById("challenge")?.remove(); document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
+  "/w/popad": (port) => `<h1>AD</h1><script>if (top === window) location.href = "http://ads.localhost:${port}/popad"</script>`,
   // Its countdown goes by the time of day, and it keeps the tab busy for ever if somebody
   // has touched that.
   "/w/angry": () => `<h1>Nearly there</h1><p>Your link comes in <span id="s">12</span> seconds</p><button id="go" disabled>Get Link</button>

@@ -91,6 +91,40 @@
   }
   guard(window);
 
+  // "Click Allow if you are not a robot": spam for ever after. Not while we lead.
+  const asks = window.Notification?.requestPermission;
+  if (asks)
+    window.Notification.requestPermission = function (f, ...rest) {
+      if (!strict) return asks.call(this, f, ...rest);
+      f?.("denied");
+      return Promise.resolve("denied");
+    };
+
+  // "Press Win + R, then Ctrl + V": the page has put a harmful command into the clipboard.
+  // While we lead, nothing gets in there but what the person copies.
+  const paper = window.Clipboard?.prototype;
+  for (const name of ["writeText", "write"]) {
+    const put = paper?.[name];
+    if (!put) continue;
+    paper[name] = function (...a) {
+      return strict ? Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")) : put.apply(this, a);
+    };
+  }
+  const command = Document.prototype.execCommand;
+  Document.prototype.execCommand = function (name, ...a) {
+    if (strict && /^(copy|cut)$/i.test(name)) return false;
+    return command.call(this, name, ...a);
+  };
+  // A copied text that is not what was marked, and full screen. Nothing about "Leave this
+  // site?": a tab that listens for that cannot be closed any more once it is frozen.
+  for (const type of ["copy", "cut"])
+    window.addEventListener(type, (e) => strict && e.stopImmediatePropagation(), true);
+  const full = Element.prototype.requestFullscreen;
+  if (full)
+    Element.prototype.requestFullscreen = function (...a) {
+      return strict ? Promise.reject(new TypeError("Permissions check failed")) : full.apply(this, a);
+    };
+
   // "The page opens once more in a new tab, and this one becomes the ad."
   window.navigation?.addEventListener("navigate", (e) => {
     const to = e.destination.url;

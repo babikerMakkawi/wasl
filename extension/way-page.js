@@ -128,6 +128,9 @@
 
   // ---- a small bar at the top, in a closed box of its own
   let box, words, go;
+  globalThis.thrustBar = () => box;
+  /** What shield-page.js has to leave alone, and to keep free. */
+  globalThis.thrustNeeds = () => [captcha(), ...framed.map((f) => f.el)].filter(Boolean);
   function bar(text, button, press) {
     if (!box) {
       box = document.createElement("div");
@@ -160,6 +163,7 @@
     go.act = press;
   }
   let walking = false;
+  globalThis.thrustLed = () => walking;
   let closed = false;
   function stop() {
     closed = true;
@@ -235,6 +239,7 @@
       speed(!a.slow && a.do === "wait" && see.counting ? 20 : 1);
       if (a.do === "ask") frame(a.why === "captcha" && captcha(), list[a.i]);
       else frame();
+      globalThis.thrustClear?.();
       if (a.do === "again") {
         location.reload();
         await nap(8000);

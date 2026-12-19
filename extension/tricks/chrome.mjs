@@ -231,6 +231,13 @@ try {
   // ---- pages that make people wait
   const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
   const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
+  /** The page may open once more just after its first frames. */
+  const framedFor = async (tab) => {
+    const there = () => tab.run("document.readyState === 'complete' && go.style.outline.includes('3px')");
+    await until("the frames", there, 12_000);
+    await nap(900);
+    await until("the frames, and they stay", there, 12_000);
+  };
   /** As if it had never led anybody. What the last tab has learned is written down first. */
   const newcomer = async () => {
     await nap(600);
@@ -324,7 +331,7 @@ try {
     web.seen.length = 0;
     const t = await Tab.at(w("wait", "swarm"));
     await ask({ do: "jump", tab: await walker(w("wait", "swarm")) });
-    await until("the frames", () => t.run("go.style.outline.includes('3px')"), 12_000);
+    await framedFor(t);
     const pages = async () => (await targets()).filter((x) => x.type === "page").length;
     const before = await pages();
     assert.ok((await t.run("counted")) < 1e5, "stopping all timers does not take for ever");
@@ -344,10 +351,34 @@ try {
     assert.equal(await pages(), before, "and no tab");
     await t.close();
   });
+  await test("a false captcha over the real button goes away, a real one stays", async () => {
+    await newcomer();
+    const t = await Tab.at(w("wait", "robot"));
+    await ask({ do: "jump", tab: await walker(w("wait", "robot")) });
+    await framedFor(t);
+    await until("both false ones", () => t.run("came === 2"), 12_000);
+    await nap(1600);
+    const onTop = () => t.run("(() => { const r = go.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).id; })()");
+    assert.equal(await onTop(), "go", "nothing lies over the button");
+    assert.equal(await t.run("Notification.requestPermission()"), "denied");
+    assert.equal(await t.run("navigator.clipboard.writeText('powershell -enc x').then(() => 'written', (e) => e.name)"), "NotAllowedError");
+    // As on a real page: a frame written by a script, see-through, over the whole window.
+    // And a small false notification. The question about cookies is the person's.
+    await t.run("sheet(); corner(); cookies()");
+    await nap(1600);
+    assert.deepEqual(await t.run("['sheet', 'corner', 'cookies'].map((id) => !!document.getElementById(id))"), [false, false, true]);
+    assert.notEqual(await t.run("getComputedStyle(document.body).overflow"), "hidden", "the page can be scrolled again");
+    await t.run("document.getElementById('cookies').remove(); challenge()");
+    await nap(1600);
+    assert.ok(await t.run("document.getElementById('challenge').offsetHeight > 0"), "a person has to solve this one");
+    await t.run("solve()");
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 12_000);
+    await t.close();
+  });
   await test("a person can still open a tab on purpose", async () => {
     const t = await Tab.at(w("wait", "gate"));
     await ask({ do: "jump", tab: await walker(w("wait", "gate")) });
-    await until("the frames", () => t.run("go.style.outline.includes('3px')"), 12_000);
+    await framedFor(t);
     await t.run("document.body.insertAdjacentHTML('afterbegin', '<a id=mine href=\"http://films.localhost:' + location.port + '/on-purpose\">About us</a>'); scrollTo(0, 0)");
     const [x, y] = await t.middle("#mine");
     for (const type of ["mousePressed", "mouseReleased"])
@@ -371,7 +402,7 @@ try {
     ask({ do: "jump", tab: await walker(url) });
     const ended = await until("the end, in a new tab", async () => (await targets()).find((x) => x.type === "page" && x.url.endsWith("/w/end")), 75_000);
     assert.notEqual(ended.targetId, t.id);
-    assert.ok(!(await targets()).some((x) => x.targetId === t.id), "the frozen one is gone");
+    await until("the frozen one goes", async () => !(await targets()).some((x) => x.targetId === t.id), 20_000);
     assert.deepEqual(await popup.run("chrome.storage.local.get('gentle').then((s) => s.gentle)"), ["other.localhost"]);
     await send("Target.closeTarget", { targetId: ended.targetId });
   });
