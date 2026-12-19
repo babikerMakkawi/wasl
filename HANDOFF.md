@@ -503,6 +503,19 @@ browser first (18 December 2026, signed out).
   set in the first tenth of a second: a browser needs that long until a new listener hears.
   Guessing whose cookies those are could cost somebody a sign-in.
 
+## Twenty-third round: a smaller program
+- **27.1 MB became 21.0**, the command-line program 12.9 became 11.3. Nothing was taken out that
+  anybody would miss. Measured on the owner's computer, old against new: 644 and 668 MB/s for
+  1.2 GB from the same computer, window 258 and 210 MB of memory, a film 18.8 and 11.7 percent of
+  one processor.
+- **What did it**: `lto = "fat"`; no log texts of the libraries (`release_max_level_off`); on Windows
+  only DirectX 12 (`wgpu-bare`, Linux and macOS keep all); `opt-level = "s"` for what is not in the
+  list of fast ones in `Cargo.toml`. A library that data flows through belongs on that list.
+- **Left alone on purpose**: `panic = "abort"` would save more, but then one error in a background
+  task would end the whole program, downloads and all.
+- To see what takes the room: `cargo rustc --release -p thrust-gui --bin thrust-gui -- -C
+  link-arg=/MAP:app.map`. A release build takes three to five minutes now.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

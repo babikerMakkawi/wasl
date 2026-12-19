@@ -4,9 +4,9 @@
 use crate::look::{Motion, Shape};
 use crate::style::Palette;
 use iced::time::{Duration, Instant};
-use iced::wgpu::util::DeviceExt;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
-use iced::{Event, Rectangle, mouse, wgpu, window};
+use iced::{Event, Rectangle, mouse, window};
+use wgpu::util::DeviceExt;
 
 const DOTS: usize = 36_000;
 /// Columns and rows for the shape that fills the whole screen.

@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 thrust = { path = ".." }
 iced = { version = "0.14", default-features = false, features = [
-    "wgpu", "tiny-skia", "tokio", "x11", "wayland", "thread-pool", "crisp",
+    "wgpu-bare", "tiny-skia", "tokio", "x11", "wayland", "thread-pool", "crisp",
     "web-colors", "linux-theme-detection", "advanced", "image-without-codecs",
 ] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
@@ -40,7 +40,17 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Subtitles in old encodings.
 chardetng = "1"
 
+# Nobody ever sees the log lines of the libraries; this leaves their texts out.
+log = { version = "0.4", features = ["release_max_level_off"] }
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
+
+[target.'cfg(not(windows))'.dependencies]
+wgpu = "27"
+
 [target.'cfg(windows)'.dependencies]
+# DirectX 12 is part of every Windows 10 and 11, so Vulkan and OpenGL are left out. Without
+# a graphics card for it the window is drawn by the processor, as before.
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
 # The same versions that iced and reqwest bring along.
 windows = { version = "0.58", features = [
     "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell",

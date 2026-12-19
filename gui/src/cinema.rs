@@ -7,7 +7,7 @@
 
 use iced::time::{Duration, Instant};
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
-use iced::{Event, Rectangle, mouse, wgpu, window};
+use iced::{Event, Rectangle, mouse, window};
 use std::sync::{Arc, Mutex};
 
 /// What the player is doing right now.

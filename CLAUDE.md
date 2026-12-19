@@ -131,6 +131,10 @@ cargo run --release --example seeder -- <path>  # a local torrent; start Thrust 
 thrust-gui --play <link>                    # play it as soon as possible
 ```
 
+## Size of the program
+- `Cargo.toml` compiles for size, but for a list of fast libraries. New ones that data flows
+  through, or that draw, go on that list; measure with a local download. No `panic = "abort"`.
+
 ## Rules for the engine
 - Never produce a wrong file. A clear error is always better.
 - Never lose finished pieces. The journal must stay crash-safe.
