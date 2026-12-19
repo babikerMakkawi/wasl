@@ -108,6 +108,51 @@ try {
       await list.picture("links-sent");
     });
 
+  /** The middle of our round button on a video. */
+  const spot = (tab) =>
+    tab.run("(() => { const e = [...document.documentElement.children].find((e) => e.style.zIndex === '2147483647' && e.style.display === 'block'); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
+  await test("the round button keeps off other buttons, and can be moved", async () => {
+    const at = `http://films.localhost:${web.port}/controls`;
+    const open = async () => {
+      const t = await Tab.at(at);
+      await until("the video", async () => (await ask({ do: "videos", tab: await tabOf(at) })).length);
+      for (const x of [300, 306, 312]) {
+        await t.move(x, 200);
+        await nap(350);
+      }
+      return t;
+    };
+    let t = await open();
+    const r = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()");
+    const [x, y] = await spot(t);
+    await t.picture("video-round");
+    // Sound is at the left and a menu at the right, both at the top.
+    const over = await t.run(`[...document.querySelectorAll("button,input")].some((b) => { const r = b.getBoundingClientRect(); return ${x} + 20 > r.left && ${x} - 20 < r.right && ${y} + 20 > r.top && ${y} - 20 < r.bottom; })`);
+    assert.ok(!over, `it lies on a button, at ${x}, ${y}`);
+    const mouse = (type, x, y, buttons) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, t.session);
+    await mouse("mouseMoved", x, y, 0);
+    await mouse("mousePressed", x, y, 1);
+    for (let i = 1; i <= 6; i++) await mouse("mouseMoved", x + ((420 - x) * i) / 6, y + ((260 - y) * i) / 6, 1);
+    await mouse("mouseReleased", 420, 260, 0);
+    await nap(300);
+    const there = await spot(t);
+    assert.ok(Math.abs(there[0] - 420) < 3 && Math.abs(there[1] - 260) < 3, `moved to ${there}`);
+    assert.equal(await t.run("window.pressed ?? 0"), 0, "nothing of the page was pressed");
+    // It stays inside of the video, however far somebody pulls.
+    await mouse("mousePressed", ...there, 1);
+    await mouse("mouseMoved", 1100, 700, 1);
+    await mouse("mouseReleased", 1100, 700, 0);
+    await nap(300);
+    const [fx, fy] = await spot(t);
+    assert.ok(fx <= r[0] + r[2] && fy <= r[1] + r[3], `${fx}, ${fy} in ${r}`);
+    await t.close();
+    t = await open();
+    const again = await spot(t);
+    assert.ok(Math.abs(again[0] - fx) < 3 && Math.abs(again[1] - fy) < 3, "the site remembers it");
+    await t.close();
+    await popup.run("chrome.storage.local.remove('place')");
+  });
+
   await test("videos that play in a page", async () => {
     const videos = async (tab) => ask({ do: "videos", tab: await tabOf(tab) });
     const at = (p) => `http://films.localhost:${web.port}${p}`;
@@ -262,7 +307,7 @@ try {
       await nap(600);
       await film.move(304, 254);
       await nap(400);
-      const [x, y] = await film.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+      const [x, y] = await spot(film);
       await film.click(x, y);
       const url = `http://127.0.0.1:${web.port}/stream/master.m3u8`;
       const item = await until("the film", async () => {
@@ -283,7 +328,7 @@ try {
         await nap(600);
         await t.move(304, 254);
         await nap(400);
-        const [x, y] = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+        const [x, y] = await spot(t);
         await t.click(x, y);
         const item = await until(`the film of ${path}`, async () => {
           const f = join(profile, "thrust", "state.json");
@@ -307,7 +352,7 @@ try {
           await t.move(x, 250);
           await nap(600);
         }
-        const [x, y] = await t.run("(() => { const r = v.getBoundingClientRect(); return [r.left + 60, r.top + 26]; })()");
+        const [x, y] = await spot(t);
         await t.click(x, y);
       };
       await until("the player", () => t.run("!!window.takes"));

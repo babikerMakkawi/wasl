@@ -81,7 +81,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   inside the page. `cnl.js` reads lists that sites hand to download managers
   (Click'n'Load). Test pages: `waits` in `tricks/serve.mjs`.
 - `extension/media.js` decides what is a video (no browser calls, tested with
-  Node), `player.js` is the button on videos. One film is one entry: never offer
+  Node), `player.js` is the round button on videos: it takes a
+  free spot, off the page's own buttons, and stays where people drag it (per site). One film is one entry: never offer
   its sizes or pieces.
 - `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.

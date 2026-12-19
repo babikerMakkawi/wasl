@@ -59,43 +59,135 @@
     return a;
   }
 
-  // ---- the button
-  let box, button, video, hide, knows;
+  // ---- the button: round, and where people want it. They can drag it, and each site
+  // remembers the place.
+  const ROUND = 40;
+  const EDGE = 12;
+  const host = location.hostname;
+  const rtl = chrome.i18n.getMessage("@@bidi_dir") === "rtl";
+  let box, button, label, video, hide, knows;
+  let place = null; // 0..1 from the left and from the top of the video
+  chrome.storage.local.get({ place: {} }).then((s) => (place = s.place[host] ?? null), () => {});
 
   function build() {
     box = document.createElement("div");
-    box.style.cssText = "all:initial;position:fixed;z-index:2147483647;display:none";
+    box.style.cssText = `all:initial;position:fixed;z-index:2147483647;display:none;width:${ROUND}px;height:${ROUND}px`;
     const root = box.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent = `
-      button { all: unset; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px;
-        box-sizing: border-box; border-radius: 10px; cursor: pointer; background: #060908e0; color: #39ff88;
-        border: 1px solid #39ff8855; font: 600 13px/1 "Segoe UI", system-ui, sans-serif; white-space: nowrap; }
+      button { all: unset; box-sizing: border-box; display: grid; place-items: center; width: ${ROUND}px; height: ${ROUND}px;
+        border-radius: 50%; cursor: pointer; background: #060908d9; color: #39ff88; border: 1.5px solid #39ff8877;
+        box-shadow: 0 2px 10px #0007; touch-action: none; user-select: none; transition: transform .12s; }
       button:hover, button:focus-visible { background: #39ff88; color: #03140a; }
-      svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4;
-        stroke-linecap: round; stroke-linejoin: round; }`;
+      button.moving { cursor: grabbing; transform: scale(1.12); }
+      svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4;
+        stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+      span { position: absolute; top: 50%; left: calc(100% + 8px); transform: translateY(-50%); display: none; pointer-events: none;
+        padding: 7px 11px; border-radius: 9px; background: #060908ee; color: #d7ffe6; white-space: nowrap;
+        font: 600 12.5px/1 "Segoe UI", system-ui, sans-serif; }
+      span.before { left: auto; right: calc(100% + 8px); }
+      button:hover + span, button:focus-visible + span, span.told { display: block; }
+      button.moving + span { display: none; }`;
     button = document.createElement("button");
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 24 24");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", "M12 4v11m-5-5 5 5 5-5M5 20h14");
     icon.append(path);
-    button.append(icon, document.createElement("span"));
+    button.append(icon);
+    label = document.createElement("span");
+    label.dir = rtl ? "rtl" : "ltr";
     button.addEventListener("click", press, true);
-    root.append(style, button);
+    button.addEventListener("pointerdown", grip, true);
+    root.append(style, button, label);
     document.documentElement.append(box);
   }
-  const say = (key) => (button.lastChild.textContent = chrome.i18n.getMessage(key));
+  function say(key, told = true) {
+    label.textContent = chrome.i18n.getMessage(key);
+    label.classList.toggle("told", told);
+    button.setAttribute("aria-label", label.textContent);
+  }
 
   async function press(e) {
     e.preventDefault();
     e.stopPropagation();
-    if (!e.isTrusted) return; // only a person presses it
+    if (!e.isTrusted || moved) return; // only a person presses it, and moving is not pressing
     say("sending");
     const a = knows.yes === "played" ? await keepIt(video) : await ask({ do: "grab", ...film(video) });
     say(a?.say ?? "video_failed");
     clearTimeout(hide);
     hide = setTimeout(away, 3500);
+  }
+
+  /** The part of the video that can be seen. */
+  function room(v) {
+    const r = v.getBoundingClientRect();
+    const [left, top] = [Math.max(r.left, 0), Math.max(r.top, 0)];
+    return { left, top, width: Math.min(r.right, innerWidth) - left, height: Math.min(r.bottom, innerHeight) - top };
+  }
+  function put(x, y) {
+    const r = room(video);
+    const hold = (n, most) => Math.min(Math.max(n, 0), Math.max(most, 0));
+    const left = r.left + hold(x, r.width - ROUND);
+    box.style.left = `${left}px`;
+    box.style.top = `${r.top + hold(y, r.height - ROUND)}px`;
+    label.classList.toggle("before", left + ROUND / 2 > r.left + r.width / 2);
+  }
+  /** Is a button or a slider of the page here? Layers over the whole video do not count. */
+  function taken(x, y, r) {
+    const spots = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]];
+    return spots.some(([a, b]) => {
+      const el = document.elementFromPoint(r.left + x + a * ROUND, r.top + y + b * ROUND);
+      const c = el?.closest('button,input,select,a[href],[role="button"],[role="slider"],[role="menuitem"],[aria-label]');
+      if (!c || c.querySelector("video")) return false;
+      const q = c.getBoundingClientRect();
+      return q.width * q.height < r.width * r.height * 0.4;
+    });
+  }
+  /** Where people have put it, or else the first free place at the edges. */
+  function settle() {
+    const r = room(video);
+    const [w, h] = [r.width - ROUND, r.height - ROUND];
+    if (place) return put(place.x * w, place.y * h);
+    const [near, far] = rtl ? [w - EDGE, EDGE] : [EDGE, w - EDGE];
+    const spots = [[near, EDGE], [far, EDGE], [near, h * 0.28], [far, h * 0.28], [near, h / 2], [far, h / 2]];
+    put(...(spots.find(([x, y]) => !taken(x, y, r)) ?? spots[4]));
+  }
+
+  let moved = false;
+  let moving = false;
+  function grip(e) {
+    if (!e.isTrusted || e.button !== 0) return;
+    e.stopPropagation();
+    moved = false;
+    const at = box.getBoundingClientRect();
+    const [dx, dy] = [e.clientX - at.left, e.clientY - at.top];
+    button.setPointerCapture(e.pointerId);
+    const move = (m) => {
+      if (!moving && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return;
+      moving = moved = true;
+      clearTimeout(hide);
+      button.classList.add("moving");
+      const r = room(video);
+      put(m.clientX - dx - r.left, m.clientY - dy - r.top);
+    };
+    const drop = async () => {
+      button.removeEventListener("pointermove", move);
+      for (const end of ["pointerup", "pointercancel"]) button.removeEventListener(end, drop);
+      if (!moving) return;
+      moving = false;
+      button.classList.remove("moving");
+      const [r, b] = [room(video), box.getBoundingClientRect()];
+      const part = (n, all) => (all > 0 ? Math.min(Math.max(n / all, 0), 1) : 0);
+      place = { x: part(b.left - r.left, r.width - ROUND), y: part(b.top - r.top, r.height - ROUND) };
+      const all = (await chrome.storage.local.get({ place: {} }).catch(() => ({ place: {} }))).place;
+      delete all[host]; // the newest at the end
+      all[host] = place;
+      chrome.storage.local.set({ place: Object.fromEntries(Object.entries(all).slice(-300)) }).catch(() => {});
+      hide = setTimeout(away, 2500);
+    };
+    button.addEventListener("pointermove", move);
+    for (const end of ["pointerup", "pointercancel"]) button.addEventListener(end, drop);
   }
   // After an update of the extension this old script cannot reach it any more.
   const ask = (m) => chrome.runtime.sendMessage(m).catch(() => null);
@@ -115,7 +207,7 @@
     "mousemove",
     async (e) => {
       const now = Date.now();
-      if (!e.isTrusted || now - last < 150 || globalThis.thrustKeeping) return;
+      if (!e.isTrusted || now - last < 150 || moving || globalThis.thrustKeeping) return;
       last = now;
       if (box && e.composedPath().includes(box)) return void clearTimeout(hide);
       const v = under(e.clientX, e.clientY);
@@ -126,13 +218,11 @@
       }
       if (!knows.yes) return;
       if (!box) build();
-      if (box.style.display === "none") say("saveVideo");
-      const r = v.getBoundingClientRect();
-      // In the corner where a page starts reading, away from close buttons.
-      box.style.top = `${Math.max(r.top, 0) + 10}px`;
-      const rtl = chrome.i18n.getMessage("@@bidi_dir") === "rtl";
-      box.style.left = rtl ? "auto" : `${Math.max(r.left, 0) + 10}px`;
-      box.style.right = rtl ? `${Math.max(innerWidth - r.right, 0) + 10}px` : "auto";
+      if (box.style.display === "none" || box.video !== v) {
+        say("saveVideo", false);
+        settle(); // while it cannot be seen, so that it is not in its own way
+        box.video = v;
+      }
       box.style.display = "block";
       clearTimeout(hide);
       hide = setTimeout(away, 2500);

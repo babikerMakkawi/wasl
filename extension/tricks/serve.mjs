@@ -337,6 +337,17 @@ function answer(host, path, port) {
   }
   if (path === "/watch") return ok(watch(port, "master.m3u8"));
   if (path === "/watch-drm") return ok(watch(port, "drm.m3u8"));
+  if (path === "/controls")
+    return ok(
+      page(
+        "Holiday - Films",
+        `<div style="position:relative;width:560px;height:320px"><video id="v" src="/1080p.mp4" style="width:560px;height:320px;background:#777"></video>
+        <div style="position:absolute;inset:0" aria-label="player"></div>
+        <button onclick="pressed = 1" style="position:absolute;left:4px;top:4px;margin:0;width:48px;height:48px;border-radius:50%">Mute</button>
+        <input type="range" style="position:absolute;left:56px;top:16px;width:120px">
+        <button onclick="pressed = 1" style="position:absolute;right:4px;top:4px;margin:0;width:48px;height:48px">Menu</button></div>`,
+      ),
+    );
   if (path === "/plain")
     return ok(page("Home video - Films", `<video id="v" src="/1080p.mp4" style="width:500px;height:300px"></video>`));
   if (path === "/1080p.mp4") return ok(Buffer.alloc(3_000_000, 7), "video/mp4");
