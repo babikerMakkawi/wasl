@@ -381,7 +381,8 @@ function useWay() {
 /** Gives true if the page should be opened again, so that its scripts find ours. */
 async function beginWalk(tab, url) {
   await remembered;
-  walks.set(tab, { since: Date.now(), steps: 0, idle: 0, pressed: {}, went: [], visits: {}, fresh: {}, slow: {}, hosts: [hostIn(url)].filter(Boolean), waited: [] });
+  const slow = posted(url) ? { [pageKey(url)]: true } : {};
+  walks.set(tab, { since: Date.now(), steps: 0, idle: 0, pressed: {}, went: [], visits: {}, fresh: {}, slow, hosts: [hostIn(url)].filter(Boolean), waited: [] });
   writeWalks();
   await useWay();
   // A page that answered a form cannot simply be asked for again.
@@ -429,9 +430,11 @@ const ways = {
     w.visits[k] = (w.visits[k] ?? 0) + 1;
     w.idle = 0;
     w.raced = false;
-    if (w.visits[k] >= 4) w.slow[k] = true;
+    // The answer to a form cannot be opened again if the server finds us too fast, and
+    // the person would have to solve the captcha before it once more. So no hurry there.
+    if (w.visits[k] >= 4 || posted(url)) w.slow[k] = true;
     writeWalks();
-    return { walking: true, slow: !!w.slow[k] };
+    return { walking: true };
   },
   async "way-look"(m, tab, url) {
     if (!makesWait(m.see)) return { quiet: quiet(m.see) };
@@ -445,7 +448,7 @@ const ways = {
   async "way-next"(m, tab, url) {
     const w = walkOf(tab);
     if (!w) return null;
-    const see = { ...m.see, url };
+    const see = { ...m.see, url, posted: posted(url) };
     const step = nextStep(see, w);
     const k = pageKey(url);
     if ((see.counting || step.do === "press" || makesWait(see)) && !w.waited.includes(hostIn(url))) w.waited.push(hostIn(url));
@@ -463,7 +466,7 @@ const ways = {
       if (posted(url)) step.do = "done";
     }
     writeWalks();
-    if (step.do !== "done") return { ...step, step: w.steps + 1 };
+    if (step.do !== "done") return { ...step, step: w.steps + 1, slow: !!w.slow[k] };
     const file = step.why === "files" ? bestFile(see) : null;
     if (file) found.set(tab, { url: file.url, page: url, title: see.title });
     await endWalk(tab);
@@ -714,7 +717,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.1";
+const VERSION = "0.9.2";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

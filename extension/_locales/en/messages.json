@@ -321,7 +321,7 @@
     "message": "This page wants you to sign in."
   },
   "way_press": {
-    "message": "Please press the button on the page yourself. Then it goes on."
+    "message": "Please press the button in the green frame yourself. Then it goes on."
   },
   "way_file": {
     "message": "Here is your file: $1"

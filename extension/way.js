@@ -47,31 +47,44 @@ export function makesWait(see) {
   const leads = see.buttons.some((b) => !b.ad && says(b) > 0);
   const waits = see.counting || see.buttons.some((b) => !b.ad && (b.off || !b.shown) && says(b) > 0) || WAITS.test(see.words ?? "");
   const holds = see.buttons.some((b) => !b.ad && b.text.length < 40 && WAITS.test(b.text));
+  // A captcha that holds the way on, and nothing to fill in: no sign-up, no letter.
+  if (see.person === "captcha" && see.buttons.some((b) => !b.ad && !b.asks && (b.off || !b.shown) && says(b) > 0)) return true;
   if (see.counting && (holds || SOON.test(see.words ?? ""))) return true;
   return (leads && see.counting) || (waits && see.buttons.some((b) => !b.ad && says(b) === 2 && (b.off || !b.shown)));
 }
 
 /**
- * see: { url, title, person, counting, scrolled, buttons, links, blocked }
- *   buttons: [{ i, text, href, ad, shown, off }]    links: from collect.js, or none yet
+ * see: { url, title, person, checked, posted, counting, scrolled, buttons, links, blocked, pictures }
+ *   buttons: [{ i, text, href, ad, shown, off, asks }]    links: from collect.js, or none yet
+ *     asks: its form wants something typed
+ *   checked: there was a captcha on this page    posted: this page is the answer to a form
  *   blocked: [addresses of pop-ups that were stopped after our last presses]
+ *   pictures: [addresses behind pictures without words that lead to other sites]
  * past: { steps, idle, pressed: { key: times }, went: [addresses], raced }
  *   raced: the countdown of this page was made to run faster
- * Gives { do, ... }: "ask" (a person is needed), "go" (url), "press" (i, key),
+ * Gives { do, ... }: "ask" (a person is needed; i: the button that is the real one), "go" (url), "press" (i, key),
  * "scroll", "wait", "again" (slowly, the server has its own clock), "done" (why).
  */
 export function nextStep(see, past) {
   const here = parse(see.url);
   if (!here) return { do: "done", why: "lost" };
-  if (see.person) return { do: "ask", why: see.person };
+  // One address behind several pictures, or behind a picture and a pop-up: an ad.
+  const pictures = see.pictures ?? [];
+  const bait = (u) => pictures.includes(u) && (pictures.indexOf(u) !== pictures.lastIndexOf(u) || !!see.blocked?.includes(u));
+  const baited = (b) => !!b.href && bait(parse(b.href, here.href)?.href);
+  if (see.person) {
+    const real = see.buttons.filter((b) => !b.ad && b.shown && !b.asks && says(b) > 0 && !baited(b)).sort((a, b) => b.off - a.off || says(b) - says(a))[0];
+    return { do: "ask", why: see.person, ...(see.person === "captcha" && real && { i: real.i }) };
+  }
   if (past.steps >= 40) return { do: "done", why: "stuck" };
   const page = { url: see.url, title: see.title };
   const judged = see.links ? sort(see.links, page) : [];
   // There it is: something to download, on this very page.
   if (judged.some((l) => l.group === "files")) return { do: "done", why: "files" };
 
-  // The address of the page carries the one it leads to.
-  const inside = unwrap(here.href);
+  // The address of the page carries the one it leads to. Not in the answer to a form:
+  // there it is something the site told itself, often an ad.
+  const inside = see.posted ? here.href : unwrap(here.href);
   if (inside !== here.href && !past.went.includes(inside)) {
     if (inside.startsWith("magnet:")) return { do: "done", why: "files" };
     const to = open(inside, here);
@@ -81,12 +94,15 @@ export function nextStep(see, past) {
   const bad = new Set(judged.filter((l) => l.group === "ads").map((l) => l.first));
   const key = (b) => `${here.pathname} ${b.text.trim().slice(0, 40)}`;
   const tries = (b) => past.pressed[key(b)] ?? 0;
-  const ready = see.buttons.filter((b) => fine(b) && says(b) > 0 && !bad.has(b.href));
-  const best = ready.filter((b) => tries(b) < 3).sort((a, b) => says(b) - says(a) || tries(a) - tries(b) || b.i - a.i)[0];
-  // Pressed twice, and both times the same address wanted to open elsewhere: no ad
-  // does that, they change.
+  const ready = see.buttons.filter((b) => fine(b) && says(b) > 0 && !bad.has(b.href) && !baited(b));
+  // Beside a captcha, many buttons take the click of a person only. That is for them to
+  // decide: one try, then the person presses.
+  const most = see.checked ? 1 : 3;
+  const best = ready.filter((b) => tries(b) < most).sort((a, b) => says(b) - says(a) || tries(a) - tries(b) || b.i - a.i)[0];
+  // Pressed twice, and both times the same address wanted to open elsewhere: ads
+  // change, or stand behind the pictures of the page too.
   const last = see.blocked?.at(-1);
-  if (last && see.blocked.filter((u) => u === last).length > 1 && !past.went.includes(last)) {
+  if (last && see.blocked.filter((u) => u === last).length > 1 && !past.went.includes(last) && !bait(last)) {
     const to = open(last, here);
     if (to && !bad.has(to)) return { do: "go", url: to, why: "window" };
   }
@@ -99,7 +115,7 @@ export function nextStep(see, past) {
     }
     return { do: "press", i: best.i, key: key(best) };
   }
-  if (see.person === "press" || ready.length) return { do: "ask", why: "press" };
+  if (ready.length) return { do: "ask", why: "press", i: ready.sort((a, b) => says(b) - says(a) || b.i - a.i)[0].i };
 
   // "This page moves on in 5 seconds." The address can also be that of an ad in some
   // script, so it is only taken when the page itself does nothing for a while.
@@ -110,7 +126,7 @@ export function nextStep(see, past) {
   }
   const holds = (b) => b.text.length < 40 && WAITS.test(b.text);
   const later = see.buttons.some((b) => !b.ad && ((says(b) > 0 && !fine(b)) || holds(b)));
-  if (!see.scrolled) return { do: "scroll" };
+  if (!see.scrolled && !see.checked) return { do: "scroll" };
   if (past.raced && !see.counting && past.idle >= 9) return { do: "again" };
   if (see.counting || (later && past.idle < 90)) return { do: "wait" };
   if (later) return { do: "done", why: "stuck" };

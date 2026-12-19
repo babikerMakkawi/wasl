@@ -55,11 +55,46 @@ test("addresses inside of addresses are shortcuts", () => {
 
 test("a person is asked where a person is needed", () => {
   const s = nextStep(see({ person: "captcha", buttons: all(b("Continue")) }), past());
-  assert.deepEqual(s, { do: "ask", why: "captcha" });
+  assert.deepEqual(s, { do: "ask", why: "captcha", i: 0 });
   for (const t of ["I'm not a robot", "Verify you are human", "Sign in to continue"])
     assert.notEqual(nextStep(see({ buttons: all(b(t)) }), past()).do, "press", t);
   const tired = past({ pressed: { "/a Continue": 3 } });
-  assert.deepEqual(nextStep(see({ buttons: all(b("Continue")) }), tired), { do: "ask", why: "press" });
+  assert.deepEqual(nextStep(see({ buttons: all(b("Continue")) }), tired), { do: "ask", why: "press", i: 0 });
+});
+
+test("a captcha before the way on, between fake buttons", () => {
+  const bait = "https://ads.example.org/4/same";
+  const held = see({ person: "captcha", checked: true, pictures: [bait, bait], buttons: all(b("Home"), b("Download", { href: bait }), b("Continue", { off: true })) });
+  assert.ok(makesWait(held), "nothing counts, but it holds the way on");
+  for (const other of [
+    see({ person: "captcha", buttons: all(b("Continue")) }), // nothing is held
+    see({ person: "captcha", buttons: all(b("Continue", { off: true, asks: true })) }), // a sign-up
+    see({ person: "captcha", buttons: all(b("Send message", { off: true }), b("Sign in", { off: true })) }),
+    see({ buttons: all(b("Continue", { off: true })) }), // no captcha
+  ])
+    assert.ok(!makesWait(other), JSON.stringify(other.buttons));
+  assert.deepEqual(nextStep(held, past()), { do: "ask", why: "captcha", i: 2 }, "the real one gets the frame");
+  // Solved. One try, then it is the person's button. The pictures are never pressed.
+  const solved = { ...held, person: null, scrolled: false, buttons: all(b("Home"), b("Download", { href: bait }), b("Continue")) };
+  const first = nextStep(solved, past());
+  assert.deepEqual([first.do, first.i], ["press", 2]);
+  assert.deepEqual(nextStep(solved, past({ pressed: { [first.key]: 1 } })), { do: "ask", why: "press", i: 2 });
+  // Its pop-up always has the same address, and is an ad all the same.
+  const popped = { ...solved, pictures: [bait], blocked: [bait, bait] };
+  assert.notEqual(nextStep(popped, past({ pressed: { [first.key]: 1 } })).do, "go");
+  // No scrolling away from the captcha while its button is still off.
+  assert.equal(nextStep({ ...solved, buttons: held.buttons.slice(2) }, past()).do, "wait");
+});
+
+test("one picture and one word that lead to the same place are no trap", () => {
+  const to = "https://files.example.net/page/7";
+  assert.equal(nextStep(see({ pictures: [to], buttons: all(b("Get link", { href: to })) }), past()).url, to);
+});
+
+test("the answer to a form: what its address carries is not the goal", () => {
+  const url = `https://blog.example.com/b/x1?d=${b64("https://ads.example.org/landing/").replace(/=+$/, "")}&s=e7f5`;
+  assert.equal(nextStep(see({ url }), past()).do, "go");
+  assert.equal(nextStep(see({ url, posted: true, counting: true, buttons: all(b("Please wait...", { off: true })) }), past()).do, "wait");
 });
 
 test("it knows when it is there, and when to give up", () => {

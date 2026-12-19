@@ -409,6 +409,25 @@ browser first (18 December 2026, signed out).
 - The tests with the real program saved films into the real Downloads folder and left them
   there. They remove them now.
 
+## Eighteenth round: captcha pages
+- **Looked at**: a short link of srnky.com (a front of ShrinkEarn), which uses a widely
+  used kit for such sites. Nothing counts on its first page: a captcha, a "Continue" that is
+  off, and three pictures that look like download buttons. Thrust did not offer itself, and
+  when asked it scrolled away from the captcha and waited for nothing.
+- **Seeing it**: Cloudflare's captcha sits in a closed shadow root. What shows it is an empty
+  answer field, with a place around it that is taken although nothing can be found in it.
+  A captcha that holds the way on is a waiting page now; a sign-up form is not.
+- **Showing it**: the captcha and the one real button get a green frame.
+- **The person's click**: the site takes only clicks of people on "Continue". That is not
+  worked around: one press, then the person is asked, and Thrust goes on behind it.
+- **Answers to forms** are walked in real time from the start. If the server found us too
+  fast, the page could not be opened again, and the captcha would have to be solved anew.
+  Their address may carry another one (here that of an ad company); it is not followed.
+- **Pop-ups**: "the same address twice is meant" was wrong, this site always opens the same
+  ad. An address that also stands behind a picture without words is an ad.
+- The page is rebuilt as `/w/gate` in `tricks/serve.mjs`.
+- **Not tried**: what comes behind the real captcha. Only a person can go there.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

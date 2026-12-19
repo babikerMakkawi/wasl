@@ -277,6 +277,8 @@ const played = (port, path) =>
 const ADS = (port) => `<div class="banner-ad"><a class="big" href="http://ads.localhost:${port}/offer?id=9">Continue</a>
     <button class="big" onclick="location.href='http://ads.localhost:${port}/offer?id=8'">Get Link</button></div>`;
 const POPS = (port) => `document.addEventListener("click", () => window.open("http://ads.localhost:${port}/pop-" + Math.random()), true);`;
+/** A picture that says "Download now". Always the same address, unlike other ads. */
+const FAKE = (port) => `<p><a href="http://ads.localhost:${port}/4/same" target="_blank"><img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="70"><rect width="240" height="70" fill="orange"/><text x="30" y="42">Download Now</text></svg>')}"></a></p>`;
 const waits = {
   // 1. A countdown; then the button appears. Every click also opens an ad.
   "/w/1": (port) => `<h1>Ten tips for loans</h1>${ADS(port)}<p id="n">Please wait <b id="s">10</b> seconds</p>
@@ -302,6 +304,27 @@ const waits = {
   // A person has to show that they are one. The test plays that person.
   "/w/human": (port) => `<h1>One more step</h1><div class="g-recaptcha" style="width:300px;height:74px;background:#eee"><textarea name="g-recaptcha-response" style="display:none"></textarea>I'm not a robot</div>
     <button id="go" onclick="window.early = !document.querySelector('textarea').value; if (!early) location.href = '/w/end'">Continue</button><p>Please wait <span>3</span> seconds</p>`,
+  // The same in a closed box that only shows an empty answer. Three pictures look like
+  // the button, the real one takes clicks of people only, and nothing counts yet.
+  "/w/gate": (port) => `<p>Please click on the box below to proceed.</p>${FAKE(port)}${FAKE(port)}
+    <form method="post" action="/w/given?d=${b64(`http://ads.localhost:${port}/landing/`).replace(/=+$/, "")}&s=e7f57932"><input type="hidden" name="alias" value="x1">
+    <div id="box" style="display:inline-block"><div><div id="in"></div><input type="hidden" name="cf-turnstile-response"></div></div><br>
+    <button id="go" type="submit" disabled onclick="window.open('http://ads.localhost:${port}/4/same', '_blank')">Continue</button></form>${FAKE(port)}
+    <div style="height:2600px">a lot of text</div>
+    <script>const inside = document.getElementById("in").attachShadow({ mode: "closed" });
+      setTimeout(() => (inside.innerHTML = '<div style="width:300px;height:65px;background:#333;color:#fff">Verify you are human</div>'), 1500);
+      addEventListener("click", (e) => { if (e.target !== go || e.isTrusted) return; window.byScript = (window.byScript ?? 0) + 1; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+      window.solve = () => { document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
+  // What its form answers. The server has a clock, and who asks too early has to begin again.
+  "/w/given": () => `<h1>Useful things</h1><p>Your link comes in <span id="timer">5</span> seconds</p>
+    <a class="get-link disabled" id="go" href="javascript:void(0)">Please wait...</a>
+    <script>const given = ${Date.now()}; let n = 5;
+      const i = setInterval(async () => { timer.textContent = --n; if (n > 0) return; clearInterval(i);
+        const r = await fetch("/w/ask?given=" + given); if (!r.ok) return (document.body.textContent = "Bad request");
+        go.href = await r.text(); go.textContent = "Get Link"; go.classList.remove("disabled"); }, 1000);</script>`,
+  // A sign-up is no waiting page, even with a captcha and a button that is off.
+  "/w/join": () => `<h1>New here?</h1><form><input type="email" name="email" placeholder="Email">
+    <div class="g-recaptcha" style="width:300px;height:74px;background:#eee">I'm not a robot</div><button disabled>Continue</button></form>`,
   // A sale with a clock, and buttons that mean something else.
   "/w/shop": () => `<h1>Sale!</h1><p>Ends in <b id="s">90</b> seconds</p><button>Continue shopping and sign in</button><a href="/w/shop?2">Next post</a>
     <script>let n = 90; setInterval(() => (s.textContent = --n), 1000)</script>`,
@@ -319,7 +342,7 @@ function locked(links) {
   return Buffer.concat([c.update(Buffer.concat([t, Buffer.alloc((16 - (t.length % 16)) % 16)])), c.final()]).toString("base64");
 }
 
-function answer(host, path, port) {
+function answer(host, path, port, method) {
   const t = truth(port);
   const ok = (body, type = "text/html; charset=utf-8", more = {}) => [200, { "Content-Type": type, ...more }, body];
   const to = (url) => [302, { Location: url }, ""];
@@ -330,6 +353,7 @@ function answer(host, path, port) {
     return ok(readFileSync(media), "video/mp2t", open);
   }
   if (path === "/w/post") return to("/w/3");
+  if (path.startsWith("/w/given") && method !== "POST") return to("/w/gate");
   if (path.startsWith("/w/ask")) {
     const early = Date.now() - Number(path.split("=")[1]) < 4500;
     return early ? [403, {}, "too early"] : ok(`http://films.localhost:${port}/w/end`, "text/plain");
@@ -409,7 +433,7 @@ export function serve(port = 0) {
     // A link that works only once, like many sites give out.
     const again = q.url.includes("once") && seen.filter((s) => s === `${host}${q.url}`).length > 1;
     if (again) return r.writeHead(403).end("used");
-    const [code, head, body] = answer(host, q.url, server.address().port);
+    const [code, head, body] = answer(host, q.url, server.address().port, q.method);
     // Parts of files, as Thrust asks for them.
     const part = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range ?? "");
     if (part && code === 200 && q.url.startsWith("/social/only-")) {

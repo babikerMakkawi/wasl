@@ -15,6 +15,7 @@
   let numbers = new Map();
   let counted = 0;
   let scrolled = false;
+  let checked = false; // there was a captcha here
   const blocked = [];
   let listening = false;
   document.addEventListener("thrust-popup", (e) => listening && blocked.push(String(e.detail).slice(0, 2000)));
@@ -41,7 +42,8 @@
       const text = (el.value || el.textContent || el.getAttribute("aria-label") || el.title || el.alt || "").replace(/\s+/g, " ").trim();
       if (!text || text.length > 90) return;
       const href = el.closest("a[href]")?.getAttribute("href") ?? "";
-      out.push({ i, text, href, ad: inAd(el) || /sponsored/i.test(el.getAttribute("rel") ?? ""), shown: visible(el), off: isOff(el) });
+      const asks = [...(el.form ?? el.closest("form"))?.elements ?? []].some((e) => /^(text|email|tel|textarea)$/.test(e.type) && visible(e));
+      out.push({ i, text, href, asks, ad: inAd(el) || /sponsored/i.test(el.getAttribute("rel") ?? ""), shown: visible(el), off: isOff(el) });
     });
     return out;
   }
@@ -61,13 +63,34 @@
     numbers = seen;
     return Date.now() - counted < 2500;
   }
-  /** A captcha that can be seen and is not solved yet, or a page that wants a sign-in. */
-  function person() {
+  const ANSWERS = '[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]';
+  /** The captcha that can be seen and is not solved yet. */
+  function captcha() {
+    const answers = [...document.querySelectorAll(ANSWERS)];
+    if (answers.some((e) => e.value)) return null;
     const boxes = document.querySelectorAll(
       '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="recaptcha/api2/anchor"],iframe[src*="recaptcha/enterprise/anchor"],iframe[src*="hcaptcha.com"],iframe[src*="challenges.cloudflare.com"]',
     );
-    const solved = [...document.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')].some((e) => e.value);
-    if (!solved && [...boxes].some((b) => visible(b) || b.childElementCount === 0)) return "captcha";
+    // A badge in the corner asks nobody anything.
+    const badge = (e) => e.closest(".grecaptcha-badge");
+    const box = [...boxes].find((b) => !badge(b) && (visible(b) || b.childElementCount === 0));
+    if (box) return box;
+    // Some sit in a closed box. Then there is an empty answer, and around it a place
+    // that is taken although nothing can be found in it.
+    for (const a of answers)
+      for (let e = a.parentElement, i = 0; e && i < 4 && !badge(e); e = e.parentElement, i++) {
+        if (e.innerText.trim() || e.querySelector("a,button,img,input:not([type=hidden])")) break;
+        const r = e.getBoundingClientRect();
+        if (r.height >= 40 && r.width >= 100 && visible(e)) return e;
+      }
+    return null;
+  }
+  /** What only a person can do here: a captcha, or a sign-in. */
+  function person() {
+    if (captcha()) {
+      checked = true;
+      return "captcha";
+    }
     return [...document.querySelectorAll("input[type=password]")].some(visible) ? "login" : null;
   }
   function look(links) {
@@ -76,13 +99,31 @@
       url: location.href,
       title: document.title,
       person: person(),
+      checked,
       counting,
       scrolled,
       words: (document.body?.innerText ?? "").slice(0, 4000),
       buttons: buttons(),
       links: links ? globalThis.thrustCollect(document, document.baseURI, true).items.slice(0, 1500) : null,
       blocked: blocked.slice(-6),
+      pictures: [...document.querySelectorAll("a[href] img")]
+        .map((e) => e.closest("a"))
+        .filter((a) => /^https?:$/.test(a.protocol) && a.hostname !== location.hostname && !a.textContent.trim())
+        .map((a) => a.href)
+        .slice(0, 200),
     };
+  }
+
+  // ---- a green frame around what the person has to press, as there are often
+  // three buttons that only look like it
+  let framed = [];
+  function frame(...all) {
+    all = all.filter(Boolean);
+    if (all.length === framed.length && all.every((e, i) => e === framed[i].el)) return;
+    for (const f of framed) [f.el.style.outline, f.el.style.outlineOffset] = f.was;
+    framed = all.map((el) => ({ el, was: [el.style.outline, el.style.outlineOffset] }));
+    for (const el of all) [el.style.outline, el.style.outlineOffset] = ["3px solid #39ff88", "4px"];
+    all[0]?.scrollIntoView({ block: "center" });
   }
 
   // ---- a small bar at the top, in a closed box of its own
@@ -125,19 +166,22 @@
     if (walking) ask({ do: "way-end" });
     walking = false;
     speed(1);
+    frame();
     box?.remove();
   }
   const speed = (n) => document.dispatchEvent(new CustomEvent("thrust-speed", { detail: String(n) }));
 
   // ---- walking
-  async function walk(slow) {
+  async function walk() {
     walking = true;
     for (let n = 0; walking; n++) {
       const see = look(n % 3 === 0);
       const a = await ask({ do: "way-next", see });
       if (!a || !walking) return;
-      if (a.do !== "ask") bar(t(slow ? "way_waits" : "way_goes", a.step), t("keep_stop"), stop);
-      speed(slow || a.do !== "wait" ? 1 : 20);
+      if (a.do !== "ask") bar(t(a.slow ? "way_waits" : "way_goes", a.step), t("keep_stop"), stop);
+      speed(a.slow || a.do !== "wait" ? 1 : 20);
+      if (a.do === "ask") frame(a.why === "captcha" && captcha(), list[a.i]);
+      else frame();
       if (a.do === "again") {
         location.reload();
         await nap(8000);
@@ -185,7 +229,7 @@
   chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (m.do !== "way-walk") return;
     reply(true);
-    if (!walking) walk(false);
+    if (!walking) walk();
   });
 
   (async () => {
@@ -194,7 +238,7 @@
     const now = await ask({ do: "way-hello", there });
     if (!now) return;
     if (now.again) return location.reload();
-    if (now.walking) return walk(now.slow);
+    if (now.walking) return walk();
     // Some quiet looks. Most pages are done after the first one.
     for (const wait of [700, 1100, 1500, 3000]) {
       await nap(wait);
@@ -202,12 +246,12 @@
       const see = look(false);
       if (see.person === "login") return;
       const a = await ask({ do: "way-look", see });
-      if (a?.begin) return walk(false);
+      if (a?.begin) return walk();
       if (a?.offer)
         return bar(t("way_offer"), t("way_skip"), async () => {
           const b = await ask({ do: "way-begin", url: location.href });
           if (b?.again) return location.reload();
-          walk(false);
+          walk();
         });
       if (a?.quiet) return;
     }
