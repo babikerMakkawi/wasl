@@ -1,23 +1,35 @@
 // The ad shield, inside the page itself: pop-ups that nobody asked for do not
-// open. Only on sites where the person switched it on. There are three ways to
-// open one: window.open, a click made by a script, and a form sent by a script.
+// open. Only on sites where the person switched it on, and while Thrust leads somebody
+// through pages that make people wait. Then it is strict: no new window at all.
+// There are three ways to open one: window.open, a click made by a script, and a form
+// sent by a script. Each of them can also be borrowed from an empty frame.
 (() => {
   const MARK = Symbol.for("thrust-shield");
   if (window[MARK]) return;
-  Object.defineProperty(window, MARK, { value: true });
 
+  const clock = performance.now.bind(performance);
   const site = (h) => h.split(".").slice(-2).join(".");
   const own = site(location.hostname || "x");
-  /** Somewhere else on the web? Pop-ups of the site itself are left alone. */
-  const away = (url) => {
+  let strict = false;
+  let swapped = -Infinity; // when the page last wanted to open itself once more
+  let allowed = "";
+  const parse = (url) => {
     try {
-      const u = new URL(url || "about:blank", document.baseURI);
-      return !/^https?:$/.test(u.protocol) || site(u.hostname) !== own;
+      return new URL(url || "about:blank", document.baseURI);
     } catch {
-      return true;
+      return null;
     }
   };
-  const tell = (url) => document.dispatchEvent(new CustomEvent("thrust-popup", { detail: String(url ?? "") }));
+  /** Somewhere else on the web? Pop-ups of the site itself are left alone. */
+  const away = (url) => {
+    const u = parse(url);
+    return strict || !u || !/^https?:$/.test(u.protocol) || site(u.hostname) !== own;
+  };
+  const tell = (url) => {
+    const u = parse(url);
+    if (u && u.hostname === location.hostname && u.pathname === location.pathname) swapped = clock();
+    document.dispatchEvent(new CustomEvent("thrust-popup", { detail: u?.href ?? "" }));
+  };
 
   // Pages check whether their pop-up is there; this one looks alive.
   const decoy = () => {
@@ -27,33 +39,67 @@
     w.document = { write() {}, writeln() {}, open() {}, close() {}, body: null };
     return w;
   };
-  const open = window.open;
-  window.open = function (url, ...rest) {
-    if (!away(url)) return open.call(this, url, ...rest);
-    tell(url);
-    return decoy();
-  };
-
   const opens = (target) => target && !/^_(self|parent|top)$/i.test(target);
-  const stops = (a) => a instanceof HTMLAnchorElement && opens(a.target) && away(a.href);
-  const click = HTMLElement.prototype.click;
-  HTMLElement.prototype.click = function () {
-    if (stops(this)) return tell(this.href);
-    return click.call(this);
-  };
-  const dispatch = EventTarget.prototype.dispatchEvent;
-  EventTarget.prototype.dispatchEvent = function (e) {
-    if (e?.type === "click" && !e.isTrusted && stops(this)) {
-      tell(this.href);
-      return false;
-    }
-    return dispatch.call(this, e);
-  };
-  for (const name of ["submit", "requestSubmit"]) {
-    const send = HTMLFormElement.prototype[name];
-    HTMLFormElement.prototype[name] = function (...a) {
-      if (opens(this.target) && away(this.action)) return tell(this.action);
-      return send.apply(this, a);
+  const stops = (a) => a?.tagName === "A" && opens(a.target) && away(a.href);
+
+  function guard(win) {
+    if (win[MARK]) return;
+    Object.defineProperty(win, MARK, { value: true });
+    const open = win.open;
+    win.open = function (url, ...rest) {
+      if (!away(url)) return open.call(this, url, ...rest);
+      tell(url);
+      return decoy();
     };
+    const click = win.HTMLElement.prototype.click;
+    win.HTMLElement.prototype.click = function () {
+      if (stops(this)) return tell(this.href);
+      return click.call(this);
+    };
+    const dispatch = win.EventTarget.prototype.dispatchEvent;
+    win.EventTarget.prototype.dispatchEvent = function (e) {
+      if (e?.type === "click" && !e.isTrusted && stops(this)) {
+        tell(this.href);
+        return false;
+      }
+      return dispatch.call(this, e);
+    };
+    for (const name of ["submit", "requestSubmit"]) {
+      const send = win.HTMLFormElement.prototype[name];
+      win.HTMLFormElement.prototype[name] = function (...a) {
+        if (opens(this.target) && away(this.action)) return tell(this.action);
+        return send.apply(this, a);
+      };
+    }
+    // An empty frame has all of these fresh. It gets ours in the moment it is looked into.
+    for (const [name, inside] of [["contentWindow", (w) => w], ["contentDocument", (d) => d?.defaultView]]) {
+      const old = Object.getOwnPropertyDescriptor(win.HTMLIFrameElement.prototype, name);
+      Object.defineProperty(win.HTMLIFrameElement.prototype, name, {
+        ...old,
+        get() {
+          const it = old.get.call(this);
+          try {
+            const w = inside(it);
+            if (w?.document) guard(w);
+          } catch {
+            // It belongs to another site, and has nothing that could be borrowed.
+          }
+          return it;
+        },
+      });
+    }
   }
+  guard(window);
+
+  // "The page opens once more in a new tab, and this one becomes the ad."
+  window.navigation?.addEventListener("navigate", (e) => {
+    const to = e.destination.url;
+    if (!strict || !e.cancelable || e.userInitiated || to === allowed || clock() - swapped > 3000) return;
+    if (!away(to) || site(parse(to)?.hostname ?? "") === own) return;
+    e.preventDefault();
+    tell(to);
+  });
+
+  document.addEventListener("thrust-strict", (e) => (strict = e.detail === "on"));
+  document.addEventListener("thrust-go", (e) => (allowed = String(e.detail)));
 })();

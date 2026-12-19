@@ -87,7 +87,9 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   of ad-heavy sites; a new trick gets added there first.
 - `extension/way.js` knows the way through pages that make people wait ("Jump to
   file"): it only thinks, `way-page.js` looks and presses, `way-main.js` is the clock
-  inside the page. `cnl.js` reads lists that sites hand to download managers
+  inside the page; it touches `Date` only if a countdown needs it, as some ad scripts freeze the
+  tab for that. A new trick with the clock must be tried on a real page in a real window.
+  `cnl.js` reads lists that sites hand to download managers
   (Click'n'Load). Test pages: `waits` in `tricks/serve.mjs`.
 - `extension/media.js` decides what is a video (no browser calls, tested with
   Node), `player.js` is the round button on videos: it takes a

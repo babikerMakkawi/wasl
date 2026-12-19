@@ -315,6 +315,41 @@ const waits = {
       setTimeout(() => (inside.innerHTML = '<div style="width:300px;height:65px;background:#333;color:#fff">Verify you are human</div>'), 1500);
       addEventListener("click", (e) => { if (e.target !== go || e.isTrusted) return; window.byScript = (window.byScript ?? 0) + 1; e.preventDefault(); e.stopImmediatePropagation(); }, true);
       window.solve = () => { document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
+  // Every way to open an ad that real pages were seen with, on every click.
+  "/w/swarm": (port) => `<h1>Ten tips for your skin</h1>${FAKE(port)}<div class="banner-ad"><a id="words" href="http://ads.localhost:${port}/offer?id=77" target="_blank">Play now</a></div>
+    <div id="empty" style="height:120px;background:#eee"></div>
+    <form id="own" method="post" action="/w/popad"></form>
+    <input type="hidden" name="cf-turnstile-response"><div class="cf-turnstile" style="width:300px;height:65px;background:#333"></div>
+    <button id="go" disabled onclick="window.open('http://ads.localhost:${port}/4/same', '_blank'); location.href = '/w/end'">Continue</button>
+    <script>window.tries = [];
+      // All timers are stopped by counting up to the newest one.
+      let last = setTimeout(() => {}, 9999), counted = 0; while (last-- > 0 && counted++ < 5e7) clearTimeout(last); window.counted = counted;
+      const ads = (n) => "http://ads.localhost:${port}/" + n + "-" + Math.random();
+      const borrowed = () => { const f = document.createElement("iframe"); f.style.display = "none"; document.body.append(f); return f.contentWindow; };
+      document.addEventListener("click", (e) => {
+        tries.push(e.target.id || e.target.tagName);
+        borrowed().open(ads("frame"), "_blank");
+        borrowed().document.defaultView.open(ads("frame-document"));
+        const a = document.createElement("a"); a.href = ads("link"); a.target = "_blank"; borrowed().HTMLElement.prototype.click.call(a);
+        const f = document.createElement("form"); f.action = ads("form"); f.target = "_blank"; document.body.append(f); borrowed().HTMLFormElement.prototype.submit.call(f);
+        // The site's own: a window first, then its form goes there.
+        window.open("about:blank", "Popup_Window", "width=600,height=400"); own.target = "Popup_Window"; own.submit();
+        if (e.target !== go) { window.open(location.href + "?step=2", "_blank"); location.href = ads("swap"); } // the tab becomes the ad
+      }, true);
+      window.solve = () => { document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
+  "/w/popad": (port) => `<h1>AD</h1><script>location.href = "http://ads.localhost:${port}/popad"</script>`,
+  // Its countdown goes by the time of day, and it keeps the tab busy for ever if somebody
+  // has touched that.
+  "/w/angry": () => `<h1>Nearly there</h1><p>Your link comes in <span id="s">12</span> seconds</p><button id="go" disabled>Get Link</button>
+    <script>const from = Date.now(); const i = setInterval(() => { if (Date.prototype.constructor !== Date) for (;;) window.x = (window.x ?? 0) + 1;
+      const left = Math.max(0, 12 - Math.floor((Date.now() - from) / 1000)); s.textContent = left; if (!left) { clearInterval(i); go.disabled = false; } }, 400);
+      go.onclick = () => (location.href = "/w/end");</script>`,
+  // "Skip ad": the button is there before its address is.
+  "/w/skip": () => `<h1>Our partner</h1><p>You can go on in <span class="counter">4</span> seconds</p><div class="skip-box"></div>
+    <script>let n = 4; const i = setInterval(() => { document.querySelector(".counter").textContent = --n; if (n > 0) return; clearInterval(i);
+      document.querySelector(".skip-box").innerHTML = '<a href="" id="go" onclick="return false">Skip Ad</a>';
+      realLater(() => { go.href = "/w/end"; go.removeAttribute("onclick"); }, 6000); }, 1000);
+      const realLater = (f, ms) => { const end = performance.now() + ms; const t = () => (performance.now() > end ? f() : requestAnimationFrame(t)); t(); };</script>`,
   // What its form answers. The server has a clock, and who asks too early has to begin again.
   "/w/given": () => `<h1>Useful things</h1><p>Your link comes in <span id="timer">5</span> seconds</p>
     <a class="get-link disabled" id="go" href="javascript:void(0)">Please wait...</a>

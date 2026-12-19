@@ -320,6 +320,9 @@
   "way_login": {
     "message": "This page wants you to sign in."
   },
+  "way_ad": {
+    "message": "That was an ad. The real button has a green frame."
+  },
   "way_press": {
     "message": "Please press the button in the green frame yourself. Then it goes on."
   },

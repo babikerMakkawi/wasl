@@ -38,6 +38,13 @@ test("it presses the real one, never an ad", () => {
   assert.equal(hash.do, "press");
 });
 
+test("a button may get its address late", () => {
+  const tired = past({ pressed: { "/a Skip Ad": 3 } });
+  assert.equal(nextStep(see({ buttons: all(b("Skip Ad", { href: "" })) }), tired).why, "press");
+  const s = nextStep(see({ buttons: all(b("Skip Ad", { href: "https://other.example.net/x" })) }), tired);
+  assert.deepEqual([s.do, s.url], ["go", "https://other.example.net/x"]);
+});
+
 test("addresses inside of addresses are shortcuts", () => {
   const to = "https://files.example.net/page/7";
   const s = nextStep(see({ url: `https://blog.example.com/go?link=${b64(to)}` }), past());

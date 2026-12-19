@@ -40,13 +40,17 @@
       }
   }
   let waiting = false;
+  let pause = 150;
   const soon = () => {
     if (waiting) return;
     waiting = true;
     setTimeout(() => {
       waiting = false;
+      const from = performance.now();
       sweep();
-    }, 150);
+      // Never more than a small part of the time, however heavy the page is.
+      pause = Math.min(5000, Math.max(150, (performance.now() - from) * 40));
+    }, pause);
   };
   new MutationObserver(soon).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
   soon();

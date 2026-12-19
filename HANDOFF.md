@@ -446,6 +446,28 @@ browser first (18 December 2026, signed out).
   opens; made anew for every drawing, its buttons forget that they can be pressed.
 - The font of icons has only 39 of them; there is no pencil for "Rename" yet.
 
+## Twentieth round: frozen tabs, and every way to open an ad
+- **Our fault**: with Jump to file on srnky.com the tab froze, took a whole processor and
+  gigabytes of memory. Parts of the clock were taken out one by one until it was clear: a
+  script of the page looks whether `Date` was touched, and then keeps the tab busy for ever.
+  Headless browsers never showed it, the ad script is quiet there. Try such pages in a real
+  window (`SHOW=1`), and measure with `Performance.getMetrics`.
+- **The date** is only touched for a countdown that does not get faster without it
+  (`thrust-date`). Timers have numbers of the browser's own: pages stop all timers by counting
+  up to the newest, and ours began at a billion.
+- **A guard for frozen tabs**: a page that is led through says something every few seconds.
+  After 15 silent ones, and no answer to a question, the tab is closed and opened anew, and
+  the site goes on the list `gentle`: no clock there any more.
+- **Ads, read out of the real scripts**: `open` borrowed from an empty frame; the page opened
+  once more in a new tab while the old one becomes the ad; the site's own pop-up form on the
+  first click; pictures that look like buttons. `shield.js` covers frames now, and is strict
+  while somebody is led: no new window at all, unless with Ctrl, the middle button or the menu.
+  Behind it `background.js` closes what still comes. The shield is there from the offer on.
+- **What comes behind the captcha** is known from the site's script only: 15 seconds, then the
+  server gives the address; for that the page is walked in real time.
+- **Load**: an ordinary page costs the same with and without the extension. Looking at a page
+  takes at most a twentieth of the time, however heavy it is.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

@@ -353,11 +353,47 @@ const walkOf = (tab) => {
 /** Sites that made somebody wait before. There, the walk begins by itself. */
 const waitingSites = async () => (await chrome.storage.local.get({ way: [] })).way;
 
+/** Sites that froze while their clock was ours. There everything is waited for real. */
+const gentleSites = async () => (await chrome.storage.local.get({ gentle: [] })).gentle;
+
+// A page that we lead through says something every few seconds. One that falls silent
+// is frozen: it would take a whole processor and more and more memory.
+const SILENCE = 15_000;
+const pulse = new Map(); // tab -> timer
+function listen(tab, url) {
+  clearTimeout(pulse.get(tab));
+  pulse.set(tab, setTimeout(() => frozen(tab, url), SILENCE));
+}
+function deaf(tab) {
+  clearTimeout(pulse.get(tab));
+  pulse.delete(tab);
+}
+async function frozen(tab, url) {
+  deaf(tab);
+  if (!walkOf(tab)) return;
+  const now = await chrome.tabs.get(tab).catch(() => null);
+  // On its way to another page, or put to sleep by the browser.
+  if (!now || now.discarded || now.frozen || now.status !== "complete" || now.url !== url) return;
+  // The last word: a page that only waits answers at once.
+  const alive = chrome.scripting.executeScript({ target: { tabId: tab }, func: () => true }).then(() => true, () => true);
+  if (await Promise.race([alive, new Promise((r) => setTimeout(() => r(false), 4000))])) return;
+  const all = new Set(await gentleSites());
+  all.add(hostIn(url));
+  await chrome.storage.local.set({ gentle: [...all].slice(-300) });
+  await endWalk(tab);
+  // Such a tab cannot be loaded again, only closed. The page opens anew beside it.
+  const fresh = await chrome.tabs.create({ url, index: now.index + 1, active: now.active }).catch(() => null);
+  await chrome.tabs.remove(tab).catch(() => {});
+  if (!fresh) return;
+  await beginWalk(fresh.id, url);
+}
+
 let registering = Promise.resolve();
 /** Scripts for waiting pages, one after the other: the last word counts. */
 function useWay() {
   registering = registering.then(async () => {
-    const ids = ["way-page", "way-main", "way-shield"];
+    const ids = ["way-page", "way-main", "way-guard", "way-shield"];
+    const gentle = new Set((await gentleSites()).map((h) => `*://${h}/*`));
     const there = (await chrome.scripting.getRegisteredContentScripts({ ids })).map((s) => s.id);
     const hosts = new Set([...(await waitingSites()), ...[...walks.values()].flatMap((w) => w.hosts)]);
     const matches = [...hosts].map((h) => `*://${h}/*`);
@@ -365,8 +401,12 @@ function useWay() {
     if ((await settings()).wait || walks.size)
       want.push({ id: "way-page", js: ["collect.js", "way-page.js"], matches: ["http://*/*", "https://*/*"], runAt: "document_idle" });
     if (matches.length) {
-      want.push({ id: "way-main", js: ["shield.js", "way-main.js"], matches, runAt: "document_start", world: "MAIN" });
-      want.push({ id: "way-shield", js: ["shield-page.js"], matches, runAt: "document_start" });
+      // The clock only in the page itself, the shield also in its frames, the empty ones too.
+      const clocked = matches.filter((m) => !gentle.has(m));
+      if (clocked.length) want.push({ id: "way-main", js: ["way-main.js"], matches: clocked, runAt: "document_start", world: "MAIN" });
+      const everywhere = { matches, runAt: "document_start", allFrames: true, matchOriginAsFallback: true };
+      want.push({ ...everywhere, id: "way-guard", js: ["shield.js"], world: "MAIN" });
+      want.push({ ...everywhere, id: "way-shield", js: ["shield-page.js"] });
     }
     const old = want.filter((w) => there.includes(w.id));
     const fresh = want.filter((w) => !there.includes(w.id));
@@ -389,6 +429,7 @@ async function beginWalk(tab, url) {
   return !posted(url);
 }
 async function endWalk(tab) {
+  deaf(tab);
   const w = walks.get(tab);
   if (!w) return;
   walks.delete(tab);
@@ -418,9 +459,12 @@ const ways = {
   async "way-hello"(m, tab, url) {
     const w = walkOf(tab);
     if (!w) return (await settings()).wait ? { walking: false } : null;
+    listen(tab, url);
     const k = pageKey(url);
+    const clocked = !(await gentleSites()).includes(hostIn(url));
+    if (!clocked) w.slow[k] = true;
     // The site was faster than our script for it. Once more, if that does no harm.
-    if (!m.there && !w.fresh[k] && !posted(url)) {
+    if (!m.there && clocked && !w.fresh[k] && !posted(url)) {
       w.fresh[k] = true;
       if (!w.hosts.includes(hostIn(url))) w.hosts.push(hostIn(url));
       writeWalks();
@@ -438,7 +482,14 @@ const ways = {
   },
   async "way-look"(m, tab, url) {
     if (!makesWait(m.see)) return { quiet: quiet(m.see) };
-    if (!(await waitingSites()).includes(hostIn(url))) return { offer: true };
+    if (!(await waitingSites()).includes(hostIn(url))) {
+      // The ads do not wait until somebody has decided.
+      offered.set(tab, hostIn(url));
+      const target = { tabId: tab, allFrames: true };
+      await chrome.scripting.executeScript({ target, files: ["shield.js"], world: "MAIN" }).catch(() => {});
+      await chrome.scripting.executeScript({ target, files: ["shield-page.js"] }).catch(() => {});
+      return { offer: true };
+    }
     await beginWalk(tab, url);
     return { begin: true };
   },
@@ -449,6 +500,7 @@ const ways = {
     const w = walkOf(tab);
     if (!w) return null;
     const see = { ...m.see, url, posted: posted(url) };
+    listen(tab, url);
     const step = nextStep(see, w);
     const k = pageKey(url);
     if ((see.counting || step.do === "press" || makesWait(see)) && !w.waited.includes(hostIn(url))) w.waited.push(hostIn(url));
@@ -485,6 +537,7 @@ const ways = {
   },
 };
 const found = new Map(); // tab -> the file at the end of its walk
+const offered = new Map(); // tab -> the site where a walk was offered
 async function onWay(way, m, from) {
   await recalledWalks;
   return from.frameId === 0 ? way(m, from.tab.id, from.url) : null;
@@ -609,22 +662,31 @@ async function fromPage(m, from) {
 }
 
 chrome.tabs.onCreated.addListener(async (tab) => {
-  if (!tab.openerTabId) return;
-  const from = await chrome.tabs.get(tab.openerTabId).catch(() => null);
-  if (!from?.url || !shieldFor(from.url, await shielded())) return;
+  const id = tab.openerTabId;
+  if (!id) return;
+  await recalledWalks;
+  const from = await chrome.tabs.get(id).catch(() => null);
+  if (!from?.url) return;
+  const led = !!walkOf(id);
+  const here = led || offered.get(id) === hostIn(from.url);
+  if (!here && !shieldFor(from.url, await shielded())) return;
   // Its address, and the page's word about the click, may come a moment later.
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < (led ? 4 : 12); i++) {
     const now = await chrome.tabs.get(tab.id).catch(() => null);
     if (!now) return; // closed already
-    if (isWanted(now.pendingUrl || now.url || "", from.url, wanted.get(from.id), Date.now())) return;
+    const url = now.pendingUrl || now.url || "";
+    // While we lead, the site itself has no reason for a new tab either.
+    if (isWanted(url, led ? "https://nobody.invalid/" : from.url, wanted.get(id), Date.now())) return;
     await new Promise((r) => setTimeout(r, 50));
   }
   await chrome.tabs.remove(tab.id).catch(() => {});
-  await caught(from.id);
+  if (led && tab.active) await chrome.tabs.update(id, { active: true }).catch(() => {});
+  await caught(id);
 });
 chrome.tabs.onRemoved.addListener((id) => {
   wanted.delete(id);
-  if (walks.delete(id)) writeWalks();
+  offered.delete(id);
+  endWalk(id); // what it has learned stays
   chrome.storage.session.remove(`caught-${id}`);
   forget(id, Infinity);
 });
@@ -717,7 +779,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.2";
+const VERSION = "0.9.3";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

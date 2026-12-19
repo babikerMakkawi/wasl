@@ -98,7 +98,13 @@ export function nextStep(see, past) {
   // Beside a captcha, many buttons take the click of a person only. That is for them to
   // decide: one try, then the person presses.
   const most = see.checked ? 1 : 3;
-  const best = ready.filter((b) => tries(b) < most).sort((a, b) => says(b) - says(a) || tries(a) - tries(b) || b.i - a.i)[0];
+  // A button without an address may get one later ("Skip ad"): that is no new try.
+  const address = (b) => {
+    const to = b.href ? parse(b.href, here.href) : null;
+    const out = to && /^https?:$/.test(to.protocol) && to.href.split("#")[0] !== here.href.split("#")[0];
+    return out && !past.went.includes(to.href) ? to.href : null;
+  };
+  const best = ready.filter((b) => tries(b) < most || address(b)).sort((a, b) => says(b) - says(a) || tries(a) - tries(b) || b.i - a.i)[0];
   // Pressed twice, and both times the same address wanted to open elsewhere: ads
   // change, or stand behind the pictures of the page too.
   const last = see.blocked?.at(-1);
@@ -107,12 +113,9 @@ export function nextStep(see, past) {
     if (to && !bad.has(to)) return { do: "go", url: to, why: "window" };
   }
   if (best) {
-    const to = best.href ? parse(best.href, here.href) : null;
-    const leaves = to && /^https?:$/.test(to.protocol) && to.href.split("#")[0] !== here.href.split("#")[0];
-    if (leaves && !past.went.includes(to.href)) {
-      const url = open(to.href, here);
-      if (url) return { do: "go", url: unwrapped(url, here), why: "link" };
-    }
+    const to = address(best);
+    const url = to && open(to, here);
+    if (url) return { do: "go", url: unwrapped(url, here), why: "link" };
     return { do: "press", i: best.i, key: key(best) };
   }
   if (ready.length) return { do: "ask", why: "press", i: ready.sort((a, b) => says(b) - says(a) || b.i - a.i)[0].i };

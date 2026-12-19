@@ -231,6 +231,11 @@ try {
   // ---- pages that make people wait
   const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
   const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
+  /** As if it had never led anybody. What the last tab has learned is written down first. */
+  const newcomer = async () => {
+    await nap(600);
+    await popup.run("chrome.storage.local.set({ gentle: [], way: [] })");
+  };
   const bar = (tab) => tab.run("[...document.documentElement.children].some((e) => e.style.zIndex === '2147483647')");
   await test("jump to file: four waiting pages, one press, no ad", async () => {
     web.seen.length = 0;
@@ -259,7 +264,7 @@ try {
     await again.close();
   });
   await test("it offers itself on waiting pages only", async () => {
-    await popup.run("chrome.storage.local.set({ way: [] })");
+    await newcomer();
     const shop = await Tab.at(w("shop", "shop"));
     const t = await Tab.at(w("other", 1));
     await until("the offer", () => bar(t), 8000);
@@ -282,7 +287,7 @@ try {
     await t.close();
   });
   await test("a captcha in a closed box, fake buttons, and a button for people only", async () => {
-    await popup.run("chrome.storage.local.set({ way: [] })");
+    await newcomer();
     const join = await Tab.at(w("shop", "join"));
     const offered = await Tab.at(w("other", "gate"));
     await until("the offer", () => bar(offered), 8000);
@@ -313,6 +318,62 @@ try {
     assert.equal(web.seen.filter((s) => s.includes("/w/given")).length, 1, "the captcha was solved once");
     assert.deepEqual((await ads()).map((x) => x.url), []);
     await t.close();
+  });
+  await test("every click wants to open ads, and none comes", async () => {
+    await newcomer();
+    web.seen.length = 0;
+    const t = await Tab.at(w("wait", "swarm"));
+    await ask({ do: "jump", tab: await walker(w("wait", "swarm")) });
+    await until("the frames", () => t.run("go.style.outline.includes('3px')"), 12_000);
+    const pages = async () => (await targets()).filter((x) => x.type === "page").length;
+    const before = await pages();
+    assert.ok((await t.run("counted")) < 1e5, "stopping all timers does not take for ever");
+    for (const what of ["#empty", "#empty", "img", "#words"]) {
+      await t.click(...(await t.middle(what)));
+      await nap(900);
+      assert.equal(await t.run("location.pathname"), "/w/swarm", `${what}: the page stays`);
+    }
+    await t.picture("way-swarm");
+    assert.ok((await t.run("tries.length")) >= 2, "the page really tried");
+    await t.run("solve()");
+    await nap(300);
+    if ((await t.run("location.pathname")) === "/w/swarm") await t.click(...(await t.middle("#go")));
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 12_000);
+    await nap(800);
+    assert.deepEqual(web.seen.filter((s) => s.startsWith("ads.") || s.includes("popad")), [], "no ad was opened");
+    assert.equal(await pages(), before, "and no tab");
+    await t.close();
+  });
+  await test("a person can still open a tab on purpose", async () => {
+    const t = await Tab.at(w("wait", "gate"));
+    await ask({ do: "jump", tab: await walker(w("wait", "gate")) });
+    await until("the frames", () => t.run("go.style.outline.includes('3px')"), 12_000);
+    await t.run("document.body.insertAdjacentHTML('afterbegin', '<a id=mine href=\"http://films.localhost:' + location.port + '/on-purpose\">About us</a>'); scrollTo(0, 0)");
+    const [x, y] = await t.middle("#mine");
+    for (const type of ["mousePressed", "mouseReleased"])
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, modifiers: 2 }, t.session);
+    const mine = await until("its tab", async () => (await targets()).find((x) => x.url.endsWith("/on-purpose")));
+    await nap(1200);
+    assert.ok((await targets()).some((x) => x.targetId === mine.targetId), "it stays");
+    await send("Target.closeTarget", { targetId: mine.targetId });
+    await t.close();
+  });
+  await test("a button that gets its address late", async () => {
+    const t = await Tab.at(w("wait", "skip"));
+    await ask({ do: "jump", tab: await walker(w("wait", "skip")) });
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 25_000);
+    await t.close();
+  });
+  await test("a page that freezes the tab is closed, and opened without our clock", async () => {
+    await newcomer();
+    const url = w("other", "angry");
+    const t = await Tab.at(url);
+    ask({ do: "jump", tab: await walker(url) });
+    const ended = await until("the end, in a new tab", async () => (await targets()).find((x) => x.type === "page" && x.url.endsWith("/w/end")), 75_000);
+    assert.notEqual(ended.targetId, t.id);
+    assert.ok(!(await targets()).some((x) => x.targetId === t.id), "the frozen one is gone");
+    assert.deepEqual(await popup.run("chrome.storage.local.get('gentle').then((s) => s.gentle)"), ["other.localhost"]);
+    await send("Target.closeTarget", { targetId: ended.targetId });
   });
   await test("links that a site hands to a download manager", async () => {
     const t = await Tab.at(w("wait", "folder"));

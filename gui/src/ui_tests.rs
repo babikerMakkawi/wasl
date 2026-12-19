@@ -2124,7 +2124,7 @@ fn deleting_asks_first() {
         d.mark(b);
         // The menu of a ticked one is about all of them.
         d.say(Msg::More(a));
-        assert!(d.shows(t.copy_files) && !d.shows(t.rename));
+        assert!(d.shows(t.copy_links) && !d.shows(t.rename));
         d.picture("menu-many");
         d.say(Msg::MenuOver);
         d.click(t.delete);
