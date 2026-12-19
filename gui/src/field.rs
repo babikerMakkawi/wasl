@@ -72,14 +72,10 @@ fn menu<'a>(k: Kit, o: Open, empty: bool) -> Element<'a, Pick> {
         one(k.t.cut, Pick::Cut, o.marked),
         one(k.t.select_all, Pick::All, !empty),
     ];
-    let solid = iced::Color {
-        a: 1.0,
-        ..k.p.raised
-    };
     container(all.spacing(1))
         .padding(5)
         .width(WIDTH)
-        .style(style::boxed(solid, k.p.border, k.p.round.min(12.0)))
+        .style(style::floating(k.p))
         .into()
 }
 
@@ -280,11 +276,7 @@ impl overlay::Overlay<Msg, Theme, R> for Menu<'_, '_> {
         let limits = layout::Limits::new(Size::ZERO, bounds);
         let node = self.menu.as_widget_mut().layout(self.drawn, r, &limits);
         let size = node.size();
-        // It opens to the side where there is room, and never leaves the window.
-        let left = if self.rtl { size.width } else { 0.0 };
-        let x = (self.at.x - left).min(bounds.width - size.width - 4.0);
-        let y = self.at.y.min(bounds.height - size.height - 4.0);
-        node.move_to(Point::new(x.max(4.0), y.max(4.0)))
+        node.move_to(crate::pop::place(self.at, size, bounds, self.rtl))
     }
 
     fn draw(

@@ -429,8 +429,10 @@ browser first (18 December 2026, signed out).
 - **Not tried**: what comes behind the real captcha. Only a person can go there.
 
 ## Nineteenth round: many at once, and the right mouse button
-- **"More" said nothing.** It is "Actions" now, three short columns: the file, its link,
-  removing it. The box for a fingerprint opens only when somebody wants it.
+- **"More" said nothing.** It is "Actions" now, and opens the same menu as the right mouse
+  button, where the mouse is (`pop.rs`). A panel inside the card was tried first; the owner
+  wanted a real menu. On a ticked download the menu is about all ticked ones. Only what needs
+  room opens in the card: a new name, a fingerprint, the files of a torrent.
 - **Ticking**: while something is ticked, a bar takes the place of the tabs, so nothing
   jumps. What a search or a tab hides is never touched, even if it is ticked.
 - **Moving** goes the way that another folder in the first question goes (`wish`,

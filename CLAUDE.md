@@ -59,9 +59,10 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   what is true in the list; nothing else touches them. The download already runs
   while the question is open (`Item::asking`); another folder or name is a `wish`
   that `List::move_next` carries out.
-- `gui/src/many.rs` has the tick boxes, the bar about the ticked ones and `actions`, the
-  panel of one download. It acts only on what can be seen. Files are deleted through
-  `system::to_bin`, after a question, never directly.
+- `gui/src/many.rs` has the tick boxes, the bar about the ticked ones and the `menu` of a
+  download. It acts only on what can be seen. Files are deleted through `system::to_bin`,
+  after a question, never directly. `pop.rs` shows that menu above the page, where the
+  mouse is, for "Actions" and the right button alike.
 - Every text box goes through `field()` in `gui/src/field.rs`: that is its right-click menu.
 - `gui/src/bar.rs` is the top bar of all our windows on Windows (the system's own
   stays on Linux and macOS). Its buttons stay on the right in Arabic too, like in

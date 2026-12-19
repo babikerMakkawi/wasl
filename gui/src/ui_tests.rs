@@ -905,6 +905,7 @@ fn a_magnet_link_and_its_files() {
         assert!(d.shows(&i18n::people(l, 23)) && d.shows(&i18n::files_of(l, 4, 4)));
         d.click(t.more);
         assert!(!d.shows(t.open_in_browser) && !d.shows(t.check));
+        d.click(t.choose_files);
         d.click("poster.jpg");
         d.click("Extras/making-of.mp4");
         d.picture("torrent");
@@ -925,7 +926,6 @@ fn a_magnet_link_and_its_files() {
         // Finished: one more file can still be fetched.
         d.finishes(id);
         assert!(d.shows(t.done) && !d.shows(t.sharing));
-        d.click(t.more);
         d.click("Sintel.mkv");
         assert!(d.shows(t.file_is_here) && d.item(id).finished());
         d.click("poster.jpg");
@@ -975,11 +975,12 @@ fn sharing_is_a_choice() {
         assert!(d.shows(t.sharing) && d.shows(&gave), "30 before and 10 now");
         d.picture("sharing");
         assert_eq!(d.app.list.running(), 0, "it takes nobody's place");
+        d.click(t.more);
         d.click(t.stop_sharing);
         let stop = &d.item(id).sharing.as_ref().unwrap().stop;
         assert!(stop.is_cancelled());
         d.say(Msg::ShareEnded(id, Err(Error::Cancelled)));
-        assert!(d.item(id).sharing.is_none() && d.shows(t.share));
+        assert!(d.item(id).sharing.is_none() && !d.shows(t.sharing));
 
         // "Always" in the settings leaves this one alone: the person stopped it.
         d.say(Msg::Go(Page::Settings));
@@ -1159,7 +1160,7 @@ fn searching_and_taking() {
         let i = &d.app.list.items[0];
         assert_eq!(i.name, "Living Dead soundtrack");
         assert_eq!(i.status, Status::Running);
-        assert_eq!(d.app.more, Some(i.id));
+        assert_eq!(d.app.many.files, Some(i.id));
         // Every template, in the smallest window.
         d.say(Msg::HitKind(None));
         (d.app.width, d.app.height) = (740.0, 480.0);
@@ -2121,6 +2122,11 @@ fn deleting_asks_first() {
         assert!(d.app.many.doomed.is_empty());
         d.mark(a);
         d.mark(b);
+        // The menu of a ticked one is about all of them.
+        d.say(Msg::More(a));
+        assert!(d.shows(t.copy_files) && !d.shows(t.rename));
+        d.picture("menu-many");
+        d.say(Msg::MenuOver);
         d.click(t.delete);
         assert!(d.shows(&i18n::delete_question(l, 2, "", 1)));
         d.picture("delete");
@@ -2182,14 +2188,43 @@ fn the_actions_of_one() {
             d.look(|l| l.template = template);
             for width in [1280.0, 760.0] {
                 d.app.width = width;
-                d.say(Msg::Choose(id));
-                assert!(d.shows(t.delete_file), "{name} {width}");
+                // Where the mouse is, and never out of the window.
+                let y = d.app.height - 60.0;
+                d.app.pointer.set(iced::Point::new(width * 0.6, y));
+                d.say(Msg::More(id));
+                let place = d.screen().find(t.delete_file).unwrap().bounds();
+                assert!(place.y + place.height < d.app.height, "{name} {width}");
                 d.picture(&format!("actions-{name}-{width}"));
             }
         }
         d.look(|l| l.template = Template::Strand);
+        // Even in a very low window all of it can be reached.
+        d.app.height = 300.0;
+        let mut s = d.screen();
+        let x = if d.app.rtl() { 400.0 } else { 520.0 };
+        s.point_at(iced::Point::new(x, 150.0));
+        let down = iced::mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 };
+        let _ = s.simulate([Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: down,
+        })]);
+        let _ = s.click(t.delete_file).expect("it scrolls");
+        let all: Vec<Msg> = s.into_messages().collect();
+        assert!(matches!(all.as_slice(), [Msg::Picked(_)]), "{all:?}");
+        d.app.height = 900.0;
+        // A click beside it closes it and does nothing else; so does Escape.
+        let beside = |d: &Desk| {
+            let mut s = d.screen();
+            s.point_at(iced::Point::new(60.0, 120.0));
+            let _ = s.simulate(click());
+            s.into_messages().collect::<Vec<_>>()
+        };
+        assert_eq!(format!("{:?}", beside(&d)), "[MenuOver]");
+        d.say(Msg::Escape);
+        assert!(!d.shows(t.delete_file) && d.app.more.is_none());
+        d.click(t.more);
         d.click(t.compare);
-        assert!(d.shows(t.check));
+        assert!(d.shows(t.check) && d.app.more.is_none());
+        d.click(t.more);
         d.click(t.rename);
         assert!(d.app.many.renaming.is_some());
         d.picture("rename");

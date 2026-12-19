@@ -79,11 +79,17 @@ pub fn window(app: &App) -> El<'_> {
     };
     let body = bar::under(app, k, bar::Of::Main, "", behind_bar(app, k), body);
     let picture = app.player.as_ref().is_some_and(|p| p.now.picture.is_some());
-    if app.settings.looks.motion == Motion::Off || (film && picture) {
-        return body;
-    }
-    let dots = Shader::new(dots(app)).width(Fill).height(Fill);
-    stack![dots, body].into()
+    let still = app.settings.looks.motion == Motion::Off || (film && picture);
+    let page = if still {
+        body
+    } else {
+        let dots = Shader::new(dots(app)).width(Fill).height(Fill);
+        stack![dots, body].into()
+    };
+    let here = app.more.filter(|_| app.page == Page::Downloads);
+    let menu = here.and_then(|id| app.list.get(id));
+    let menu = menu.map(|i| many::menu(app, k, i));
+    crate::pop::layer(page, menu, app.menu_at, k.rtl, &app.pointer)
 }
 
 /// The top bar continues what is below it: a sidebar or a panel goes up to the
@@ -739,11 +745,13 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         }
         let air = if k.air < 10 { 6 } else { 10 };
         let on = now == Some(i.id);
-        button(line(k.rtl, cells).spacing(12))
+        let row = button(line(k.rtl, cells).spacing(12))
             .padding([air, 12])
             .width(Fill)
             .style(style::row_style(k.p, on))
-            .on_press(Msg::Choose(i.id))
+            .on_press(Msg::Choose(i.id));
+        iced::widget::mouse_area(row)
+            .on_right_press(Msg::More(i.id))
             .into()
     });
     let list = iced::widget::Column::with_children(rows).spacing(2);

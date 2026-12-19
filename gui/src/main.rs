@@ -18,6 +18,7 @@ mod look;
 mod many;
 mod picker;
 mod player;
+mod pop;
 mod prefs;
 mod search;
 mod small;
@@ -108,7 +109,11 @@ pub enum Msg {
     Reveal(u64),
     CopyLink(u64),
     Browse(u64),
+    /// Open the menu of this download where the mouse is.
     More(u64),
+    MenuOver,
+    /// Something from that menu.
+    Picked(Box<Msg>),
     NewLink(u64, String),
     UseNewLink(u64),
     StartNow(u64),
@@ -253,8 +258,10 @@ pub struct App {
     pub paste: String,
     pub search: String,
     pub filter: Filter,
-    /// The card whose second row of buttons is open.
+    /// The download whose menu is open, and where.
     pub more: Option<u64>,
+    pub menu_at: iced::Point,
+    pub pointer: std::cell::Cell<iced::Point>,
     /// What is typed in "paste the new link here", per download.
     pub new_links: HashMap<u64, String>,
     /// Links found in the clipboard, offered but never started by themselves.
@@ -571,6 +578,8 @@ impl App {
             search: String::new(),
             filter: Filter::All,
             more: None,
+            menu_at: iced::Point::ORIGIN,
+            pointer: Default::default(),
             new_links: HashMap::new(),
             offer: vec![],
             last_clip: String::new(),
@@ -1519,12 +1528,14 @@ impl App {
                 }
             }
             Msg::More(id) => {
-                self.many.renaming = None;
-                self.more = if self.more == Some(id) {
-                    None
-                } else {
-                    Some(id)
-                }
+                self.more = Some(id);
+                self.menu_at = self.pointer.get();
+                self.chosen = Some(id); // the side panel follows
+            }
+            Msg::MenuOver => self.more = None,
+            Msg::Picked(m) => {
+                self.more = None;
+                return self.handle(*m);
             }
             Msg::NewLink(id, s) => {
                 self.new_links.insert(id, s);
@@ -1763,7 +1774,7 @@ impl App {
                 };
                 self.watch_soon = watch.then_some(id).or(self.watch_soon);
                 // Its files can be chosen right away on the first page.
-                self.more = Some(id);
+                self.many.files = Some(id);
                 return Task::batch([self.say(t.taken), self.changed()]);
             }
             Msg::OpenPage(p) => {
@@ -2093,12 +2104,14 @@ impl App {
                     self.editing = None;
                 } else if self.ask_close {
                     self.ask_close = false;
+                } else if self.more.is_some() {
+                    self.more = None;
                 } else if !self.many.doomed.is_empty() {
                     self.many.doomed.clear();
                 } else if self.many.renaming.is_some() {
                     self.many.renaming = None;
-                } else if self.more.is_some() {
-                    self.more = None;
+                } else if self.many.files.is_some() {
+                    self.many.files = None;
                 } else if self.page == Page::Downloads && !self.marked().is_empty() {
                     return self.many(many::Do::Nothing);
                 } else if self.page != Page::Downloads {

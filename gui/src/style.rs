@@ -137,6 +137,20 @@ pub fn boxed(back: Color, line: Color, radius: f32) -> impl Fn(&Theme) -> contai
     }
 }
 
+/// Something that lies above the page, like a menu. Never see-through.
+pub fn floating(p: Palette) -> impl Fn(&Theme) -> container::Style {
+    let back = Color { a: 1.0, ..p.raised };
+    let base = boxed(back, p.border, p.round.min(12.0));
+    move |t| container::Style {
+        shadow: iced::Shadow {
+            color: Color::BLACK.scale_alpha(if p.dark { 0.55 } else { 0.22 }),
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 22.0,
+        },
+        ..base(t)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     /// The one main thing to do.

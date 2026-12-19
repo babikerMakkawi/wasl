@@ -454,8 +454,8 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     if let Some(e) = lost(k, i) {
         all = all.push(e);
     }
-    if app.more == Some(i.id) {
-        all = all.push(many::actions(app, k, i));
+    for e in many::boxes(app, k, i) {
+        all = all.push(e);
     }
     let card = container(all)
         .padding([k.air, 14])
@@ -681,18 +681,17 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     } else {
         Kind::Quiet
     };
-    if !k.narrow {
-        v.push(act(k, kind, icon::MORE, t.more, Msg::More(id)).into());
-    }
+    v.push(act(k, kind, icon::MORE, t.more, Msg::More(id)).into());
     k.flow(v)
 }
 
 /// Every button of one download, for the side panel.
 pub fn buttons_of<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
-    column![main_buttons(app, k, i), many::actions(app, k, i)]
-        .spacing(8)
-        .align_x(start(k.rtl))
-        .into()
+    let mut c = column![main_buttons(app, k, i)].spacing(8);
+    for e in many::boxes(app, k, i) {
+        c = c.push(e);
+    }
+    c.align_x(start(k.rtl)).into()
 }
 
 /// Files that can never be complete, and the way out.

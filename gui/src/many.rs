@@ -1,5 +1,5 @@
 //! What can be done with downloads that are in the list, one or many at a time: the
-//! tick boxes, the bar about the ticked ones, and the actions of a single one.
+//! tick boxes, the bar about the ticked ones, and the menu of a single one.
 
 use crate::field::field;
 use crate::frame::Page;
@@ -8,13 +8,13 @@ use crate::list::{Item, List, Status};
 use crate::small::Do as Small;
 use crate::style::{self, Kind, MEDIUM, glyph, icon, line, start};
 use crate::system;
-use crate::view::{self, El, Kit, act, muted, name_room, shorten, size, tip, wide};
+use crate::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
 use crate::{App, Msg};
 use iced::keyboard::Modifiers;
-use iced::widget::{button, column, container, space, text, text_input};
+use iced::widget::{button, column, container, scrollable, space, text, text_input};
 use iced::{Color, Fill, Task};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub const RENAME_BOX: &str = "rename";
 
@@ -58,6 +58,8 @@ pub enum Do {
     NameIt,
     /// The box for a fingerprint.
     Print(u64),
+    /// The files of a torrent, to choose from.
+    Files(u64),
 }
 
 #[derive(Default)]
@@ -68,6 +70,8 @@ pub struct Many {
     /// They are deleted when the person says yes.
     pub doomed: Vec<u64>,
     pub renaming: Option<(u64, String)>,
+    /// The torrent whose files are shown in its card.
+    pub files: Option<u64>,
 }
 
 impl App {
@@ -189,6 +193,9 @@ impl App {
                     return self.say(t.some_stay);
                 }
                 return self.changed();
+            }
+            Do::Files(id) => {
+                self.many.files = (self.many.files != Some(id)).then_some(id);
             }
             Do::Print(id) => {
                 if self.prints.remove(&id).is_none() {
@@ -418,32 +425,124 @@ pub fn question<'a>(app: &App, k: Kit) -> Option<El<'a>> {
     Some(view::strip(k, words, vec![yes.into(), no.into()]))
 }
 
-// --------------------------------------------------- the actions of one download
+// ---------------------------------------------------------- the menu of a download
 
-pub fn actions<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
+/// One line of the menu.
+fn entry<'a>(k: Kit, c: char, words: &'static str, kind: Kind, m: Msg) -> El<'a> {
+    let sign = match kind {
+        Kind::Danger => glyph(c, 14.0),
+        _ => glyph(c, 14.0).color(k.p.muted),
+    };
+    let v = vec![sign.into(), text(words).size(13).into()];
+    let words = container(line(k.rtl, v).spacing(11)).width(Fill);
+    button(words.align_x(start(k.rtl)))
+        .padding([6, 11])
+        .width(Fill)
+        .style(style::button_style(k.p, kind))
+        .on_press(Msg::Picked(Box::new(m)))
+        .into()
+}
+
+/// What can be done with it, in groups. If it is one of several ticked ones: what can be
+/// done with all of them, as people know it from folders.
+pub fn menu<'a>(app: &App, k: Kit, i: &Item) -> El<'a> {
+    let marked = app.marked();
+    let many = marked.len() > 1 && marked.contains(&i.id);
+    let groups = match many {
+        true => for_many(app, k, &marked),
+        false => for_one(k, i),
+    };
+    let mut c = column![].width(Fill);
+    if many {
+        let head = text(i18n::marked(k.l, marked.len())).size(12);
+        c = c.push(container(wide(k, head.color(k.p.muted))).padding([5, 11]));
+    }
+    for (n, g) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
+        if n > 0 {
+            let hair = container(space()).width(Fill).height(1);
+            let hair = hair.style(style::boxed(k.p.border, k.p.border, 0.0));
+            c = c.push(container(hair).padding([4, 8]));
+        }
+        for e in g {
+            c = c.push(e);
+        }
+    }
+    // In a very low window it scrolls.
+    let c = scrollable(c).style(style::scroll_style(k.p));
+    container(c)
+        .padding(5)
+        .width(232)
+        .max_height((app.height - 12.0).max(120.0))
+        .style(style::floating(k.p))
+        .into()
+}
+
+fn for_many<'a>(app: &App, k: Kit, ids: &[u64]) -> Vec<Vec<El<'a>>> {
+    let t = k.t;
+    let all: Vec<&Item> = ids.iter().filter_map(|id| app.list.get(*id)).collect();
+    let has = |f: fn(&Item) -> bool| all.iter().any(|i| f(i));
+    let e = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, None)));
+    let done = has(Item::finished);
+    let (mut run, mut file, mut last) = (vec![], vec![], vec![]);
+    if has(|i| matches!(i.status, Status::Running | Status::Queued)) {
+        run.push(e(icon::PAUSE, t.pause, Act::Pause));
+    }
+    if has(|i| matches!(i.status, Status::Paused | Status::Problem { .. })) {
+        run.push(e(icon::PLAY, t.resume, Act::Resume));
+    }
+    file.push(e(icon::FOLDER, t.move_to, Act::Move));
+    if done {
+        file.push(e(icon::COPY, t.copy_to, Act::Copy));
+        if system::COPIES_FILES {
+            file.push(e(icon::CLIPBOARD, t.copy_files, Act::CopyFiles));
+        }
+        last.push(e(icon::X, t.remove, Act::Remove));
+    }
+    let link = vec![e(icon::LINK, t.copy_links, Act::CopyLinks)];
+    let delete = Msg::Many(Do::Act(Act::Delete, None));
+    last.push(entry(k, icon::TRASH, t.delete, Kind::Danger, delete));
+    vec![run, file, link, last]
+}
+
+fn for_one<'a>(k: Kit, i: &Item) -> Vec<Vec<El<'a>>> {
     let t = k.t;
     let id = i.id;
     let done = i.finished();
-    let one = |c: char, words: &'static str, m: Msg| -> El<'a> {
-        act(k, Kind::Quiet, c, words, m).into()
-    };
-    let this =
-        |c: char, words: &'static str, a: Act| one(c, words, Msg::Many(Do::Act(a, Some(id))));
-    let danger = |words: &'static str, m: Msg| -> El<'a> {
-        act(k, Kind::Danger, icon::TRASH, words, m).into()
-    };
+    let e = |c, words, m| entry(k, c, words, Kind::Menu, m);
+    let this = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, Some(id))));
+    let danger = |words, m| entry(k, icon::TRASH, words, Kind::Danger, m);
+
+    let mut first = vec![];
+    if crate::player::can_play(i) {
+        first.push(e(icon::PLAY, t.play, Msg::Play(id, None)));
+    }
+    match &i.status {
+        Status::Finished => {
+            first.push(e(icon::EXTERNAL, t.open, Msg::Open(id)));
+            if system::ASKS_PROGRAM && i.torrent.is_none() {
+                first.push(this(icon::WINDOW, t.open_with, Act::OpenWith));
+            }
+            first.push(e(icon::FOLDER_OPEN, t.show_in_folder, Msg::Reveal(id)));
+        }
+        Status::Queued if i.live.is_none() => {
+            first.push(e(icon::DOWNLOAD, t.start_now, Msg::StartNow(id)));
+            first.push(e(icon::PAUSE, t.pause, Msg::Pause(id)));
+        }
+        Status::Running | Status::Queued if !i.loses_everything() => {
+            first.push(e(icon::PAUSE, t.pause, Msg::Pause(id)));
+        }
+        Status::Paused => first.push(e(icon::DOWNLOAD, t.resume, Msg::Resume(id))),
+        _ => {}
+    }
+    if !done {
+        let watch = Msg::Small(Small::Watch(id));
+        first.push(e(icon::WINDOW, t.small_window, watch));
+    }
 
     let mut file = vec![];
-    // The first row says "Play" then.
-    if done && crate::player::can_play(i) {
-        file.push(one(icon::EXTERNAL, t.open, Msg::Open(id)));
-    }
-    if done && system::ASKS_PROGRAM && i.torrent.is_none() {
-        file.push(this(icon::WINDOW, t.open_with, Act::OpenWith));
-    }
     // A torrent names its files itself.
     if i.path.is_some() && i.torrent.is_none() {
-        file.push(one(icon::DOCUMENT, t.rename, Msg::Many(Do::Rename(id))));
+        file.push(e(icon::DOCUMENT, t.rename, Msg::Many(Do::Rename(id))));
     }
     if done || i.torrent.is_none() {
         file.push(this(icon::FOLDER, t.move_to, Act::Move));
@@ -453,53 +552,46 @@ pub fn actions<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         if system::COPIES_FILES {
             file.push(this(icon::CLIPBOARD, t.copy_file, Act::CopyFiles));
         }
-    } else {
-        let watch = Msg::Small(Small::Watch(id));
-        file.push(one(icon::WINDOW, t.small_window, watch));
+    }
+    if i.torrent.as_ref().is_some_and(|s| s.shown().count() > 1) {
+        file.push(e(icon::CHECK, t.choose_files, Msg::Many(Do::Files(id))));
     }
 
-    let mut link = vec![one(icon::LINK, t.copy_link, Msg::CopyLink(id))];
+    let mut link = vec![e(icon::LINK, t.copy_link, Msg::CopyLink(id))];
     match &i.torrent {
         // A browser could only give a magnet link back to us.
-        None => link.push(one(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id))),
+        None => link.push(e(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id))),
         Some(_) if i.sharing.is_some() => {
-            link.push(one(icon::X, t.stop_sharing, Msg::Share(id, false)))
+            link.push(e(icon::X, t.stop_sharing, Msg::Share(id, false)))
         }
-        Some(_) if done => link.push(one(icon::LINK, t.share, Msg::Share(id, true))),
+        Some(_) if done => link.push(e(icon::LINK, t.share, Msg::Share(id, true))),
         Some(_) => {}
     }
     let again = if done { t.again } else { t.start_over };
-    link.push(one(icon::RESTART, again, Msg::Restart(id)));
-    let prints = !i.verified && i.sha256.is_none() && i.torrent.is_none();
-    if prints {
-        link.push(one(icon::SHIELD, t.compare, Msg::Many(Do::Print(id))));
+    link.push(e(icon::RESTART, again, Msg::Restart(id)));
+    if wants_print(i) {
+        link.push(e(icon::SHIELD, t.compare, Msg::Many(Do::Print(id))));
     }
 
     let last = match done {
         true => vec![
-            one(icon::X, t.remove, Msg::Remove(id)),
+            e(icon::X, t.remove, Msg::Remove(id)),
             danger(t.delete_file, Msg::Many(Do::Act(Act::Delete, Some(id)))),
         ],
         false => vec![danger(t.cancel_delete, Msg::Remove(id))],
     };
+    vec![first, file, link, last]
+}
 
-    let group = |name: &'static str, all: Vec<El<'a>>| -> El<'a> {
-        let head = container(text(name).size(12).color(k.p.muted)).padding([2, 12]);
-        let mut c = column![head].spacing(1).align_x(start(k.rtl));
-        for e in all {
-            c = c.push(e);
-        }
-        c.width(Fill).into()
-    };
-    let groups = vec![
-        group(t.file, file),
-        group(t.link, link),
-        group(t.in_the_list, last),
-    ];
-    let mut rows = column![].spacing(10).width(Fill);
-    if let Some(p) = &i.path {
-        rows = rows.push(place(k, p));
-    }
+fn wants_print(i: &Item) -> bool {
+    !i.verified && i.sha256.is_none() && i.torrent.is_none()
+}
+
+/// What opens inside of the card: a new name, a fingerprint, the files of a torrent.
+pub fn boxes<'a>(app: &'a App, k: Kit, i: &'a Item) -> Vec<El<'a>> {
+    let t = k.t;
+    let id = i.id;
+    let mut all = vec![];
     if let Some((_, name)) = app.many.renaming.as_ref().filter(|r| r.0 == id) {
         let save = Msg::Many(Do::NameIt);
         let input = text_input(t.file_name, name)
@@ -509,23 +601,10 @@ pub fn actions<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
             .size(14)
             .padding([7, 12])
             .style(style::input_style(k.p));
-        let ok = act(k, Kind::Main, icon::CHECK, t.ready, save);
-        rows = rows.push(k.flow(vec![field(k, name, input), ok.into()]));
+        let ok = act(k, Kind::Main, icon::CHECK, t.rename, save);
+        all.push(k.flow(vec![field(k, name, input), ok.into()]));
     }
-    rows = rows.push(match k.narrow || k.room < 480.0 {
-        true => {
-            let mut c = column![].spacing(8).width(Fill);
-            for g in groups {
-                c = c.push(g);
-            }
-            El::from(c)
-        }
-        false => line(k.rtl, groups).align_y(iced::Top).spacing(6).into(),
-    });
-    if let Some(s) = i.torrent.as_ref().filter(|s| s.shown().count() > 1) {
-        rows = rows.push(view::files(k, id, s, done, crate::player::can_play(i)));
-    }
-    if let Some(typed) = app.prints.get(&id).filter(|_| prints) {
+    if let Some(typed) = app.prints.get(&id).filter(|_| wants_print(i)) {
         let input = text_input(t.fingerprint, typed)
             .id(view::print_box(id))
             .on_input(move |s| Msg::Print(id, s))
@@ -535,20 +614,17 @@ pub fn actions<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
             .align_x(start(k.rtl && typed.is_empty()))
             .style(style::input_style(k.p));
         let check = act(k, Kind::Plain, icon::SHIELD, t.check, Msg::CheckPrint(id));
-        rows = rows.push(k.flow(vec![field(k, typed, input), check.into()]));
+        all.push(k.flow(vec![field(k, typed, input), check.into()]));
     }
-    container(rows)
-        .padding(8)
-        .style(style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0)))
-        .into()
-}
-
-/// Where it lies on the disk. A path always reads from the left.
-fn place<'a>(k: Kit, p: &Path) -> El<'a> {
-    let dir = p.parent().unwrap_or(p).to_string_lossy().into_owned();
-    let words = muted(k, shorten(&dir, name_room(k, 120.0).min(90)));
-    let v = vec![glyph(icon::FOLDER, 14.0).color(k.p.muted).into(), words];
-    container(wide(k, line(k.rtl, v).spacing(8)))
-        .padding(iced::Padding::from([4, 12]).bottom(0))
-        .into()
+    // The side panel has room for them all the time.
+    let open = k.narrow || app.many.files == Some(id);
+    if let Some(s) = &i.torrent
+        && open
+        && s.shown().count() > 1
+    {
+        let files = view::files(k, id, s, i.finished(), crate::player::can_play(i));
+        let look = style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0));
+        all.push(container(files).padding(4).style(look).into());
+    }
+    all
 }

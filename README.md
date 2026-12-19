@@ -158,8 +158,8 @@ Thrust: press their button, and the list opens, ready to send.
 Tick the box in front of a download, hold Shift for a whole row, or press Ctrl + A. Then
 pause, continue, move, copy, remove or delete them together. **Copy file** puts the files
 themselves into the clipboard, to be pasted into a folder or a message. Deleted files go to
-the recycle bin, and Thrust asks first. A single download has all of this, and rename, under
-**Actions** or the right mouse button. Every text box has its menu there, too.
+the recycle bin, and Thrust asks first. The menu of a single download, with all of this and
+rename, opens with **Actions** or the right mouse button. Text boxes have a menu there, too.
 
 ### Make it yours
 
@@ -236,8 +236,8 @@ its list, with the links, in `%APPDATA%\Thrust` until you remove them from it.
 | `src/ts.rs`, `src/mp4.rs`, `src/join.rs` | Joining the pieces into one MP4 |
 | `gui/src/bar.rs` | The top bar of the windows |
 | `gui/src/small.rs` | The question before a download, and the small progress window |
-| `gui/src/many.rs` | Tick boxes, the bar for many, and the actions of one download |
-| `gui/src/field.rs` | The menu of text boxes behind the right mouse button |
+| `gui/src/many.rs` | Tick boxes, the bar for many, and the menu of a download |
+| `gui/src/pop.rs`, `field.rs` | The menus behind the right mouse button: above the page, and in text boxes |
 | `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
 | `src/webseed.rs` | Torrent pieces from web servers |
 | `src/search.rs` | Search sources: what they are asked and what they answer |
