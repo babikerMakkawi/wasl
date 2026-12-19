@@ -38,6 +38,22 @@ test("it presses the real one, never an ad", () => {
   assert.equal(hash.do, "press");
 });
 
+test("buttons are known by the names of their makers too", () => {
+  // As on real pages: a box to start, a countdown, and then the link.
+  const start = b("Tap me!", { name: "startButton" });
+  const link = b("Scroll up", { name: "getmylink", shown: false });
+  assert.ok(makesWait(see({ buttons: all(start, link) })));
+  assert.equal(nextStep(see({ buttons: all(start, link) }), past()).i, 0);
+  assert.equal(nextStep(see({ counting: true, buttons: all({ ...start, shown: false }, link) }), past()).do, "wait");
+  assert.equal(nextStep(see({ buttons: all({ ...start, shown: false }, { ...link, shown: true, href: "https://next.example.org/b" }) }), past()).url, "https://next.example.org/b");
+  // Between ads it is still the page's own, unless it leads elsewhere.
+  assert.equal(nextStep(see({ buttons: all({ ...start, ad: true }) }), past()).do, "press");
+  assert.notEqual(nextStep(see({ buttons: all({ ...start, ad: true, href: "https://ads.example/x" }) }), past()).do, "go");
+  // A name does not make a sign-in, or the arrow of a gallery, a way on.
+  for (const no of [b("Sign in", { name: "startButton" }), b("Accept cookies", { name: "continue" }), b("›", { name: "swiper-button-next-1" }), b("Share", { name: "share-link" })])
+    assert.notEqual(nextStep(see({ buttons: all(no) }), past()).do, "press", no.name);
+});
+
 test("a button may get its address late", () => {
   const tired = past({ pressed: { "/a Skip Ad": 3 } });
   assert.equal(nextStep(see({ buttons: all(b("Skip Ad", { href: "" })) }), tired).why, "press");

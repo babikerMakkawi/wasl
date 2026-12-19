@@ -16,6 +16,9 @@ button.onchange = () => chrome.storage.local.set({ button: button.checked });
 const wait = document.getElementById("wait");
 wait.checked = now.wait;
 wait.onchange = () => chrome.storage.local.set({ wait: wait.checked });
+const trace = document.getElementById("trace");
+trace.checked = now.trace;
+trace.onchange = () => chrome.storage.local.set({ trace: trace.checked });
 on.onchange = () => chrome.storage.local.set({ on: on.checked });
 min.onchange = () => chrome.storage.local.set({ minSize: Number(min.value) });
 

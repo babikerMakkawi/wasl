@@ -88,6 +88,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - `extension/boxes.js` tells false boxes over a page from real ones (no browser calls, tested with
   Node); `shield-page.js` takes them away. Real captchas, sign-ins, cookie questions and words
   about ad blockers always stay. New kinds go into `boxes.test.mjs` first.
+- `extension/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
+  When in doubt they stay: a lost sign-in is worse than a kept ad cookie.
 - `extension/way.js` knows the way through pages that make people wait ("Jump to
   file"): it only thinks, `way-page.js` looks and presses, `way-main.js` is the clock
   inside the page; it touches `Date` only if a countdown needs it, as some ad scripts freeze the
@@ -164,7 +166,7 @@ thrust-gui --play <link>                    # play it as soon as possible
 - A browser hears "accepted" only when the site has really given Thrust the file.
   Until then its own download is paused, not cancelled. Keep it that way.
 - Jump to file never presses an ad, opens no pop-up, and leaves captchas and sign-ins to
-  the person. It starts on a press, and by itself only on sites it has been through. A
+  the person, and the buttons of them that take only a person's click: never fake one. It starts on a press, and by itself only on sites it has been through. A
   server that checks the time gets the time. No rules for single sites.
 - The link finder visits nothing before the person asks, sends no cookies while it
   looks, and stops at captchas, sign-ins and refusals. No rules for single sites.

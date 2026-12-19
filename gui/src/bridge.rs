@@ -472,7 +472,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 25] = [
+const FILES: [(&str, &[u8]); 26] = [
     (
         "manifest.json",
         include_bytes!("../../extension/manifest.json"),
@@ -512,6 +512,7 @@ const FILES: [(&str, &[u8]); 25] = [
     ("links.js", include_bytes!("../../extension/links.js")),
     ("shield.js", include_bytes!("../../extension/shield.js")),
     ("boxes.js", include_bytes!("../../extension/boxes.js")),
+    ("trace.js", include_bytes!("../../extension/trace.js")),
     (
         "shield-page.js",
         include_bytes!("../../extension/shield-page.js"),

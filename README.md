@@ -149,7 +149,8 @@ at the file. If a site checks the time itself, Thrust waits there in your place.
 captcha it is your turn: false ones ("Click Allow if you are not a robot") are taken away, and
 a green frame shows the real one and the one real button, among those that
 only look like it. Then it goes on. Pages like that also offer it by themselves,
-and on sites it has been through before it starts on its own.
+and on sites it has been through before it starts on its own. At the end the cookies that
+these pages and their ad companies have left are deleted; yours from before stay.
 
 Sites that hand a list of links to download managers (Click'n'Load) can hand it to
 Thrust: press their button, and the list opens, ready to send.

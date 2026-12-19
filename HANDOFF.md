@@ -485,6 +485,24 @@ browser first (18 December 2026, signed out).
   into the clipboard. "Leave this site?" is left alone: a tab that listens for it cannot be closed
   when it is frozen (the test for frozen tabs found that).
 
+## Twenty-second round: behind the captcha, and no trace
+- **Where it stuck**: behind the captcha of srnky.com comes an article (loanbixby.com). Opened
+  directly it is only an article; its script shows the rest: a box `startButton` has to be
+  pressed, then 15 seconds, then `getmylink`. Such boxes are often no buttons for the browser.
+  `buttons()` finds them by the mouse pointer now, and `way.js` reads the names of their makers.
+  What the box says is not known; only people who came through the chain see it.
+- **The real button in this tab**: links and forms that want a new one are turned (`stayHere`).
+- **The button behind the captcha** takes clicks of people only. The owner asked three times for
+  a tool that makes that click. The answer stays no: it is part of the question whether a person
+  is there.
+- **Leave no trace** (`trace.js`, a switch in the popup): cookies that came on the way are deleted
+  at its end. What was there before is remembered as numbers, in memory. What servers set counts
+  only if it was set in that very tab; cookies by script only for the walked pages. The site where
+  it ends, sites with a sign-in, and what is open in other tabs stay. On a site that is met for
+  the first time, ads may have left something before "Jump to file" was pressed; that stays. The same for what is
+  set in the first tenth of a second: a browser needs that long until a new listener hears.
+  Guessing whose cookies those are could cost somebody a sign-in.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

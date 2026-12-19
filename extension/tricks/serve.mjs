@@ -315,6 +315,18 @@ const waits = {
       setTimeout(() => (inside.innerHTML = '<div style="width:300px;height:65px;background:#333;color:#fff">Verify you are human</div>'), 1500);
       addEventListener("click", (e) => { if (e.target !== go || e.isTrusted) return; window.byScript = (window.byScript ?? 0) + 1; e.preventDefault(); e.stopImmediatePropagation(); }, true);
       window.solve = () => { document.querySelector("[name=cf-turnstile-response]").value = "solved by a person"; go.disabled = false; };</script>`,
+  // As behind a real captcha: an article, and in it a box that has to be pressed first.
+  // Then a countdown, and a form that would open the next page in a new tab.
+  "/w/article": (port) => `<h1>Essential factors to consider</h1><style>.themed{display:inline-block;padding:14px 22px;background:#5b16ff;color:#fff;cursor:pointer;user-select:none} #newtimer,#message,#getnewlink{display:none}</style>
+    <div class="banner-ad"><a href="http://ads.localhost:${port}/offer?id=5" target="_blank">Continue</a></div><div style="height:1800px">a lot of text</div>
+    <center><div id="startButton" class="themed">Tap me!</div><p id="newtimer"></p><p id="message">Scroll down for it</p>
+    <div id="getnewlink"><form action="http://blog.localhost:${port}/w/end" target="_blank"><button id="getmylink">Here it is</button></form></div></center>
+    <script>startButton.addEventListener("click", function () { this.style.display = "none"; newtimer.style.display = "block"; let n = 15; newtimer.innerText = "Please Wait 15 Seconds...";
+      const i = setInterval(() => { if (--n > 0) return (newtimer.innerText = "Please Wait " + n + " Seconds..."); clearInterval(i); newtimer.style.display = "none"; message.style.display = getnewlink.style.display = "block"; }, 1000); });</script>`,
+  // It leaves cookies of its own, by the server and by script, and an ad company does too.
+  "/w/crumbs": (port) => `<h1>Nearly there</h1><p>Please wait <b id="s">4</b> seconds</p><button id="go" disabled>Get Link</button>
+    <script>document.cookie = "script=1; path=/"; let n = 4; setTimeout(() => (new Image().src = "http://track.localhost:${port}/pixel"), 700); const i = setInterval(() => { s.textContent = --n; if (n <= 0) { clearInterval(i); go.disabled = false; } }, 1000);
+      go.onclick = () => (location.href = "http://goal.localhost:${port}/w/end");</script>`,
   // Every way to open an ad that real pages were seen with, on every click.
   "/w/swarm": (port) => `<h1>Ten tips for your skin</h1>${FAKE(port)}<div class="banner-ad"><a id="words" href="http://ads.localhost:${port}/offer?id=77" target="_blank">Play now</a></div>
     <div id="empty" style="height:120px;background:#eee"></div>
@@ -408,6 +420,10 @@ function answer(host, path, port, method) {
     const early = Date.now() - Number(path.split("=")[1]) < 4500;
     return early ? [403, {}, "too early"] : ok(`http://films.localhost:${port}/w/end`, "text/plain");
   }
+  if (path === "/pixel" || path === "/used")
+    return ok("x", "text/plain", { "Set-Cookie": path === "/used" ? "before=1; Path=/; Secure; SameSite=None; Max-Age=999" : ["uid=77; Path=/; Secure; SameSite=None; Max-Age=999", "here=1; Path=/; Max-Age=999"] });
+  if (path === "/w/crumbs" || (host === "goal.localhost" && waits[path]))
+    return ok(page("Useful things", waits[path](port)), undefined, { "Set-Cookie": "visit=1; Path=/; Max-Age=999" });
   if (waits[path.split("?")[0]]) return ok(page("Useful things", waits[path.split("?")[0]](port)));
   if (host === "played.localhost")
     // One of them does not let itself be opened inside of a page.

@@ -18,12 +18,21 @@ const WAITS = /\bwait|\bloading|\bseconds?\b|\bsecs?\b|\b\d+\s*s\b|انتظر|ث
 /** "Your link is almost ready." */
 const SOON = /link (is|will be) (almost |nearly )?(ready|generated|shown|available)|(الرابط|رابطك) (جاهز|سيظهر|قيد)/i;
 
+/** The same from the names that the makers of such pages give to their buttons. */
+const NAMED_OUT = /(get|got|go|show|final|generate)[-_]?(my|new|your|the)?[-_]?link/i;
+const NAMED_ON = /^(start|begin|continue|next|verify|proceed|unlock)[-_]?(btn|button|link|step|timer)?\d*$|^(btn|button)[-_]?(start|continue|next|proceed)\d*$|^\w{2,4}(continue|safelink)/i;
+
+/** A place with a name like that is the page's own, even between ads. */
+const isAd = (b) => b.ad && !(!/^https?:/i.test(b.href ?? "") && (NAMED_OUT.test(b.name ?? "") || NAMED_ON.test(b.name ?? "")));
 /** Button of an ad company, or one that cannot be pressed now. */
-const fine = (b) => !b.ad && b.shown && !b.off && !WAITS.test(b.text);
+const fine = (b) => !isAd(b) && b.shown && !b.off && !WAITS.test(b.text);
 const says = (b) => {
   const t = b.text.replace(/\s+/g, " ").trim();
   if (!t || t.length > 60 || NOT.test(t)) return 0;
-  return OUT.test(t) ? 2 : ON.test(t) ? 1 : 0;
+  if (OUT.test(t)) return 2;
+  // An arrow without words belongs to a gallery.
+  const name = /\p{L}{2}/u.test(t) ? (b.name ?? "") : "";
+  return NAMED_OUT.test(name) ? 2 : ON.test(t) || NAMED_ON.test(name) ? 1 : 0;
 };
 const local = (h) => /(^|\.)localhost$|\.local$|^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\.|^\[|^[^.]+$/.test(h);
 const parse = (u, base) => {
@@ -44,18 +53,18 @@ function open(to, here) {
  * Both signs are needed: something counts down, and a button leads on.
  */
 export function makesWait(see) {
-  const leads = see.buttons.some((b) => !b.ad && says(b) > 0);
-  const waits = see.counting || see.buttons.some((b) => !b.ad && (b.off || !b.shown) && says(b) > 0) || WAITS.test(see.words ?? "");
-  const holds = see.buttons.some((b) => !b.ad && b.text.length < 40 && WAITS.test(b.text));
+  const leads = see.buttons.some((b) => !isAd(b) && says(b) > 0);
+  const waits = see.counting || see.buttons.some((b) => !isAd(b) && (b.off || !b.shown) && says(b) > 0) || WAITS.test(see.words ?? "");
+  const holds = see.buttons.some((b) => !isAd(b) && b.text.length < 40 && WAITS.test(b.text));
   // A captcha that holds the way on, and nothing to fill in: no sign-up, no letter.
-  if (see.person === "captcha" && see.buttons.some((b) => !b.ad && !b.asks && (b.off || !b.shown) && says(b) > 0)) return true;
+  if (see.person === "captcha" && see.buttons.some((b) => !isAd(b) && !b.asks && (b.off || !b.shown) && says(b) > 0)) return true;
   if (see.counting && (holds || SOON.test(see.words ?? ""))) return true;
-  return (leads && see.counting) || (waits && see.buttons.some((b) => !b.ad && says(b) === 2 && (b.off || !b.shown)));
+  return (leads && see.counting) || (waits && see.buttons.some((b) => !isAd(b) && says(b) === 2 && (b.off || !b.shown)));
 }
 
 /**
  * see: { url, title, person, checked, posted, counting, scrolled, buttons, links, blocked, pictures }
- *   buttons: [{ i, text, href, ad, shown, off, asks }]    links: from collect.js, or none yet
+ *   buttons: [{ i, text, name, href, ad, shown, off, asks }]    links: from collect.js, or none yet
  *     asks: its form wants something typed
  *   checked: there was a captcha on this page    posted: this page is the answer to a form
  *   blocked: [addresses of pop-ups that were stopped after our last presses]
@@ -73,7 +82,7 @@ export function nextStep(see, past) {
   const bait = (u) => pictures.includes(u) && (pictures.indexOf(u) !== pictures.lastIndexOf(u) || !!see.blocked?.includes(u));
   const baited = (b) => !!b.href && bait(parse(b.href, here.href)?.href);
   if (see.person) {
-    const real = see.buttons.filter((b) => !b.ad && b.shown && !b.asks && says(b) > 0 && !baited(b)).sort((a, b) => b.off - a.off || says(b) - says(a))[0];
+    const real = see.buttons.filter((b) => !isAd(b) && b.shown && !b.asks && says(b) > 0 && !baited(b)).sort((a, b) => b.off - a.off || says(b) - says(a))[0];
     return { do: "ask", why: see.person, ...(see.person === "captcha" && real && { i: real.i }) };
   }
   if (past.steps >= 40) return { do: "done", why: "stuck" };
@@ -128,7 +137,7 @@ export function nextStep(see, past) {
     if (to && to.split("#")[0] !== here.href.split("#")[0]) return { do: "go", url: to, why: "jump" };
   }
   const holds = (b) => b.text.length < 40 && WAITS.test(b.text);
-  const later = see.buttons.some((b) => !b.ad && ((says(b) > 0 && !fine(b)) || holds(b)));
+  const later = see.buttons.some((b) => !isAd(b) && ((says(b) > 0 && !fine(b)) || holds(b)));
   if (!see.scrolled && !see.checked) return { do: "scroll" };
   if (past.raced && !see.counting && past.idle >= 9) return { do: "again" };
   if (see.counting || (later && past.idle < 90)) return { do: "wait" };

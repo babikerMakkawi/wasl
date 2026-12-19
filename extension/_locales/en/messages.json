@@ -302,6 +302,12 @@
   "way_setting": {
     "message": "Offer to skip waiting pages"
   },
+  "way_clean": {
+    "message": "Cookies left by these pages, removed: $1"
+  },
+  "way_trace": {
+    "message": "Leave no trace: remove cookies of waiting pages"
+  },
   "way_offer": {
     "message": "This page makes you wait."
   },

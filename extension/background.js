@@ -1,7 +1,8 @@
 import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./media.js";
 import { ADDRESSES, linksIn, packageOf } from "./cnl.js";
-import { sort } from "./finder.js";
+import { siteOf, sort } from "./finder.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
+import { belongs, doomed, keyOf, keySet, mark, removal } from "./trace.js";
 import { makesWait, nextStep, quiet } from "./way.js";
 
 const HOST = "com.thrust.host";
@@ -350,8 +351,116 @@ const walkOf = (tab) => {
   return w && Date.now() - w.since < LONGEST_WALK ? w : null;
 };
 
+// ---- leave no trace, see trace.js. What waiting pages and their ad companies put down on
+// the way is taken up again at its end. In memory only, like the walks.
+const traces = new Map(); // tab -> { before, seen, hosts, keep, led, over, rest }
+const recalledTraces = chrome.storage.session.get({ traces: [] }).then((s) => {
+  for (const [tab, t] of s.traces) {
+    if (traces.has(tab)) continue;
+    traces.set(tab, { ...t, before: new Set(t.before), seen: new Set(t.seen), keep: new Set(t.keep) });
+    if (!t.over) watch(tab);
+  }
+});
+let writing = 0;
+function writeTraces() {
+  clearTimeout(writing);
+  const plain = ([tab, t]) => [tab, { ...t, before: [...t.before], seen: [...t.seen], keep: [...t.keep] }];
+  writing = setTimeout(() => chrome.storage.session.set({ traces: [...traces].map(plain) }).catch(() => {}), 400);
+}
+const ears = new Map(); // tab -> what listens to its answers, and to nobody else's
+function watch(tab) {
+  if (ears.has(tab)) return;
+  const early = []; // heard before what was there is written down
+  const hear = (r) => {
+    const t = traces.get(tab);
+    if (!t) return void (early.length < 200 && early.push(r));
+    for (const e of early.splice(0)) hear(e);
+    for (const h of r.responseHeaders ?? []) {
+      if (h.name.toLowerCase() !== "set-cookie") continue;
+      for (const line of (h.value ?? "").split("\n")) {
+        const key = keySet(line, r.url);
+        if (key && t.seen.size < 3000) t.seen.add(key);
+      }
+    }
+    writeTraces();
+  };
+  ears.set(tab, hear);
+  chrome.webRequest.onHeadersReceived.addListener(hear, { urls: ["http://*/*", "https://*/*"], tabId: tab }, ["responseHeaders", "extraHeaders"]);
+}
+function unwatch(tab) {
+  const hear = ears.get(tab);
+  if (hear) chrome.webRequest.onHeadersReceived.removeListener(hear);
+  ears.delete(tab);
+}
+const allCookies = () => chrome.cookies.getAll({ partitionKey: {} }).catch(() => []);
+
+// Pages that were asked for without any cookie: nobody has been there before, so all that
+// the site has now is from this visit.
+const fresh = new Map(); // tab -> host
+chrome.webRequest.onSendHeaders.addListener(
+  (r) => {
+    const had = r.requestHeaders?.some((h) => h.name.toLowerCase() === "cookie");
+    had ? fresh.delete(r.tabId) : fresh.set(r.tabId, hostIn(r.url));
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
+  ["requestHeaders", "extraHeaders"],
+);
+
+/** Write down what is there already. `led`: it has really begun. */
+async function beginTrace(tab, led, there = allCookies()) {
+  if (!(await settings()).trace) return;
+  await recalledTraces;
+  const old = traces.get(tab);
+  if (old && !old.over) {
+    old.led ||= led;
+    return writeTraces();
+  }
+  const t = { before: new Set(), seen: new Set(), hosts: [], keep: new Set(), led, over: false, rest: [] };
+  traces.set(tab, t);
+  watch(tab);
+  const rest = new Set(old?.rest ?? []);
+  const all = await there;
+  const host = fresh.get(tab); // only known once the page has been asked for
+  for (const c of all) if (!rest.has(keyOf(c)) && !(host && belongs(c, host))) t.before.add(mark(keyOf(c)));
+  writeTraces();
+}
+/** The way is over, or (gone) its tab is closed. Gives how many cookies were taken up. */
+async function endTrace(tab, gone, keep = []) {
+  await recalledTraces;
+  const t = traces.get(tab);
+  if (!t || (t.over && !gone)) return 0;
+  unwatch(tab);
+  if (gone || !t.led) traces.delete(tab);
+  writeTraces();
+  if (!t.led) return 0;
+  const site = (url) => siteOf(hostIn(url ?? ""));
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  const now = tabs.find((x) => x.id === tab);
+  // The site where the way has ended is what the person wanted.
+  if (now && !t.over) for (const s of [site(now.url), ...keep.map(site)]) if (s && !t.hosts.some((h) => siteOf(h) === s)) t.keep.add(s);
+  const open = new Set([...t.keep, ...tabs.filter((x) => x.id !== tab).map((x) => site(x.url))]);
+  let all = await allCookies();
+  if (t.over) all = all.filter((c) => t.rest.includes(keyOf(c)));
+  const go = t.over ? all.filter((c) => !open.has(siteOf(c.domain.replace(/^\./, "")))) : doomed(all, t, open);
+  // A page that is still there may need its own. They go when its tab is closed.
+  const here = now && !gone ? site(now.url) : "";
+  const later = go.filter((c) => here && siteOf(c.domain.replace(/^\./, "")) === here);
+  t.over = true;
+  t.rest = later.map(keyOf);
+  t.before.clear();
+  t.seen.clear();
+  if (traces.has(tab)) writeTraces();
+  const done = await Promise.all(go.filter((c) => !later.includes(c)).map((c) => chrome.cookies.remove(removal(c)).catch(() => null)));
+  return done.filter(Boolean).length;
+}
+
 /** Sites that made somebody wait before. There, the walk begins by itself. */
-const waitingSites = async () => (await chrome.storage.local.get({ way: [] })).way;
+const waitingSites = async () => {
+  const all = (await chrome.storage.local.get({ way: [] })).way;
+  known = new Set(all);
+  return all;
+};
+let known = new Set(); // the same, for questions that cannot wait
 
 /** Sites that froze while their clock was ours. There everything is waited for real. */
 const gentleSites = async () => (await chrome.storage.local.get({ gentle: [] })).gentle;
@@ -380,12 +489,19 @@ async function frozen(tab, url) {
   const all = new Set(await gentleSites());
   all.add(hostIn(url));
   await chrome.storage.local.set({ gentle: [...all].slice(-300) });
-  await endWalk(tab);
+  await endWalk(tab, false);
+  const trace = traces.get(tab);
+  traces.delete(tab);
+  unwatch(tab);
   // Such a tab cannot be loaded again, only closed. The page opens anew beside it.
-  const fresh = await chrome.tabs.create({ url, index: now.index + 1, active: now.active }).catch(() => null);
+  const anew = await chrome.tabs.create({ url, index: now.index + 1, active: now.active }).catch(() => null);
   await chrome.tabs.remove(tab).catch(() => {});
-  if (!fresh) return;
-  await beginWalk(fresh.id, url);
+  if (!anew) return;
+  if (trace) {
+    traces.set(anew.id, trace);
+    watch(anew.id);
+  }
+  await beginWalk(anew.id, url);
 }
 
 let registering = Promise.resolve();
@@ -431,28 +547,33 @@ async function beginWalk(tab, url) {
   const slow = posted(url) ? { [pageKey(url)]: true } : {};
   walks.set(tab, { since: Date.now(), steps: 0, idle: 0, pressed: {}, went: [], visits: {}, fresh: {}, slow, hosts: [hostIn(url)].filter(Boolean), waited: [] });
   writeWalks();
+  await beginTrace(tab, true);
   await useWay();
   // A page that answered a form cannot simply be asked for again.
   if (!posted(url)) return true;
   await guardNow(tab);
   return false;
 }
-async function endWalk(tab) {
+async function endWalk(tab, keep) {
   deaf(tab);
   const w = walks.get(tab);
-  if (!w) return;
+  if (!w) return 0;
+  const t = traces.get(tab);
+  if (t && !t.over) t.hosts = [...new Set([...t.hosts, ...w.waited])];
   walks.delete(tab);
   writeWalks();
   const all = new Set(await waitingSites());
   for (const h of w.waited) all.add(h);
   await chrome.storage.local.set({ way: [...all].slice(-300) });
   await useWay();
+  return keep === false ? 0 : endTrace(tab, false, keep);
 }
 // The next site of the walk gets its scripts while it is still on its way.
 chrome.webRequest.onBeforeRequest.addListener(
   (r) => {
     const w = walkOf(r.tabId);
     const h = hostIn(r.url);
+    if (!w) fromTheStart(r.tabId, h);
     if (!w || !h || w.hosts.includes(h)) return;
     w.hosts.push(h);
     writeWalks();
@@ -460,6 +581,19 @@ chrome.webRequest.onBeforeRequest.addListener(
   },
   { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
 );
+
+waitingSites();
+/** Where it will begin by itself, what is there already is written down before the answer. */
+async function fromTheStart(tab, host) {
+  if (tab < 0) return;
+  // At once: a fast server has put down its first cookies a moment later.
+  const there = known.has(host) ? allCookies() : undefined;
+  if (there) watch(tab);
+  await recalledTraces;
+  const t = traces.get(tab);
+  if ((await waitingSites()).includes(host)) return t && !t.over ? null : beginTrace(tab, false, there);
+  if (t ? !t.led : ears.has(tab)) t ? endTrace(tab, true) : unwatch(tab); // it did not begin
+}
 
 const pageKey = (url) => url.split(/[?#]/)[0];
 const bestFile = (see) => sort(see.links ?? [], { url: see.url, title: see.title }).find((l) => l.group === "files");
@@ -508,6 +642,8 @@ const ways = {
     if (!w) return null;
     const see = { ...m.see, url, posted: posted(url) };
     listen(tab, url);
+    // Where somebody signs in, the cookies are theirs.
+    if (see.person === "login") traces.get(tab)?.keep.add(siteOf(hostIn(url)));
     const step = nextStep(see, w);
     const k = pageKey(url);
     if ((see.counting || step.do === "press" || makesWait(see)) && !w.waited.includes(hostIn(url))) w.waited.push(hostIn(url));
@@ -528,8 +664,8 @@ const ways = {
     if (step.do !== "done") return { ...step, step: w.steps + 1, slow: !!w.slow[k] };
     const file = step.why === "files" ? bestFile(see) : null;
     if (file) found.set(tab, { url: file.url, page: url, title: see.title });
-    await endWalk(tab);
-    return { ...step, file: file?.name.slice(0, 60) };
+    const cleaned = await endWalk(tab, file ? [file.url] : []);
+    return { ...step, file: file?.name.slice(0, 60), cleaned };
   },
   async "way-take"(m, tab) {
     const f = found.get(tab);
@@ -693,7 +829,8 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 chrome.tabs.onRemoved.addListener((id) => {
   wanted.delete(id);
   offered.delete(id);
-  endWalk(id); // what it has learned stays
+  fresh.delete(id);
+  endWalk(id, false).then(() => endTrace(id, true)); // what it has learned stays
   chrome.storage.session.remove(`caught-${id}`);
   forget(id, Infinity);
 });
@@ -786,7 +923,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.4";
+const VERSION = "0.9.5";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

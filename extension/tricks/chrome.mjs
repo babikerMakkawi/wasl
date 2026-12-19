@@ -375,6 +375,47 @@ try {
     await until("the end", () => t.run("location.pathname === '/w/end'"), 12_000);
     await t.close();
   });
+  await test("an article with a box to start, and a link that wants a new tab", async () => {
+    await newcomer();
+    web.seen.length = 0;
+    const t = await Tab.at(w("wait", "article"));
+    await until("the offer", () => bar(t), 9000);
+    await ask({ do: "jump", tab: await walker(w("wait", "article")) });
+    await until("the end, in the same tab", () => t.run("location.pathname === '/w/end'"), 25_000);
+    assert.deepEqual(web.seen.filter((s) => s.startsWith("ads.")), []);
+    await t.close();
+  });
+  await test("cookies of the way are gone at its end, all others stay", async () => {
+    await newcomer();
+    const of = async (host) => (await popup.run(`chrome.cookies.getAll({ partitionKey: {} }).then((a) => a.filter((c) => c.domain === "${host}.localhost").map((c) => c.name))`)).sort();
+    await popup.run("chrome.cookies.getAll({ partitionKey: {} }).then((a) => Promise.all(a.map((c) => chrome.cookies.remove({ url: (c.secure ? 'https://' : 'http://') + c.domain + c.path, name: c.name, ...(c.partitionKey && { partitionKey: c.partitionKey }) }))))");
+    // Somebody has used the ad company's site, and another one, before.
+    for (const h of ["track", "shop"]) await (await Tab.at(`http://${h}.localhost:${web.port}/used`)).close();
+    assert.deepEqual(await of("track"), ["before"]);
+    const old = (await targets()).map((x) => x.targetId);
+    await ask({ do: "walk", url: w("crumb", "crumbs") });
+    const t = await Tab.of((await until("its tab", async () => (await targets()).find((x) => x.type === "page" && !old.includes(x.targetId)))).targetId);
+    // Brave takes none from ad companies in the first place.
+    const brave = await popup.run("!!navigator.brave");
+    await until("cookies", async () => (await of("crumb")).length === 2 && (brave || (await of("track")).includes("uid")), 8000);
+    await until("the end", () => t.run("location.pathname === '/w/end'"), 15_000);
+    await until("no trace of the waiting page", async () => (await of("crumb")).length === 0, 10_000);
+    assert.deepEqual(await of("track"), ["before"], "only what came on the way");
+    assert.deepEqual(await of("shop"), ["before"]);
+    assert.deepEqual(await of("goal"), ["visit"], "where it ends is what the person wanted");
+    await t.picture("way-crumbs");
+    await t.close();
+    await nap(700);
+    assert.deepEqual(await of("goal"), ["visit"]);
+    // It begins by itself now. Stopped in the middle, the rest goes with the tab.
+    const again = await Tab.at(w("crumb", "crumbs"));
+    await until("it leads", () => bar(again), 8000);
+    await nap(500);
+    assert.ok(brave || (await of("track")).includes("uid"), "the ad company was there again");
+    await again.close();
+    await until("all gone", async () => (await of("crumb")).length === 0 && (await of("track")).join() === "before", 10_000);
+    assert.deepEqual(await of("shop"), ["before"]);
+  });
   await test("a person can still open a tab on purpose", async () => {
     const t = await Tab.at(w("wait", "gate"));
     await ask({ do: "jump", tab: await walker(w("wait", "gate")) });
@@ -402,7 +443,9 @@ try {
     ask({ do: "jump", tab: await walker(url) });
     const ended = await until("the end, in a new tab", async () => (await targets()).find((x) => x.type === "page" && x.url.endsWith("/w/end")), 75_000);
     assert.notEqual(ended.targetId, t.id);
-    await until("the frozen one goes", async () => !(await targets()).some((x) => x.targetId === t.id), 20_000);
+    const left = await popup.run(`chrome.tabs.query({}).then((a) => a.filter((t) => t.url === ${JSON.stringify(url)}).length)`);
+    assert.equal(left, 0, "the frozen one is gone");
+    await until("and its process", async () => !(await targets()).some((x) => x.targetId === t.id), 45_000);
     assert.deepEqual(await popup.run("chrome.storage.local.get('gentle').then((s) => s.gentle)"), ["other.localhost"]);
     await send("Target.closeTarget", { targetId: ended.targetId });
   });

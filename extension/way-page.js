@@ -35,15 +35,20 @@
     el.disabled || el.getAttribute("aria-disabled") === "true" || /(^|[\s_-])disabled([\s_-]|$)/i.test(el.className?.toString() ?? "") || getComputedStyle(el).pointerEvents === "none";
 
   function buttons() {
-    const all = document.querySelectorAll("a,button,input[type=submit],input[type=button],input[type=image],[role=button],[onclick]");
-    list = [...all].slice(0, 1500);
+    // Some are only boxes that look like a button; their names or the mouse tell.
+    const plain = "a,button,input[type=submit],input[type=button],input[type=image],[role=button],[onclick]";
+    const boxes = ["btn", "button", "link", "continue"].map((w) => `:is(div,span,p,h1,h2,h3,h4,b,strong,center):is([id*="${w}" i],[class*="${w}" i])`).join();
+    const isButton = (el) => el.matches(plain) || (!el.querySelector(plain) && !el.closest(plain) && getComputedStyle(el).cursor === "pointer");
+    list = [...document.querySelectorAll(`${plain},${boxes}`)].slice(0, 2000).filter(isButton).slice(0, 1500);
     const out = [];
     list.forEach((el, i) => {
       const text = (el.value || el.textContent || el.getAttribute("aria-label") || el.title || el.alt || "").replace(/\s+/g, " ").trim();
       if (!text || text.length > 90) return;
       const href = el.closest("a[href]")?.getAttribute("href") ?? "";
       const asks = [...(el.form ?? el.closest("form"))?.elements ?? []].some((e) => /^(text|email|tel|textarea)$/.test(e.type) && visible(e));
-      out.push({ i, text, href, asks, ad: inAd(el) || /sponsored/i.test(el.getAttribute("rel") ?? ""), shown: visible(el), off: isOff(el) });
+      // The name its maker gave it, or the box around it: "startButton", "getmylink".
+      const name = [el, el.parentElement, el.parentElement?.parentElement].map((e) => e?.id ?? "").find(Boolean) ?? "";
+      out.push({ i, text, name: name.slice(0, 60), href, asks, ad: inAd(el) || /sponsored/i.test(el.getAttribute("rel") ?? ""), shown: visible(el), off: isOff(el) });
     });
     return out;
   }
@@ -196,11 +201,20 @@
     document.dispatchEvent(new CustomEvent("thrust-go", { detail: url }));
     location.assign(url);
   }
+  /** The real button may want a new tab, by itself or by its form. Nobody would lead on there. */
+  function stayHere(el) {
+    const opens = (t) => t && !/^_(self|top|parent)$/i.test(t);
+    const form = el.form ?? el.closest("form");
+    for (const e of [el.closest("a"), form]) if (e && opens(e.target)) e.target = "_self";
+    if (opens(el.formTarget)) el.formTarget = "_self";
+  }
   /** A person clicks. Pictures that look like a button are ads, the real one has a frame. */
   window.addEventListener(
     "click",
     (e) => {
       if (!walking || !e.isTrusted || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const real = framed.find((f) => f.el.contains(e.target))?.el;
+      if (real && !real.closest("a[href]")) stayHere(real);
       const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement && /^https?:$/.test(n.protocol));
       if (!a) return;
       const opens = a.target && !/^_(self|top|parent)$/i.test(a.target);
@@ -244,9 +258,11 @@
         location.reload();
         await nap(8000);
       }
+      // "… 14 cookies removed"
+      const also = a.cleaned > 0 ? ` ${t("way_clean", a.cleaned)}` : "";
       if (a.do === "done" && a.file) {
         walking = false;
-        return bar(t("way_file", a.file), t("save"), async () => {
+        return bar(t("way_file", a.file) + also, t("save"), async () => {
           bar(t("sending"), null);
           const b = await ask({ do: "way-take" });
           bar(t(b?.say ?? "video_failed"), null);
@@ -256,7 +272,7 @@
       if (a.do === "done") {
         walking = false;
         const known = { files: "way_files", stuck: "way_stuck" };
-        bar(t(known[a.why] ?? "way_there"), null);
+        bar(t(known[a.why] ?? "way_there") + also, null);
         setTimeout(() => box?.remove(), 6000);
         return;
       }
@@ -270,6 +286,7 @@
         el?.scrollIntoView({ block: "center" });
         listening = true;
         await nap(120);
+        if (el) stayHere(el);
         el?.click();
         await nap(700);
       }
