@@ -5,13 +5,15 @@
 //!
 //! The pictures stay on the graphics card: the engine paints them into textures that
 //! belong to the page (`ring`). Only if that is not possible they go through the memory.
+//! Computers without a card get them as plain pictures, see `plain.rs`.
 //!
 //! Elsewhere there is no such engine; other players can still be used.
 
-use crate::{Msg, tune};
+use crate::{Msg, card, tune};
 use iced::time::{Duration, Instant};
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Event, Rectangle, mouse, window};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 /// What the player is doing right now.
@@ -31,6 +33,8 @@ pub struct Now {
     /// Width and height. None: only sound.
     pub picture: Option<(u32, u32)>,
     pub sound: bool,
+    /// The computer is too slow for this film: pictures are left out.
+    pub slow: bool,
 }
 
 // ---------------------------------------------------------------- pictures
@@ -113,6 +117,17 @@ impl Look {
         (x * k * self.zoom, y * k * self.zoom)
     }
 
+    /// Without what only moves the film, as that costs a page without a card nothing.
+    fn colours(&self) -> Look {
+        Look {
+            zoom: 1.0,
+            pan: (0.0, 0.0),
+            shape: Shape::Own,
+            sharp: 0.0,
+            ..*self
+        }
+    }
+
     /// For the shader, in its order.
     fn numbers(&self, fit: (f32, f32), dot: (f32, f32), linear: bool) -> [f32; 20] {
         // The middle moves only as far as there is film outside of the place.
@@ -152,6 +167,8 @@ pub struct Frame {
     data: Vec<u8>,
     #[cfg(windows)]
     card: Option<ring::Slot>,
+    /// For a page that is drawn without a card.
+    image: Option<iced::advanced::image::Handle>,
 }
 
 /// When the newest picture came, and how long one is shown.
@@ -168,7 +185,8 @@ impl Pace {
         if due > now {
             due
         } else if now - due < Duration::from_millis(250) {
-            now + Duration::from_millis(3)
+            // Without a card it costs something to look.
+            now + Duration::from_millis(if card::here() { 3 } else { 8 })
         } else {
             now + Duration::from_millis(40) // it waits for its bytes
         }
@@ -183,6 +201,8 @@ pub struct Frames {
     /// The size of the film itself.
     native: Mutex<(u32, u32)>,
     pace: Mutex<Pace>,
+    /// Only the painter of plain pictures asks for it.
+    look: Mutex<Look>,
     #[cfg(windows)]
     shared: ring::Shared,
 }
@@ -197,6 +217,7 @@ impl Default for Frames {
                 came: Instant::now(),
                 gap: Duration::from_millis(16),
             }),
+            look: Default::default(),
             #[cfg(windows)]
             shared: Default::default(),
         }
@@ -206,6 +227,28 @@ impl Default for Frames {
 impl Frames {
     fn newest(&self) -> Arc<Frame> {
         self.last.lock().unwrap().clone()
+    }
+    /// How much of its place the film takes, and for the painter how large it is seen.
+    /// `place` times `scale` are real pixels. None: there is nothing to see yet.
+    pub fn seen(&self, look: &Look, place: (f32, f32), scale: f32) -> Option<(f32, f32)> {
+        let film = *self.native.lock().unwrap();
+        let place = (place.0 * scale, place.1 * scale);
+        let mut want = self.want.lock().unwrap();
+        if place.0 < 1.0 || place.1 < 1.0 || film.0 == 0 || film.1 == 0 {
+            // Only the painter knows how large the film is, and begins when it is wanted.
+            *want = (place.0 as u32, place.1 as u32);
+            return None;
+        }
+        let fit = look.fit(place, (film.0 as f32, film.1 as f32));
+        let seen = (place.0 * fit.0, place.1 * fit.1);
+        let lies = look.turn % 2 == 1;
+        let seen = if lies { (seen.1, seen.0) } else { seen };
+        *want = (seen.0.round() as u32, seen.1.round() as u32);
+        *self.look.lock().unwrap() = *look;
+        Some(fit)
+    }
+    pub fn image(&self) -> Option<iced::advanced::image::Handle> {
+        self.newest().image.clone()
     }
     /// Nobody sees it: do not work for nothing.
     pub fn hide(&self) {
@@ -472,18 +515,10 @@ impl Primitive for Shot {
     ) {
         let k = viewport.scale_factor();
         let place = (bounds.width * k, bounds.height * k);
-        let film = *self.frames.native.lock().unwrap();
-        if place.0 < 1.0 || place.1 < 1.0 || film.0 == 0 || film.1 == 0 {
-            // Only the painter knows how large the film is, and begins when it is wanted.
-            *self.frames.want.lock().unwrap() = (place.0 as u32, place.1 as u32);
+        let Some(fit) = self.frames.seen(&self.look, place, 1.0) else {
             p.shown = None;
             return;
-        }
-        let fit = self.look.fit(place, (film.0 as f32, film.1 as f32));
-        let seen = (place.0 * fit.0, place.1 * fit.1);
-        let lies = self.look.turn % 2 == 1;
-        let seen = if lies { (seen.1, seen.0) } else { seen };
-        *self.frames.want.lock().unwrap() = (seen.0.round() as u32, seen.1.round() as u32);
+        };
         #[cfg(windows)]
         self.frames.shared.serve(device);
         let f = &self.frame;
@@ -557,6 +592,16 @@ impl Primitive for Shot {
         }
         true
     }
+}
+
+static SCALE: AtomicU32 = AtomicU32::new(0);
+/// Real pixels for each unit of the page. Only the plain page has to be told.
+pub fn set_scale(s: f32) {
+    SCALE.store(s.to_bits(), Relaxed);
+}
+pub fn scale() -> f32 {
+    let s = f32::from_bits(SCALE.load(Relaxed));
+    if s > 0.1 { s } else { 1.0 }
 }
 
 /// The engine must use the same graphics card as the page. Laptops often have two.
@@ -776,9 +821,10 @@ pub use win::Screen;
 #[cfg(windows)]
 mod win {
     use super::ring::{self, Ring, Slot};
-    use super::{Frame, Frames, Now};
-    use std::sync::Arc;
+    use super::{Frame, Frames, Late, Look, Now};
+    use crate::{card, codec, plain};
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{BOOL, HANDLE, HMODULE, RECT};
     use windows::Win32::Graphics::Direct3D::{
@@ -787,6 +833,10 @@ mod win {
     use windows::Win32::Graphics::Direct3D11::*;
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmap, IWICImagingFactory,
+        WICBitmapCacheOnLoad,
+    };
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -808,12 +858,16 @@ mod win {
         pub frames: Arc<Frames>,
         over: Arc<AtomicBool>,
         painter: Option<std::thread::JoinHandle<()>>,
+        /// Our decoders. They have to go before Media Foundation ends.
+        offer: Option<codec::Offer>,
+        late: Mutex<Late>,
     }
 
     /// Takes the pictures out of the engine, on a thread of its own.
     struct Painter {
         engine: IMFMediaEngineEx,
-        device: ID3D11Device,
+        /// None: there is no card, and the pictures come as plain memory.
+        device: Option<ID3D11Device>,
         frames: Arc<Frames>,
         over: Arc<AtomicBool>,
     }
@@ -830,6 +884,10 @@ mod win {
         ring: Option<(Arc<Ring>, Vec<ID3D11Texture2D>)>,
         /// The way through the memory.
         canvas: Option<Canvas>,
+        /// Without a card: what the engine paints on, and the last picture from it.
+        paper: Option<(IWICBitmap, (u32, u32))>,
+        raw: Vec<u8>,
+        look: Look,
     }
 
     impl Painter {
@@ -871,9 +929,13 @@ mod win {
                         nap(10); // the page works out how large it is shown
                         continue;
                     }
-                    // Never larger than shown, never larger than the film.
+                    // Never larger than shown, never larger than the film. Without a card the
+                    // engine makes it larger faster than the window could.
+                    let paper =
+                        self.device.is_none() && self.frames.look.lock().unwrap().zoom <= 1.0;
+                    let most = if paper { 8.0 } else { 1.0 };
                     let k = (seen.0 as f64 / w as f64).max(seen.1 as f64 / h as f64);
-                    let fit = |v: u32| ((v as f64 * k.min(1.0)).round() as u32).max(2);
+                    let fit = |v: u32| ((v as f64 * k.min(most)).round() as u32).max(2);
                     let fits = (fit(w), fit(h));
                     if wish.0 != fits {
                         wish = (fits, Instant::now());
@@ -884,6 +946,9 @@ mod win {
                     }
                     let new = self.engine.OnVideoStreamTick().ok().filter(|t| *t != last);
                     open = new.or(open);
+                    if self.device.is_none() {
+                        self.repaint(&mut easel, size, number);
+                    }
                     if open.is_none() && self.frames.newest().size == size {
                         nap(self.rest());
                         continue;
@@ -944,6 +1009,9 @@ mod win {
             };
             // SAFETY: see `run`.
             unsafe {
+                let Some(device) = &self.device else {
+                    return self.on_paper(e, size, number).map(Some);
+                };
                 if self.frames.shared.works() {
                     let Some(ring) = self.frames.shared.ask(size) else {
                         return Ok(None);
@@ -968,10 +1036,11 @@ mod win {
                         size,
                         data: vec![],
                         card: Some(slot),
+                        image: None,
                     }));
                 }
                 if e.canvas.as_ref().is_none_or(|c| c.2 != size) {
-                    e.canvas = Some(self.canvas(size)?);
+                    e.canvas = Some(canvas(device, size)?);
                 }
                 let Some((paint, read, _)) = &e.canvas else {
                     return Ok(None);
@@ -980,14 +1049,65 @@ mod win {
                 Ok(Some(Frame {
                     number,
                     size,
-                    data: self.bytes(paint, read, size)?,
+                    data: bytes(device, paint, read, size)?,
                     card: None,
+                    image: None,
                 }))
             }
         }
 
+        /// A picture for a page without a card. It is made ready here, so that the window
+        /// only has to put it down.
+        unsafe fn on_paper(&self, e: &mut Easel, size: (u32, u32), number: u64) -> Result<Frame> {
+            let all = RECT {
+                left: 0,
+                top: 0,
+                right: size.0 as i32,
+                bottom: size.1 as i32,
+            };
+            // SAFETY: see `run`.
+            unsafe {
+                if e.paper.as_ref().is_none_or(|p| p.1 != size) {
+                    let maker: IWICImagingFactory =
+                        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+                    let how = &GUID_WICPixelFormat32bppBGRA;
+                    let p = maker.CreateBitmap(size.0, size.1, how, WICBitmapCacheOnLoad)?;
+                    e.paper = Some((p, size));
+                }
+                let Some((paper, _)) = &e.paper else {
+                    return Err(windows::core::Error::empty());
+                };
+                self.engine.TransferVideoFrame(paper, None, &all, None)?;
+                e.raw.resize(size.0 as usize * size.1 as usize * 4, 0);
+                paper.CopyPixels(std::ptr::null(), size.0 * 4, &mut e.raw)?;
+            }
+            e.look = *self.frames.look.lock().unwrap();
+            Ok(Frame {
+                number,
+                size,
+                image: Some(plain::picture(&e.raw, size, &e.look)),
+                ..Default::default()
+            })
+        }
+
+        /// Somebody changes the colours while the film rests.
+        fn repaint(&self, e: &mut Easel, size: (u32, u32), number: u64) {
+            let look = *self.frames.look.lock().unwrap();
+            let there = e.paper.as_ref().is_some_and(|p| p.1 == size) && !e.raw.is_empty();
+            if there && look.colours() != e.look.colours() {
+                e.look = look;
+                *self.frames.last.lock().unwrap() = Arc::new(Frame {
+                    number,
+                    size,
+                    image: Some(plain::picture(&e.raw, size, &look)),
+                    ..Default::default()
+                });
+            }
+        }
+
         unsafe fn open_all(&self, ring: &Ring) -> Result<Vec<ID3D11Texture2D>> {
-            let d: ID3D11Device1 = self.device.cast()?;
+            let d = self.device.as_ref().ok_or(windows::core::Error::empty())?;
+            let d: ID3D11Device1 = d.cast()?;
             // SAFETY: the ring keeps its handles open.
             let open = |n: &isize| unsafe { d.OpenSharedResource1(HANDLE(*n as *mut _)) };
             ring.doors.iter().map(open).collect()
@@ -997,13 +1117,14 @@ mod win {
         unsafe fn finished(&self) -> Result<()> {
             // SAFETY: see `run`.
             unsafe {
-                let c = self.device.GetImmediateContext()?;
+                let device = self.device.as_ref().ok_or(windows::core::Error::empty())?;
+                let c = device.GetImmediateContext()?;
                 let how = D3D11_QUERY_DESC {
                     Query: D3D11_QUERY_EVENT,
                     MiscFlags: 0,
                 };
                 let mut q = None;
-                self.device.CreateQuery(&how, Some(&mut q))?;
+                device.CreateQuery(&how, Some(&mut q))?;
                 let q = q.expect("made just now");
                 c.End(&q);
                 c.Flush();
@@ -1022,67 +1143,69 @@ mod win {
                 }
             }
         }
+    }
 
-        unsafe fn canvas(&self, size: (u32, u32)) -> Result<Canvas> {
-            let how = D3D11_TEXTURE2D_DESC {
-                Width: size.0,
-                Height: size.1,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                ..Default::default()
-            };
-            let read = D3D11_TEXTURE2D_DESC {
-                Usage: D3D11_USAGE_STAGING,
-                BindFlags: 0,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..how
-            };
-            let make = |d: &D3D11_TEXTURE2D_DESC| {
-                let mut t = None;
-                // SAFETY: see `run`.
-                unsafe { self.device.CreateTexture2D(d, None, Some(&mut t)) }?;
-                Ok::<_, windows::core::Error>(t.expect("made just now"))
-            };
-            Ok((make(&how)?, make(&read)?, size))
-        }
+    unsafe fn canvas(device: &ID3D11Device, size: (u32, u32)) -> Result<Canvas> {
+        let how = D3D11_TEXTURE2D_DESC {
+            Width: size.0,
+            Height: size.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        let read = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            ..how
+        };
+        let make = |d: &D3D11_TEXTURE2D_DESC| {
+            let mut t = None;
+            // SAFETY: see `run`.
+            unsafe { device.CreateTexture2D(d, None, Some(&mut t)) }?;
+            Ok::<_, windows::core::Error>(t.expect("made just now"))
+        };
+        Ok((make(&how)?, make(&read)?, size))
+    }
 
-        unsafe fn bytes(
-            &self,
-            paint: &ID3D11Texture2D,
-            read: &ID3D11Texture2D,
-            (w, h): (u32, u32),
-        ) -> Result<Vec<u8>> {
-            // SAFETY: the memory is mapped while it is read, row by row.
-            unsafe {
-                let c = self.device.GetImmediateContext()?;
-                c.CopyResource(read, paint);
-                let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-                c.Map(read, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
-                let row = w as usize * 4;
-                let mut data = Vec::with_capacity(row * h as usize);
-                for y in 0..h as usize {
-                    let from = (m.pData as *const u8).add(y * m.RowPitch as usize);
-                    data.extend_from_slice(std::slice::from_raw_parts(from, row));
-                }
-                c.Unmap(read, 0);
-                Ok(data)
+    unsafe fn bytes(
+        device: &ID3D11Device,
+        paint: &ID3D11Texture2D,
+        read: &ID3D11Texture2D,
+        (w, h): (u32, u32),
+    ) -> Result<Vec<u8>> {
+        // SAFETY: the memory is mapped while it is read, row by row.
+        unsafe {
+            let c = device.GetImmediateContext()?;
+            c.CopyResource(read, paint);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            c.Map(read, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            let row = w as usize * 4;
+            let mut data = Vec::with_capacity(row * h as usize);
+            for y in 0..h as usize {
+                let from = (m.pData as *const u8).add(y * m.RowPitch as usize);
+                data.extend_from_slice(std::slice::from_raw_parts(from, row));
             }
+            c.Unmap(read, 0);
+            Ok(data)
         }
     }
 
     impl Screen {
         pub fn open(url: &str) -> Result<Self> {
             // SAFETY: all pointers are to live values.
-            let (engine, device) = unsafe {
+            let (engine, device, offer) = unsafe {
                 MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
-                Self::engine(url).inspect_err(|_| {
+                let offer = codec::Offer::new();
+                let made = Self::engine(url).map(|(e, d)| (e, d, offer));
+                made.inspect_err(|_| {
                     let _ = MFShutdown();
                 })?
             };
@@ -1102,10 +1225,12 @@ mod win {
                 frames,
                 over,
                 painter: thread.spawn(move || painter.run()).ok(),
+                offer: Some(offer),
+                late: Mutex::default(),
             })
         }
 
-        unsafe fn engine(url: &str) -> Result<(IMFMediaEngineEx, ID3D11Device)> {
+        unsafe fn engine(url: &str) -> Result<(IMFMediaEngineEx, Option<ID3D11Device>)> {
             // SAFETY: see `open`.
             unsafe {
                 let mut a = None;
@@ -1115,15 +1240,17 @@ mod win {
                 a.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &nobody)?;
                 let format = DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32;
                 a.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, format)?;
-                let (m, device) = Self::graphics()?;
-                a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &m)?;
+                let card = card::here().then(|| Self::graphics()).transpose()?;
+                if let Some((m, _)) = &card {
+                    a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, m)?;
+                }
                 let make: IMFMediaEngineClassFactory =
                     CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
                 let e: IMFMediaEngineEx = make.CreateInstance(0, &a)?.cast()?;
                 e.SetPreload(MF_MEDIA_ENGINE_PRELOAD_AUTOMATIC)?;
                 e.SetSource(&BSTR::from(url))?;
                 e.Play()?;
-                Ok((e, device))
+                Ok((e, card.map(|c| c.1)))
             }
         }
 
@@ -1194,8 +1321,26 @@ mod win {
                     failed: e.GetError().is_ok_and(|e| e.GetErrorCode() != 0),
                     picture: picture.then_some((w, h)),
                     sound: !ready || e.HasAudio().as_bool(),
+                    slow: self.offer.as_ref().is_some_and(|o| o.slow())
+                        || self
+                            .late
+                            .lock()
+                            .is_ok_and(|mut l| l.look(self.counts(), Instant::now())),
                 }
             }
+        }
+
+        /// Pictures that were shown, and those that came too late for it.
+        fn counts(&self) -> (u32, u32) {
+            let count = |what| {
+                // SAFETY: as above.
+                let v = unsafe { self.engine.GetStatistics(what) };
+                v.ok().and_then(|v| u32::try_from(&v).ok()).unwrap_or(0)
+            };
+            (
+                count(MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED),
+                count(MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED),
+            )
         }
 
         pub fn play(&self, on: bool) {
@@ -1228,9 +1373,39 @@ mod win {
             // SAFETY: the last use of the engine.
             unsafe {
                 let _ = self.engine.Shutdown();
+                self.offer = None;
                 let _ = MFShutdown();
             }
         }
+    }
+}
+
+/// Are so many pictures too late that the film is no pleasure? A few always are, after a jump
+/// for example.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct Late {
+    since: Option<(Instant, (u32, u32))>,
+    /// Times in a row, two seconds each.
+    bad: u32,
+}
+
+#[cfg(any(windows, test))]
+impl Late {
+    /// The numbers of shown and of late pictures so far.
+    fn look(&mut self, now: (u32, u32), time: Instant) -> bool {
+        let (at, before) = *self.since.get_or_insert((time, now));
+        if time.duration_since(at) >= Duration::from_secs(2) {
+            let shown = now.0.saturating_sub(before.0);
+            let late = now.1.saturating_sub(before.1);
+            self.bad = match late > 10 && late > shown {
+                true => self.bad + 1,
+                false if shown > 0 && self.bad < 3 => 0,
+                false => self.bad,
+            };
+            self.since = Some((time, now));
+        }
+        self.bad >= 3
     }
 }
 
@@ -1334,6 +1509,213 @@ mod tests {
         assert_eq!(p.next(came + ms(1)), came + ms(42));
         assert_eq!(p.next(came + ms(50)), came + ms(53), "it is late");
         assert_eq!(p.next(came + ms(900)), came + ms(940), "it has stopped");
+    }
+
+    #[test]
+    fn late_pictures_are_noticed() {
+        let began = Instant::now();
+        let mut l = Late::default();
+        let mut look = |secs, shown, late| l.look((shown, late), began + Duration::from_secs(secs));
+        assert!(!look(0, 0, 0) && !look(2, 60, 0));
+        // Once, after a jump in the film.
+        assert!(!look(4, 70, 40) && !look(6, 130, 40));
+        // Paused: nothing is shown, nothing is late.
+        assert!(!look(60, 130, 40));
+        // Again and again.
+        assert!(!look(62, 140, 80) && !look(64, 150, 120) && look(66, 160, 160));
+        assert!(look(68, 220, 160), "it stays said");
+    }
+
+    /// People without a card see the same colours, turned the same way.
+    #[cfg(windows)]
+    #[test]
+    fn the_processor_paints_what_the_card_paints() {
+        let i = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..Default::default()
+        });
+        let Ok(a) = futures::executor::block_on(i.request_adapter(&Default::default())) else {
+            return println!("no DirectX 12 here");
+        };
+        let Ok((device, queue)) =
+            futures::executor::block_on(a.request_device(&Default::default()))
+        else {
+            return println!("no device here");
+        };
+        let mut p = Projector::new(&device, &queue, FORMAT);
+        // Every mix of eight steps of three colours, in a picture of 32 by 16.
+        let raw: Vec<u8> = (0..512u32)
+            .flat_map(|n| [(n % 8) * 36, (n / 8 % 8) * 36, (n / 64) * 36, 0].map(|v| v as u8))
+            .collect();
+        let d = Look::default();
+        let all = [
+            d,
+            Look {
+                brightness: 0.3,
+                contrast: 1.4,
+                gamma: 1.6,
+                ..d
+            },
+            Look {
+                saturation: 0.2,
+                hue: 0.2,
+                ..d
+            },
+            Look {
+                saturation: 1.8,
+                warmth: -0.7,
+                turn: 1,
+                ..d
+            },
+            Look {
+                sepia: 0.85,
+                warmth: 0.5,
+                turn: 3,
+                mirror: true,
+                ..d
+            },
+            Look {
+                hue: -0.4,
+                brightness: -0.4,
+                turn: 2,
+                ..d
+            },
+        ];
+        for look in all {
+            let plain = crate::plain::picture(&raw, (32, 16), &look);
+            let iced::advanced::image::Handle::Rgba {
+                width,
+                height,
+                pixels,
+                ..
+            } = plain
+            else {
+                panic!("not made of dots");
+            };
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let page = device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let frames = Arc::new(Frames::default());
+            *frames.native.lock().unwrap() = (32, 16);
+            let shot = Shot {
+                frame: Arc::new(Frame {
+                    number: 1,
+                    size: (32, 16),
+                    data: raw.clone(),
+                    ..Default::default()
+                }),
+                frames,
+                look,
+            };
+            let there = iced::Size::new(width, height);
+            let bounds = Rectangle::with_size(iced::Size::new(width as f32, height as f32));
+            let viewport = Viewport::with_physical_size(there, 1.0);
+            shot.prepare(&mut p, &device, &queue, &bounds, &viewport);
+            let mut e = device.create_command_encoder(&Default::default());
+            let view = page.create_view(&Default::default());
+            let mut pass = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations::default(),
+                })],
+                ..Default::default()
+            });
+            shot.draw(&p, &mut pass);
+            drop(pass);
+            let copy = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 256 * height as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let to = wgpu::TexelCopyBufferInfo {
+                buffer: &copy,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            };
+            e.copy_texture_to_buffer(page.as_image_copy(), to, size);
+            queue.submit([e.finish()]);
+            copy.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let seen = copy.slice(..).get_mapped_range();
+            for (n, dot) in pixels.chunks(4).enumerate() {
+                let at = n / width as usize * 256 + n % width as usize * 4;
+                let card = [seen[at + 2], seen[at + 1], seen[at]];
+                let off = (0..3).map(|c| card[c].abs_diff(dot[c])).max();
+                assert!(off <= Some(3), "{look:?} at {n}: {card:?} {:?}", &dot[..3]);
+            }
+        }
+    }
+
+    /// Films that Windows itself has no decoder for, with the right colours.
+    #[cfg(windows)]
+    #[test]
+    fn films_without_a_decoder_in_windows() {
+        for name in ["vp9.webm", "av1.webm"] {
+            let film = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/media/");
+            let film = (film.to_owned() + name).replace('/', "\\");
+            let Ok(screen) = Screen::open(&film) else {
+                return println!("no Media Foundation here");
+            };
+            screen.volume(0.0);
+            // Nobody draws the pictures here, so they come through the memory.
+            screen.frames.shared.give_up();
+            *screen.frames.want.lock().unwrap() = (160, 90);
+            let (began, mut seen) = (Instant::now(), std::collections::BTreeSet::new());
+            while seen.len() < 12 && began.elapsed() < Duration::from_secs(8) {
+                let f = screen.frames.newest();
+                // The engine shows black until the first one is there.
+                if f.data.iter().any(|v| !matches!(v, 0 | 255)) {
+                    seen.insert(f.number);
+                    assert_eq!(f.size, (160, 90), "{name}");
+                    for (x, right) in [(40, [200, 40, 40]), (120, [40, 60, 200])] {
+                        let at = (30 * 160 + x) * 4;
+                        let dot = [f.data[at + 2], f.data[at + 1], f.data[at]];
+                        let off = (0..3).map(|c| dot[c].abs_diff(right[c])).max();
+                        assert!(off < Some(14), "{name} at {x}: {dot:?}, not {right:?}");
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !screen.now().ready && !screen.now().failed {
+                return println!("this Windows plays no films");
+            }
+            assert!(
+                seen.len() >= 12,
+                "{name}: only {} pictures came",
+                seen.len()
+            );
+            // Back to another place, twice: it goes on from there.
+            for to in [1.2, 0.1] {
+                let (before, began) = (screen.frames.newest().number, Instant::now());
+                screen.seek(to);
+                let arrived = || {
+                    let at = screen.now().at;
+                    screen.frames.newest().number > before + 3 && at > to && at < to + 1.5
+                };
+                while !arrived() && began.elapsed() < Duration::from_secs(6) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert!(arrived(), "{name}: it does not go to {to}");
+            }
+        }
     }
 
     /// A real film through the real engine, drawn by the real card.

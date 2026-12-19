@@ -266,6 +266,24 @@ pub fn copy_files(_: u64, _: &[PathBuf]) -> bool {
     false
 }
 
+/// Real pixels for each unit of the system, for this window.
+pub fn scale(window: u64) -> f32 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+        // SAFETY: only a question, and 0 for a window that is gone.
+        match unsafe { GetDpiForWindow(window as *mut _) } {
+            0 => 1.0,
+            dpi => dpi as f32 / 96.0,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        1.0
+    }
+}
+
 /// Is this place on a screen that is there now? In units of the page.
 pub fn on_screen(x: f32, y: f32) -> bool {
     #[cfg(windows)]

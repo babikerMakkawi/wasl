@@ -55,6 +55,12 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   our page; `player.rs` is the page. A picture window of its own ended up behind
   ours, so do not go back to that. The pictures never leave the graphics card (`ring`); measure
   before changing that. `film.wgsl` places and colours them, `tune.rs` is the panel for it.
+- VP9 and AV1 are our own: `codec.rs` gives our decoders to the player of Windows (in this process only),
+  `hard.rs` has the card do it, `soft.rs` the processor, which also leaves pictures out if the computer is
+  too slow, so that the sound stays right. `the_card_makes_the_same_pictures` compares both dot by dot, on
+  every card there is; run it after every change there (THRUST_FILM and THRUST_CARD try more).
+- `card.rs` finds out if there is a card; `THRUST_NO_CARD=1` pretends there is none. Then tiny-skia draws,
+  the dots rest, and `plain.rs` shows films. `vendor/iced_tiny_skia` is iced's own with one change, see its README.
 - The player also opens files that are no downloads (`Own` in `player.rs`). Ask `player::bytes` and
   `player::series` for the bytes and the neighbours, never the list alone.
 - `gui/src/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
@@ -150,7 +156,7 @@ thrust-gui --play <link>                    # play it as soon as possible
   as two downloads can begin at once.
 - A page on the web may not lead Thrust to private network addresses (`guard`).
 - At the same size, and by default, take what plays everywhere (H.264, AAC): the
-  owner's Windows has no VP9, AV1 or HEVC.
+  owner's Windows has no VP9, AV1 or HEVC, and other programs need those of Windows.
 - Other servers of a stream hear only from which site it is watched (the site, not
   the page), as browsers tell them too.
 - Copy protection (DRM) is refused, never worked around. The only keys in use are

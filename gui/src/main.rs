@@ -6,11 +6,16 @@
 mod bar;
 mod bridge;
 mod caption;
+mod card;
 mod cinema;
+#[cfg(windows)]
+mod codec;
 mod dots;
 mod field;
 mod float;
 mod frame;
+#[cfg(windows)]
+mod hard;
 mod i18n;
 #[cfg(windows)]
 mod install;
@@ -19,11 +24,14 @@ mod list;
 mod look;
 mod many;
 mod picker;
+mod plain;
 mod player;
 mod pop;
 mod prefs;
 mod search;
 mod small;
+#[cfg(windows)]
+mod soft;
 mod store;
 mod style;
 mod system;
@@ -339,12 +347,6 @@ pub struct App {
 static ONLY_ONE: OnceLock<std::fs::File> = OnceLock::new();
 
 fn main() -> iced::Result {
-    // Laptops often have two graphics cards. The one that saves power is fast enough for
-    // us, and the other one stays asleep. Who has chosen something else keeps it.
-    if std::env::var_os("WGPU_POWER_PREF").is_none() {
-        // SAFETY: nothing else runs yet.
-        unsafe { std::env::set_var("WGPU_POWER_PREF", "low") };
-    }
     let home = store::home();
     if bridge::started_by_browser() {
         let _ = bridge::host(&home, &mut std::io::stdin(), &mut std::io::stdout());
@@ -365,6 +367,7 @@ fn main() -> iced::Result {
         }
         Err(_) => {} // no lock, but still better than no window
     }
+    card::choose();
     iced::daemon(App::new, App::update, view_of)
         .title(|a: &App, id| small::title(a, id).unwrap_or_else(|| a.title()))
         .theme(|a: &App, _| a.theme())
@@ -1082,6 +1085,8 @@ impl App {
         let Some(window) = self.raw_window else {
             return;
         };
+        let zoom = self.settings.looks.zoom as f32 / 100.0;
+        cinema::set_scale(system::scale(window) * zoom);
         let live = || self.list.items.iter().filter_map(|i| i.live.as_ref());
         let offline = |l: &list::Live| l.progress.phase == thrust::Phase::WaitingForInternet;
         let moving = live().any(|l| !offline(l));
@@ -1271,10 +1276,13 @@ impl App {
         let Some(p) = &mut self.player else {
             return Task::none();
         };
+        let Some(now) = p.screen.as_ref().map(|s| s.now()) else {
+            return Task::none();
+        };
+        p.hear(now);
         let Some(s) = &p.screen else {
             return Task::none();
         };
-        p.now = s.now();
         if p.now.ready
             && let Some(at) = p.from.take()
         {
@@ -1973,7 +1981,7 @@ impl App {
                         s.seek(0.0);
                     }
                     s.play(!p.now.playing);
-                    p.now = s.now();
+                    p.hear(s.now());
                 }
             }
             Msg::Hold(v) => {

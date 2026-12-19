@@ -80,6 +80,8 @@ pub fn window(app: &App) -> El<'_> {
     let body = bar::under(app, k, bar::Of::Main, "", behind_bar(app, k), body);
     let picture = app.player.as_ref().is_some_and(|p| p.now.picture.is_some());
     let still = app.settings.looks.motion == Motion::Off || (film && picture);
+    // Without a card nothing would be seen of them.
+    let still = still || !crate::card::here();
     let page = if still {
         body
     } else {

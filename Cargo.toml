@@ -7,7 +7,11 @@ license = "MIT"
 description = "A reliable download engine: small pieces, safe resume, mirror switching"
 
 [workspace]
-members = [".", "gui"]
+members = [".", "gui", "vendor/iced_tiny_skia"]
+
+# Films on computers without a graphics card, see its README.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 
 [[bin]]
 name = "thrust"
@@ -43,6 +47,12 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [dev-dependencies]
 tempfile = "3"
 
+# Tests play films; without this they would take minutes.
+[profile.dev.package.av1oxide]
+opt-level = 3
+[profile.dev.package.rusty_vp9]
+opt-level = 3
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
@@ -54,6 +64,10 @@ strip = true
 opt-level = "s"
 [profile.release.package.thrust-gui]
 opt-level = "s"
+# 8 MB of the program. Level 3 makes it larger and no faster, "s" a third slower on processors
+# without AVX-512, and those are the ones that need it.
+[profile.release.package.av1oxide]
+opt-level = 2
 [profile.release.package.aws-lc-rs]
 opt-level = 3
 [profile.release.package.aws-lc-sys]
@@ -102,11 +116,15 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.rustls]
 opt-level = 3
+[profile.release.package.rusty_vp9]
+opt-level = 3
 [profile.release.package.sha2]
 opt-level = 3
 [profile.release.package.socket2]
 opt-level = 3
 [profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.iced_tiny_skia]
 opt-level = 3
 [profile.release.package.tokio]
 opt-level = 3

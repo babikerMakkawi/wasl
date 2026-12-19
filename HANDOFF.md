@@ -576,10 +576,39 @@ browser first (18 December 2026, signed out).
 - Where somebody stopped is in `Settings::stopped`, at most 200, and goes with the history.
 - In the template Deep Field messages were seen on the page of the downloads only.
 
+## Twenty-seventh round: all kinds of computers
+- The owner pointed out that many people have an old card, none, or a weak computer. Measured first
+  (with the card hidden): Windows then offers a card made of software, and the moving dots alone took
+  more than 8 processors. **Now `card.rs` looks at the start**; without a real card tiny-skia draws the
+  page and the dots rest: nothing at all while nothing moves.
+- **Films without a card** (`plain.rs`): the same colours as `film.wgsl`, checked in a test. tiny-skia put
+  every dot down through a calculation (1.5 processors full screen); ours copies (about 0.6). That is
+  the one change in `vendor/iced_tiny_skia`.
+- **VP9 and AV1 for everybody.** The engine of Windows opens WebM and MKV and plays Opus; only the decoder
+  of the picture is missing, and it accepts one from our own process (`codec.rs`). If a computer has one
+  from the shop of Microsoft, that is used. Chosen after a race: `rusty_vp9` (Apache-2.0) and `av1oxide`
+  (BSD-2). `rav1d` without its assembler, which needs a tool at build time, took five times as long for
+  AV1; `vp9-mt` has threads but is slower; `rav1d-safe` is AGPL.
+- **By the card** (`hard.rs`, DXVA 11): both cards of the owner's laptop give the same dots as the
+  processor, 8 and 10 bits, hidden pictures, odd sizes. Two traps: the structures of `dxva.h` have no gaps,
+  and the NVIDIA driver crashes at the 25th AV1 picture if one asks for reports and never fetches
+  them. So we ask for none. AV1's film grain is left out on the card. Very small films (under 128
+  dots) go to the processor, as NVIDIA refuses them.
+- **Measured** for 1080p full screen, 24 pictures a second, in percent of one processor of the owner's
+  laptop: with a card VP9 6, AV1 7, H.264 7; without any card 71, 86 and 73.
+- **The program grew from 21 to 30 MB**, nearly all of it `av1oxide` (the same code for many kinds of
+  processors). Without the part for AVX-512 it would be 2 MB less, but that needs a copy of the library.
+- **Too slow a computer** (`Lag` in `soft.rs`): work that piles up is counted. First pictures go that no
+  other is built on (AV1 only; in VP9 the next one may need them), then all until the next whole one.
+  The player says so once, for a moment. For films that Windows decodes, its own count of late
+  pictures says it (`Late` in `cinema.rs`).
+- HEVC stays out: it would need licenses for its patents. Windows plays it if the computer has the
+  decoder from the shop of Microsoft.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
-2. The player: films in VP9, AV1 and HEVC (this Windows has no decoder for them), HDR, subtitles
+2. The player: HDR (ten bits play, but bright films look flat), subtitles
    inside of MKV files. A key for OpenSubtitles.com that belongs to Thrust: whoever builds it
    gives it in `THRUST_SUBS_KEY`; the owner has to make it there.
 3. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and

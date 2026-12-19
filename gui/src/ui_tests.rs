@@ -1451,6 +1451,18 @@ fn watching_while_it_downloads() {
         };
         assert!(d.shows("مرحبا بك") && d.shows("1:02") && d.shows("14:48"));
         d.picture("player");
+        // A computer that is too slow says so, for a moment.
+        assert!(!d.shows(t.too_slow));
+        let p = d.app.player.as_mut().unwrap();
+        let now = p.now;
+        p.hear(cinema::Now { slow: true, ..now });
+        assert!(d.shows(t.too_slow) && d.shows(t.too_slow_about));
+        d.picture("player-slow");
+        let p = d.app.player.as_mut().unwrap();
+        p.slow = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(20));
+        p.hear(cinema::Now { slow: true, ..now });
+        assert!(p.slow.is_none() || !d.shows(t.too_slow), "only once");
+        d.app.player.as_mut().unwrap().now = now;
         d.click(t.subtitles);
         d.picture("captions");
         // They come a moment later than the film says.

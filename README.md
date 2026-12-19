@@ -89,7 +89,9 @@ that came with a torrent (SRT and WebVTT, also old Arabic files).
   from OpenSubtitles.com. That site wants a key, which is free there; it hears the name and the
   fingerprint of the film, and only when you search. Timing and size can be changed.
 
-On Windows the player uses Windows' own engine, so nothing has to be installed.
+On Windows the player uses Windows' own engine, so nothing has to be installed. VP9 and AV1, which
+Windows lacks, are part of Thrust. The graphics card does the work where it can; computers without one
+play films too, and where a film is too heavy, pictures are left out and the sound stays right.
 It plays MP4, MKV, MP3 and more. If Windows lacks a format, "Open in another
 player" hands the file to VLC or a similar player, even unfinished.
 
@@ -259,6 +261,8 @@ its list, with the links, in `%APPDATA%\Thrust` until you remove them from it.
 | `gui/src/main.rs` | What the window does |
 | `gui/src/frame.rs`, `gui/src/view.rs` | The four templates, and the parts they share |
 | `gui/src/prefs.rs`, `gui/src/look.rs` | Settings pages; colours and everything else to choose |
+| `gui/src/codec.rs`, `gui/src/hard.rs`, `gui/src/soft.rs` | VP9 and AV1, by the graphics card or the processor |
+| `gui/src/card.rs`, `gui/src/plain.rs` | Computers without a graphics card |
 | `gui/src/dots.rs`, `gui/src/dots.wgsl` | The living dots, on the graphics card |
 | `gui/src/bridge.rs`, `extension/` | Browsers hand over their downloads |
 | `gui/src/system.rs` | Taskbar, staying awake, sleeping afterwards |

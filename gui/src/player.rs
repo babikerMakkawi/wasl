@@ -7,7 +7,7 @@ use crate::field::field;
 use crate::list::{Item, Status};
 use crate::style::{self, Kind, SEMIBOLD, glyph, icon, line, start};
 use crate::view::{El, Kit, act, muted, shorten, wide};
-use crate::{App, Msg, float, tune};
+use crate::{App, Msg, card, float, plain, tune};
 use iced::widget::{Shader, column, container, mouse_area, slider, space, stack, text, text_input};
 use iced::{Center, Color, Fill};
 use std::path::PathBuf;
@@ -211,6 +211,8 @@ pub struct Player {
     pub tune: bool,
     /// It plays in the small window, see `float.rs`.
     pub out: bool,
+    /// Since when the computer is too slow for it.
+    pub slow: Option<Instant>,
 }
 
 impl Player {
@@ -236,6 +238,15 @@ impl Player {
             look: Look::default(),
             tune: false,
             out: false,
+            slow: None,
+        }
+    }
+
+    /// What the engine says now.
+    pub fn hear(&mut self, now: Now) {
+        self.now = now;
+        if now.slow && self.slow.is_none() {
+            self.slow = Some(Instant::now());
         }
     }
 
@@ -262,6 +273,7 @@ impl Player {
             look: Look::default(),
             tune: false,
             out: false,
+            slow: None,
             own: Some(own),
         }
     }
@@ -418,7 +430,10 @@ pub fn stage<'a>(k: Kit, p: &'a Player, size: f32, below: f32, round: f32) -> El
             hand: !p.out,
             wheel: !p.out && (p.tune || p.look.zoom > 1.0),
         };
-        stage = stage.push(Shader::new(film).width(Fill).height(Fill));
+        stage = match card::here() {
+            true => stage.push(Shader::new(film).width(Fill).height(Fill)),
+            false => stage.push(plain::Screen(film)),
+        };
     }
     stage = stage.push(container(inside).center(Fill));
     let caption = p.caption();
@@ -438,6 +453,24 @@ pub fn stage<'a>(k: Kit, p: &'a Player, size: f32, below: f32, round: f32) -> El
                 .align_x(Center)
                 .align_y(iced::Bottom)
                 .padding(iced::Padding::ZERO.bottom(below)),
+        );
+    }
+    // Once, and only for a while: it plays after all.
+    let told = p.slow.is_some_and(|s| s.elapsed().as_secs() < 15);
+    if told && !p.out && !failed {
+        let note = column![
+            text(t.too_slow).size(15).font(SEMIBOLD),
+            text(t.too_slow_about).size(13).color(k.p.muted),
+            other(k),
+        ];
+        let note = container(note.spacing(8).align_x(Center)).padding([12, 18]);
+        let note = note.style(style::boxed(k.p.card, k.p.border, k.p.round));
+        stage = stage.push(
+            container(note)
+                .width(Fill)
+                .height(Fill)
+                .align_x(Center)
+                .padding(16),
         );
     }
     stage.into()
