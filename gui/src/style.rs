@@ -101,6 +101,8 @@ pub mod icon {
     pub const SEARCH: char = '\u{E151}';
     pub const PLUS: char = '\u{E13D}';
     pub const SHIELD: char = '\u{E1FF}';
+    pub const FOLDER: char = '\u{E0D7}';
+    pub const WINDOW: char = '\u{E426}';
 }
 
 pub fn glyph<'a>(c: char, size: f32) -> text::Text<'a> {
@@ -147,6 +149,8 @@ pub enum Kind {
     Danger,
     /// A chosen tab or option.
     Chosen,
+    /// A line of a menu.
+    Menu,
 }
 
 pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -> button::Style {
@@ -158,6 +162,7 @@ pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -
             Kind::Quiet => (clear, p.muted, clear),
             Kind::Danger => (clear, p.bad, clear),
             Kind::Chosen => (p.accent_soft, p.accent, p.accent_soft),
+            Kind::Menu => (clear, p.text, clear),
         };
         let touched = matches!(status, button::Status::Hovered | button::Status::Pressed);
         if touched {
@@ -165,7 +170,7 @@ pub fn button_style(p: Palette, kind: Kind) -> impl Fn(&Theme, button::Status) -
                 Kind::Main => crate::look::mix(p.fill, p.text, 0.18),
                 Kind::Plain | Kind::Quiet => p.raised,
                 Kind::Danger => p.bad_soft,
-                Kind::Chosen => p.accent_soft,
+                Kind::Chosen | Kind::Menu => p.accent_soft,
             };
         }
         let fade = if status == button::Status::Disabled {

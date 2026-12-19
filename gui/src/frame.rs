@@ -2,12 +2,13 @@
 //! `view.rs`, the settings pages in `prefs.rs`.
 
 use crate::dots::{Dots, Spot};
+use crate::field::field;
 use crate::list::{Item, Past, Status};
 use crate::look::{Motion, Shape, Template};
 use crate::picker::Matrix;
 use crate::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
 use crate::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
-use crate::{App, Msg, SEARCH_BOX, bar, i18n, prefs};
+use crate::{App, Msg, SEARCH_BOX, bar, i18n, many, prefs};
 use iced::widget::{
     Shader, button, column, container, row, scrollable, slider, space, stack, text, text_input,
 };
@@ -672,10 +673,11 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         return view::cards(app, k);
     }
     let t = k.t;
-    let roomy = k.room > 640.0;
+    let roomy = k.room > 690.0;
     let cell = |e: El<'a>, w: f32| -> El<'a> { container(e).width(w).align_x(start(k.rtl)).into() };
     let head = |s: &'static str| -> El<'a> { text(s).size(12).color(k.p.muted).into() };
     let mut titles = vec![
+        space().width(29).into(),
         container(head(t.name))
             .width(FillPortion(5))
             .align_x(start(k.rtl))
@@ -694,7 +696,9 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
     let pad = iced::Padding::from([0, 12]).right(26);
     let titles = container(line(k.rtl, titles).spacing(12)).padding(pad);
     let now = chosen(app).map(|i| i.id);
-    let letters = ((k.room - 400.0) * 5.0 / 9.0 / 7.6).max(10.0) as usize;
+    // What the other columns and the gaps take.
+    let taken = if roomy { 417.0 } else { 295.0 };
+    let letters = (((k.room - taken) * 5.0 / 9.0 - 26.0) / 7.6).max(10.0) as usize;
     let rows = shown.into_iter().map(|i| {
         let (c, tint) = style::file_type(i.face(), k.p.dark);
         let name = line(
@@ -717,6 +721,7 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         };
         let bytes = i.size.map_or("…".to_string(), size);
         let mut cells = vec![
+            many::tick(app, k, i.id),
             container(name)
                 .width(FillPortion(5))
                 .align_x(start(k.rtl))
@@ -746,8 +751,10 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
     if !has_panel(app)
         && let Some(i) = chosen(app)
     {
-        // Too narrow for the panel: the chosen one opens below the table.
-        all = all.push(view::card(app, k, i));
+        // Too narrow for the panel: the chosen one opens below the table. Its actions
+        // must not push the table out of a low window.
+        let card = scrollable(view::card(app, k, i)).style(style::scroll_style(k.p));
+        all = all.push(container(card).max_height(app.height * 0.45));
     }
     all.into()
 }
@@ -852,7 +859,11 @@ fn history<'a>(app: &'a App, k: Kit) -> El<'a> {
     .align_x(start(k.rtl));
     let top = line(
         k.rtl,
-        vec![sum.into(), space::horizontal().into(), search.into()],
+        vec![
+            sum.into(),
+            space::horizontal().into(),
+            field(k, &app.history_search, search),
+        ],
     );
     let chart = Matrix::columns(&shares, 10, k.p.accent, k.p.border);
     let chart = container(chart).center_x(Fill).clip(true);

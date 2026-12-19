@@ -351,6 +351,31 @@ pub fn wipe(part: &Path, files: &[TorrentFile]) {
     let _ = std::fs::remove_dir(part);
 }
 
+/// What has to go when a finished torrent is deleted: its file or folder, or single
+/// files if somebody put others into that folder.
+pub fn belongings(at: &Path, files: &[TorrentFile]) -> Vec<PathBuf> {
+    fn walk(dir: &Path, all: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => walk(&e.path(), all),
+                _ => all.push(e.path()),
+            }
+        }
+    }
+    if !at.is_dir() {
+        return vec![at.into()];
+    }
+    let ours: BTreeSet<_> = files.iter().filter_map(|f| below(&f.path)).collect();
+    let ours: BTreeSet<_> = ours.iter().map(|f| at.join(f)).collect();
+    let mut here = vec![];
+    walk(at, &mut here);
+    if here.iter().all(|f| ours.contains(f)) {
+        return vec![at.into()];
+    }
+    here.retain(|f| ours.contains(f));
+    here
+}
+
 /// More files were wanted, and then not any more: the files in `had` were
 /// finished before, so they get their old place back.
 pub fn put_back(target: &Path, files: &[TorrentFile], had: &[usize]) {
@@ -1506,5 +1531,24 @@ mod tests {
         assert_eq!(map_of(1, |_| true), "9".repeat(64));
         assert_eq!(map_of(640, |i| i % 10 == 0), "1".repeat(64));
         assert_eq!(map_of(0, |_| true), "");
+    }
+
+    #[test]
+    fn only_our_files_are_deleted() {
+        let d = tempfile::tempdir().unwrap();
+        let at = d.path().join("Series");
+        std::fs::create_dir_all(at.join("s1")).unwrap();
+        let ours = at.join("s1").join("1.mkv");
+        std::fs::write(&ours, "x").unwrap();
+        let file = |p: &str| TorrentFile {
+            path: p.into(),
+            size: 1,
+            pad: false,
+        };
+        let files = [file("s1/1.mkv"), file("s1/2.mkv")];
+        assert_eq!(belongings(&at, &files), std::slice::from_ref(&at));
+        std::fs::write(at.join("my notes.txt"), "mine").unwrap();
+        assert_eq!(belongings(&at, &files), std::slice::from_ref(&ours));
+        assert_eq!(belongings(&ours, &files[..1]), [ours]);
     }
 }

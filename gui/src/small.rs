@@ -102,11 +102,7 @@ impl Question {
     /// Where it should go. The ending of the name stays: without it Windows
     /// would not know what to do with the file.
     pub fn target(&self, i: &Item) -> PathBuf {
-        let name = thrust::filename::sanitize(&self.name).unwrap_or_else(|| i.name.clone());
-        let ending = thrust::filename::split_ext(&i.name).1;
-        let has = name.to_lowercase().ends_with(&ending.to_lowercase());
-        let name = if has { name } else { name + ending };
-        self.dir.join(name)
+        self.dir.join(crate::list::List::named(&self.name, &i.name))
     }
 
     fn fits(&self, i: &Item) -> bool {
@@ -501,14 +497,14 @@ fn question(app: &App, k: Kit) -> El<'_> {
         wide(k, text(shorten(&i.name, 52)).size(15).font(MEDIUM))
     } else {
         // A name may be Arabic or not; it starts where it is easy to read.
-        iced::widget::text_input(t.file_name, &q.name)
+        let input = iced::widget::text_input(t.file_name, &q.name)
             .id(NAME_BOX)
             .on_input(|s| Msg::Small(Do::Name(s)))
             .on_submit(Msg::Small(Do::Yes))
             .size(15)
             .padding([9, 12])
-            .style(style::input_style(k.p))
-            .into()
+            .style(style::input_style(k.p));
+        crate::field::field(k, &q.name, input)
     };
     let words = column![name, view::facts(k, facts), note.size(13)]
         .spacing(7)

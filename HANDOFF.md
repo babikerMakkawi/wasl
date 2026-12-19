@@ -428,6 +428,22 @@ browser first (18 December 2026, signed out).
 - The page is rebuilt as `/w/gate` in `tricks/serve.mjs`.
 - **Not tried**: what comes behind the real captcha. Only a person can go there.
 
+## Nineteenth round: many at once, and the right mouse button
+- **"More" said nothing.** It is "Actions" now, three short columns: the file, its link,
+  removing it. The box for a fingerprint opens only when somebody wants it.
+- **Ticking**: while something is ticked, a bar takes the place of the tabs, so nothing
+  jumps. What a search or a tab hides is never touched, even if it is ticked.
+- **Moving** goes the way that another folder in the first question goes (`wish`,
+  `move_next`). Unfinished torrents stay, they would begin again. Shared ones pause for it.
+- **Copying** writes under another name until it is whole (`storage::duplicate`).
+- **Deleting** asks in the window and uses the recycle bin: `IFileOperation`, as the `trash`
+  library is no longer looked after. If somebody put files of their own into the folder of a
+  torrent, only ours go (`torrent::belongings`). Failed: it stays in the list.
+- **Text boxes** of iced 0.14 do not know the right button. `field.rs` puts a menu around
+  them that presses Ctrl + V and so on in the box itself. The menu is made once when it
+  opens; made anew for every drawing, its buttons forget that they can be pressed.
+- The font of icons has only 39 of them; there is no pencil for "Rename" yet.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

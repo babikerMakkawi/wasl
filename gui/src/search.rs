@@ -301,9 +301,19 @@ pub fn page<'a>(app: &'a App, k: Kit) -> El<'a> {
     let go = wordy(icon::SEARCH, t.search, Look::Main, Msg::Look);
     let look = if s.adding { Look::Chosen } else { Look::Plain };
     let add = wordy(icon::PLUS, t.add_source, look, Msg::AddPlace);
-    let mut all = column![line(k.rtl, vec![input.into(), go.into(), add.into()]).spacing(10)]
-        .spacing(12)
-        .height(Fill);
+    let mut all = column![
+        line(
+            k.rtl,
+            vec![
+                crate::field::field(k, &s.text, input),
+                go.into(),
+                add.into()
+            ]
+        )
+        .spacing(10)
+    ]
+    .spacing(12)
+    .height(Fill);
     if s.adding {
         let form = Column::with_children(own_sources(app, k)).spacing(12);
         all = all.push(
@@ -736,7 +746,11 @@ pub fn own_sources<'a>(app: &'a App, k: Kit) -> Vec<El<'a>> {
         };
     let url = field(OWN_URL, t.own_url, &s.own.url, false, Msg::OwnUrl);
     let key = field(OWN_KEY, t.own_key, &s.own.key, true, Msg::OwnKey).width(150);
-    let mut form: Vec<El<'a>> = vec![url.into(), key.into()];
+    let mut form: Vec<El<'a>> = vec![
+        crate::field::field(k, &s.own.url, url),
+        // A key is never copied out of here.
+        crate::field::field(k, "", key),
+    ];
     if s.checking > 0 {
         form.push(muted(k, t.own_checking));
     } else {

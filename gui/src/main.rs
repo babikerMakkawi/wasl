@@ -7,6 +7,7 @@ mod bar;
 mod bridge;
 mod cinema;
 mod dots;
+mod field;
 mod frame;
 mod i18n;
 #[cfg(windows)]
@@ -14,6 +15,7 @@ mod install;
 mod keep;
 mod list;
 mod look;
+mod many;
 mod picker;
 mod player;
 mod prefs;
@@ -34,6 +36,7 @@ use iced::widget::scrollable;
 use iced::{Event, Subscription, Task, Theme, event, keyboard, window};
 use list::{List, Status};
 use look::{Field, Hsva, Looks};
+use many::{Act, Many};
 use player::Player;
 use prefs::Pref;
 use search::{Order, Search};
@@ -215,6 +218,8 @@ pub enum Msg {
     Settled,
     // The small windows
     Small(Do),
+    /// Tick boxes, and what is done with one or many.
+    Many(many::Do),
     /// A download is where it should be. None: it stayed where it was.
     Moved(u64, Option<PathBuf>),
     /// Something that happened in this window.
@@ -292,6 +297,7 @@ pub struct App {
     /// Limits of single downloads that run right now.
     own_limits: HashMap<u64, Arc<Limiter>>,
     pub small: Small,
+    pub many: Many,
     torrents: Arc<Torrents>,
     finder: Arc<Finder>,
     pub look: Search,
@@ -459,6 +465,7 @@ fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
         Event::Window(window::Event::FileDropped(p)) => Some(Msg::Dropped(p)),
         Event::Window(window::Event::Resized(s)) => Some(Msg::Resized(s)),
         Event::Window(window::Event::CloseRequested) => Some(Msg::AskClose),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(k)) => Some(Msg::Many(many::Do::Keys(k))),
         Event::Keyboard(keyboard::Event::KeyPressed {
             key,
             physical_key,
@@ -478,6 +485,9 @@ fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
                     keyboard::Key::Named(Named::ArrowDown) => Some(Msg::Louder(-5)),
                     keyboard::Key::Named(Named::F11) => Some(Msg::FullScreen),
                     keyboard::Key::Named(Named::Enter) => Some(Msg::Enter),
+                    keyboard::Key::Named(Named::Delete) => {
+                        Some(Msg::Many(many::Do::Act(Act::Delete, None)))
+                    }
                     _ => None,
                 };
                 if m.is_some() {
@@ -490,6 +500,7 @@ fn happened(e: Event, status: event::Status, id: window::Id) -> Option<Msg> {
             // By place on the keyboard, so it works in the Arabic layout too.
             match key.to_latin(physical_key)?.to_ascii_lowercase() {
                 'v' if status == event::Status::Ignored => Some(Msg::Paste),
+                'a' if status == event::Status::Ignored => Some(Msg::Many(many::Do::All)),
                 'f' => Some(Msg::FindKey),
                 _ => None,
             }
@@ -542,6 +553,7 @@ impl App {
             limiter: Arc::new(Limiter::new(None)),
             own_limits: HashMap::new(),
             small: Small::default(),
+            many: Many::default(),
             torrents: Arc::new(Torrents::new(home.join("torrents"), setup(&settings))),
             magnets: bridge::has_magnets(),
             finder: Arc::new(Finder::new(home.join("search"))),
@@ -1363,6 +1375,7 @@ impl App {
             }
 
             Msg::Small(what) => return self.small(what),
+            Msg::Many(what) => return self.many(what),
             Msg::Bar(of, press) => return self.pressed(of, press),
             Msg::Maximized(on) => self.maximized = on,
             Msg::Settled => self.settled = true,
@@ -1506,6 +1519,7 @@ impl App {
                 }
             }
             Msg::More(id) => {
+                self.many.renaming = None;
                 self.more = if self.more == Some(id) {
                     None
                 } else {
@@ -2079,8 +2093,14 @@ impl App {
                     self.editing = None;
                 } else if self.ask_close {
                     self.ask_close = false;
+                } else if !self.many.doomed.is_empty() {
+                    self.many.doomed.clear();
+                } else if self.many.renaming.is_some() {
+                    self.many.renaming = None;
                 } else if self.more.is_some() {
                     self.more = None;
+                } else if self.page == Page::Downloads && !self.marked().is_empty() {
+                    return self.many(many::Do::Nothing);
                 } else if self.page != Page::Downloads {
                     self.page = Page::Downloads;
                 } else {

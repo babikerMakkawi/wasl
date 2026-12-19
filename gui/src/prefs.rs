@@ -698,7 +698,7 @@ fn editor<'a>(app: &'a App, k: Kit, f: Field, c: Hsva) -> El<'a> {
     };
     let mut c = column![
         text(field_name(t, f)).size(14).font(SEMIBOLD),
-        input,
+        crate::field::field(k, &app.typed_color, input),
         wide(k, about.size(12.5)),
     ]
     .spacing(9)

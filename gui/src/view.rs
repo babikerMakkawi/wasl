@@ -1,10 +1,11 @@
 //! The parts of the window that every template uses: the cards, the paste
 //! box, strips, tabs and the footer.
 
+use crate::field::field;
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
 use crate::look::{Motion, Template};
-use crate::small::Do;
+use crate::many;
 use crate::style::{self, Bar, Kind, MEDIUM, Palette, SEMIBOLD, glyph, icon, line, start};
 use crate::system::After;
 use crate::{App, Filter, Msg, PASTE_BOX, SEARCH_BOX};
@@ -65,7 +66,7 @@ pub struct Kit {
 
 impl Kit {
     /// Side by side, or below each other where it is narrow.
-    fn flow<'a>(self, v: Vec<El<'a>>) -> El<'a> {
+    pub fn flow<'a>(self, v: Vec<El<'a>>) -> El<'a> {
         if self.narrow {
             let mut c = column![].spacing(6).width(Fill).align_x(start(self.rtl));
             for e in v {
@@ -84,6 +85,7 @@ pub fn strips<'a>(app: &'a App, k: Kit, page: Column<'a, Msg>) -> Column<'a, Msg
     if app.ask_close {
         page = page.push(close_question(k));
     }
+    page = page.push(many::question(app, k));
     if let Some(n) = app.countdown {
         let words = i18n::soon(k.l, app.after == After::Sleep, n);
         page = page.push(strip(
@@ -172,7 +174,7 @@ pub fn muted<'a>(k: Kit, s: impl text::IntoFragment<'a>) -> El<'a> {
 /// A text that takes the whole width and starts on the right side in Arabic.
 /// The box does the aligning: iced 0.14 misplaces Arabic text that is itself
 /// aligned or centred in a wider space.
-pub fn wide<'a>(k: Kit, t: text::Text<'a>) -> El<'a> {
+pub fn wide<'a>(k: Kit, t: impl Into<El<'a>>) -> El<'a> {
     container(t).width(Fill).align_x(start(k.rtl)).into()
 }
 
@@ -215,7 +217,7 @@ pub fn paste_row(app: &App, k: Kit) -> El<'_> {
     .padding([13, 22])
     .style(style::button_style(k.p, Kind::Main))
     .on_press(Msg::Submit);
-    line(k.rtl, vec![input.into(), go.into()])
+    line(k.rtl, vec![field(k, &app.paste, input), go.into()])
         .spacing(10)
         .into()
 }
@@ -266,7 +268,7 @@ fn close_question<'a>(k: Kit) -> El<'a> {
 }
 
 /// Something that needs an answer, as a strip in the window, not a pop-up.
-fn strip<'a>(k: Kit, words: String, buttons: Vec<El<'a>>) -> El<'a> {
+pub fn strip<'a>(k: Kit, words: String, buttons: Vec<El<'a>>) -> El<'a> {
     let mut v = vec![
         glyph(icon::ALERT, 17.0).color(k.p.warn).into(),
         wide(k, text(words).size(14)),
@@ -279,6 +281,10 @@ fn strip<'a>(k: Kit, words: String, buttons: Vec<El<'a>>) -> El<'a> {
 }
 
 pub fn tabs(app: &App, k: Kit) -> El<'_> {
+    let ids = app.marked();
+    if !ids.is_empty() {
+        return many::bar(app, k, &ids);
+    }
     let tab = |f: Filter, name: &'static str| -> El<'_> {
         let n = app.list.items.iter().filter(|i| f.fits(&i.status)).count();
         let kind = if app.filter == f {
@@ -335,14 +341,14 @@ pub fn tabs(app: &App, k: Kit) -> El<'_> {
         .width(if k.room > 860.0 { 180 } else { 110 })
         .align_x(start(k.rtl))
         .style(style::input_style(k.p));
-    v.push(search.into());
+    v.push(field(k, &app.search, search));
     line(k.rtl, v).spacing(4).into()
 }
 
 // ------------------------------------------------------------------ cards
 
 /// How many letters of a name fit, when `taken` pixels are used by others.
-fn name_room(k: Kit, taken: f32) -> usize {
+pub fn name_room(k: Kit, taken: f32) -> usize {
     ((k.room - taken) / 8.2).max(12.0) as usize
 }
 
@@ -412,7 +418,7 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
             Color::TRANSPARENT,
             k.p.round.min(12.0),
         ));
-    let short = shorten(&i.name, name_room(k, 420.0));
+    let short = shorten(&i.name, name_room(k, 462.0));
     let cut = short != i.name;
     let name = text(short).size(15).font(MEDIUM);
     let name: El<'_> = if cut {
@@ -433,7 +439,12 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
 
     let top = line(
         k.rtl,
-        vec![badge.into(), middle.into(), main_buttons(app, k, i)],
+        vec![
+            many::tick(app, k, i.id),
+            badge.into(),
+            middle.into(),
+            main_buttons(app, k, i),
+        ],
     )
     .spacing(14);
     let mut all = column![top].spacing(12);
@@ -444,12 +455,15 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         all = all.push(e);
     }
     if app.more == Some(i.id) {
-        all = all.push(more_row(app, k, i));
+        all = all.push(many::actions(app, k, i));
     }
-    container(all)
+    let card = container(all)
         .padding([k.air, 14])
         .width(Fill)
-        .style(style::boxed(k.p.card, k.p.border, k.p.round))
+        .style(style::boxed(k.p.card, k.p.border, k.p.round));
+    // The right button opens what can be done with it.
+    iced::widget::mouse_area(card)
+        .on_right_press(Msg::More(i.id))
         .into()
 }
 
@@ -526,7 +540,7 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
             } else if i.verified {
                 // In a narrow card the shield has to say it alone.
                 let alone = i.sharing.is_none();
-                v.push(if alone && (k.room > 640.0 || k.narrow) {
+                v.push(if alone && (k.room > 770.0 || k.narrow) {
                     word(icon::SHIELD, t.verified, k.p.good)
                 } else {
                     tip(k, glyph(icon::SHIELD, 14.0).color(k.p.good), t.verified)
@@ -546,7 +560,7 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                 return facts(k, v);
             }
             // Beside the fingerprint and two buttons it needs a wide card.
-            if let Some(at) = i.finished_at.filter(|_| k.room > 800.0) {
+            if let Some(at) = i.finished_at.filter(|_| k.room > 850.0) {
                 let secs = crate::list::now().saturating_sub(at);
                 v.push(muted(k, i18n::ago(k.l, secs)));
             }
@@ -675,78 +689,9 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
 
 /// Every button of one download, for the side panel.
 pub fn buttons_of<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
-    column![main_buttons(app, k, i), more_row(app, k, i)]
+    column![main_buttons(app, k, i), many::actions(app, k, i)]
         .spacing(8)
         .align_x(start(k.rtl))
-        .into()
-}
-
-fn more_row<'a>(app: &'a App, k: Kit, i: &Item) -> El<'a> {
-    let t = k.t;
-    let id = i.id;
-    let quiet = |c, s, m| -> El<'a> { act(k, Kind::Quiet, c, s, m).into() };
-    let gap: El<'a> = if k.narrow {
-        space().into()
-    } else {
-        space::horizontal().into()
-    };
-    // A browser could only give a magnet link back to us.
-    let second = match &i.torrent {
-        None => quiet(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id)),
-        Some(_) if i.sharing.is_some() => quiet(icon::X, t.stop_sharing, Msg::Share(id, false)),
-        Some(_) if i.finished() => quiet(icon::LINK, t.share, Msg::Share(id, true)),
-        Some(_) => space().into(),
-    };
-    // The first row says "Play" then.
-    let open: El<'a> = if i.finished() && crate::player::can_play(i) {
-        quiet(icon::EXTERNAL, t.open, Msg::Open(id))
-    } else {
-        space().into()
-    };
-    let v = vec![
-        open,
-        quiet(icon::COPY, t.copy_link, Msg::CopyLink(id)),
-        second,
-        quiet(icon::RESTART, t.start_over, Msg::Restart(id)),
-        if i.finished() {
-            space().into()
-        } else {
-            quiet(icon::EXTERNAL, t.small_window, Msg::Small(Do::Watch(id)))
-        },
-        gap,
-        if i.finished() {
-            quiet(icon::X, t.remove, Msg::Remove(id))
-        } else {
-            act(
-                k,
-                Kind::Danger,
-                icon::TRASH,
-                t.cancel_delete,
-                Msg::Remove(id),
-            )
-            .into()
-        },
-    ];
-    let mut rows = column![k.flow(v)].spacing(4);
-    if let Some(s) = i.torrent.as_ref().filter(|s| s.shown().count() > 1) {
-        rows = rows.push(files(k, id, s, i.finished(), crate::player::can_play(i)));
-    }
-    if !i.verified && i.sha256.is_none() && i.torrent.is_none() {
-        let typed = app.prints.get(&id).map_or("", |s| s);
-        let input = text_input(t.fingerprint, typed)
-            .id(print_box(id))
-            .on_input(move |s| Msg::Print(id, s))
-            .on_submit(Msg::CheckPrint(id))
-            .size(13)
-            .padding([7, 12])
-            .align_x(start(k.rtl && typed.is_empty()))
-            .style(style::input_style(k.p));
-        let check = act(k, Kind::Plain, icon::SHIELD, t.check, Msg::CheckPrint(id));
-        rows = rows.push(k.flow(vec![input.into(), check.into()]));
-    }
-    container(rows)
-        .padding(4)
-        .style(style::boxed(k.p.raised, k.p.raised, k.p.round.min(12.0)))
         .into()
 }
 
@@ -779,7 +724,7 @@ pub fn lost<'a>(k: Kit, i: &Item) -> Option<El<'a>> {
 }
 
 /// What is inside a torrent, to choose from.
-fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool, media: bool) -> El<'a> {
+pub fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool, media: bool) -> El<'a> {
     /// More than anybody reads; the choice of the others stays as it is.
     const MOST: usize = 400;
     let (all, chosen) = (s.shown().count(), s.chosen().len());
@@ -803,19 +748,7 @@ fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool, media: boo
     let room = name_room(k, if k.narrow { 110.0 } else { 220.0 });
     let rows = s.shown().take(MOST).map(|(n, f)| {
         let on = s.wants(n);
-        let mark: El<'a> = if on {
-            glyph(icon::CHECK, 12.0).color(k.p.on_fill).into()
-        } else {
-            space().into()
-        };
-        let (fill, edge) = if on {
-            (k.p.fill, k.p.fill)
-        } else {
-            (Color::TRANSPARENT, k.p.muted)
-        };
-        let mark = container(mark)
-            .center(17)
-            .style(style::boxed(fill, edge, 5.0));
+        let mark = many::mark(k, on);
         let got = s.done.get(n).copied().unwrap_or(0);
         let state = match got {
             g if on && !finished && g > 0 && g < f.size => {
@@ -826,7 +759,7 @@ fn files<'a>(k: Kit, id: u64, s: &crate::list::Swarm, finished: bool, media: boo
         let name = text(shorten(&f.path, room)).size(13);
         let name = name.color(if on { k.p.text } else { k.p.muted });
         let parts = vec![
-            mark.into(),
+            mark,
             name.into(),
             space::horizontal().into(),
             text(state).size(12).color(k.p.muted).into(),
@@ -897,7 +830,7 @@ pub fn problem<'a>(app: &'a App, k: Kit, i: &'a Item, code: &str, english: &str)
                 .align_x(start(k.rtl && typed.is_empty()))
                 .style(style::input_style(k.p));
             let go = act(k, Kind::Main, icon::PLAY, t.continue_, Msg::UseNewLink(id));
-            vec![browser(), input.into(), go.into()]
+            vec![browser(), field(k, typed, input), go.into()]
         }
         "file_changed" | "hash_mismatch" | "nothing_to_resume" => vec![over()],
         "protected" => vec![plain(icon::X, t.remove, Msg::Remove(id))],

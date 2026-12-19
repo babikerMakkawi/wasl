@@ -297,6 +297,29 @@ pub struct T {
     pub own_folders: &'static str,
     pub not_moved: &'static str,
     pub moving: &'static str,
+    pub rename: &'static str,
+    pub move_to: &'static str,
+    pub copy_to: &'static str,
+    pub copy_file: &'static str,
+    pub open_with: &'static str,
+    pub compare: &'static str,
+    pub delete_file: &'static str,
+    pub delete: &'static str,
+    pub keep_it: &'static str,
+    pub copy_links: &'static str,
+    pub file: &'static str,
+    pub link: &'static str,
+    pub in_the_list: &'static str,
+    pub ready: &'static str,
+    pub paste_text: &'static str,
+    pub copy: &'static str,
+    pub cut: &'static str,
+    pub select_all: &'static str,
+    pub files_copied: &'static str,
+    pub copying: &'static str,
+    pub not_copied: &'static str,
+    pub not_deleted: &'static str,
+    pub some_stay: &'static str,
 }
 
 pub const EN: T = T {
@@ -335,7 +358,7 @@ pub const EN: T = T {
     remove: "Remove from list",
     cancel_delete: "Cancel and delete",
     save_page: "Save the page anyway",
-    more: "More",
+    more: "Actions",
     saving_to: "Saving to",
     change: "Change",
     settings: "Settings",
@@ -587,6 +610,29 @@ pub const EN: T = T {
     own_folders: "Folders you chose",
     not_moved: "It could not be moved and stays where it was",
     moving: "Moving it…",
+    rename: "Rename",
+    move_to: "Move to…",
+    copy_to: "Copy to…",
+    copy_file: "Copy file",
+    open_with: "Open with…",
+    compare: "Check fingerprint",
+    delete_file: "Delete file",
+    delete: "Delete",
+    keep_it: "Keep",
+    copy_links: "Copy links",
+    file: "File",
+    link: "Link",
+    in_the_list: "Remove",
+    ready: "Done",
+    paste_text: "Paste",
+    copy: "Copy",
+    cut: "Cut",
+    select_all: "Select all",
+    files_copied: "Copied. Paste it into a folder or a message.",
+    copying: "Copying…",
+    not_copied: "Not everything could be copied. Is there enough space?",
+    not_deleted: "It could not be deleted. Is it open in another program?",
+    some_stay: "That is not possible while it downloads",
 };
 
 pub const AR: T = T {
@@ -625,7 +671,7 @@ pub const AR: T = T {
     remove: "إزالة من القائمة",
     cancel_delete: "إلغاء وحذف",
     save_page: "حفظ الصفحة على أي حال",
-    more: "المزيد",
+    more: "إجراءات",
     saving_to: "الحفظ في",
     change: "تغيير",
     settings: "الإعدادات",
@@ -877,6 +923,29 @@ pub const AR: T = T {
     own_folders: "مجلدات اخترتها",
     not_moved: "تعذّر نقله، وبقي في مكانه",
     moving: "جارٍ نقله…",
+    rename: "تغيير الاسم",
+    move_to: "نقل إلى…",
+    copy_to: "نسخ إلى…",
+    copy_file: "نسخ الملف",
+    open_with: "فتح باستخدام…",
+    compare: "مقارنة البصمة",
+    delete_file: "حذف الملف",
+    delete: "حذف",
+    keep_it: "إبقاء",
+    copy_links: "نسخ الروابط",
+    file: "الملف",
+    link: "الرابط",
+    in_the_list: "إزالة",
+    ready: "تم",
+    paste_text: "لصق",
+    copy: "نسخ",
+    cut: "قص",
+    select_all: "تحديد الكل",
+    files_copied: "تم النسخ. الصقه في مجلد أو رسالة.",
+    copying: "جارٍ النسخ…",
+    not_copied: "لم يُنسخ كل شيء. هل توجد مساحة كافية؟",
+    not_deleted: "تعذّر الحذف. هل الملف مفتوح في برنامج آخر؟",
+    some_stay: "لا يمكن ذلك أثناء التنزيل",
 };
 
 pub fn t(l: Lang) -> &'static T {
@@ -925,6 +994,48 @@ pub fn says(l: Lang, s: &Says) -> String {
         (Lang::En, Says::Removed) => "Thrust was removed.".into(),
         (Lang::Ar, Says::Removed) => "تمت إزالة Thrust.".into(),
     }
+}
+
+pub fn marked(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, n) => format!("{n} selected"),
+        (Lang::Ar, 1) => "تم تحديد واحد".into(),
+        (Lang::Ar, 2) => "تم تحديد اثنين".into(),
+        (Lang::Ar, n) => format!("تم تحديد {n}"),
+    }
+}
+
+pub fn copied_files(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, 1) => "Copied".into(),
+        (Lang::En, n) => format!("{n} files copied"),
+        (Lang::Ar, 1) => "تم النسخ".into(),
+        (Lang::Ar, 2) => "نُسخ ملفان".into(),
+        (Lang::Ar, 3..=10) => format!("نُسخت {n} ملفات"),
+        (Lang::Ar, n) => format!("نُسخ {n} ملفاً"),
+    }
+}
+
+/// `done`: how many of the `n` are finished files.
+pub fn delete_question(l: Lang, n: usize, name: &str, done: usize) -> String {
+    let what = match (l, n) {
+        (Lang::En, 1) => format!("Delete “{name}”?"),
+        (Lang::En, n) => format!("Delete {n} downloads?"),
+        (Lang::Ar, 1) => format!("حذف «{name}»؟"),
+        (Lang::Ar, 2) => "حذف تنزيلين؟".into(),
+        (Lang::Ar, 3..=10) => format!("حذف {n} تنزيلات؟"),
+        (Lang::Ar, n) => format!("حذف {n} تنزيلاً؟"),
+    };
+    let how = match (l, done) {
+        (Lang::En, 0) => "What is already here will be deleted.",
+        (Lang::En, 1) if n == 1 => "It goes to the recycle bin.",
+        (Lang::En, d) if d == n => "They go to the recycle bin.",
+        (Lang::En, _) => "Files go to the recycle bin, unfinished ones are deleted.",
+        (Lang::Ar, 0) => "سيُحذف ما نُزّل منه.",
+        (Lang::Ar, d) if d == n => "سيُنقل إلى سلة المحذوفات.",
+        (Lang::Ar, _) => "تُنقل الملفات إلى سلة المحذوفات، ويُحذف غير المكتمل.",
+    };
+    format!("{what} {how}")
 }
 
 pub fn added(l: Lang, n: usize) -> String {

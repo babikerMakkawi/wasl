@@ -654,7 +654,9 @@ impl List {
     /// not be shared any more.
     pub fn share_next(&mut self, how: Share) -> Option<(u64, ShareJob, CancellationToken)> {
         for i in &mut self.items {
-            let want = i.to_share(how);
+            // Nobody may read it while it moves; it goes on over there.
+            let stays = i.wish.is_none() && i.moving.is_none();
+            let want = i.to_share(how).filter(|_| stays);
             match (&i.sharing, want) {
                 (Some(l), None) => l.stop.cancel(),
                 (None, Some(until)) => {
@@ -732,6 +734,65 @@ impl List {
             }
         } else if !i.loses_everything() {
             i.stop(Then::Move);
+        }
+    }
+
+    /// Another folder or name. False: not now, it would have to begin again.
+    pub fn send(&mut self, id: u64, to: &Path) -> bool {
+        let Some(i) = self.get_mut(id) else {
+            return false;
+        };
+        let begins_again = i.loses_everything() || (i.torrent.is_some() && !i.finished());
+        if i.moving.is_some() || i.asking || begins_again {
+            return false;
+        }
+        if i.path.as_deref() == Some(to) {
+            return true;
+        }
+        // It has no name yet, so there is only a folder to remember.
+        if i.path.is_none() && i.live.is_some() {
+            return false;
+        }
+        i.dir = to.parent().unwrap_or(Path::new(".")).into();
+        i.exact = true;
+        if i.path.is_none() {
+            return true;
+        }
+        i.wish = Some(to.into());
+        if i.live.as_ref().is_some_and(|l| l.then == Then::Keep) {
+            i.stop(Then::Move);
+        }
+        true
+    }
+
+    /// Nobody else touches it while its files are on their way to the recycle bin.
+    /// Gives what has to go there.
+    pub fn bin(&mut self, id: u64) -> Option<Vec<PathBuf>> {
+        let i = self.get_mut(id).filter(|i| i.finished())?;
+        if i.moving.is_some() {
+            return None;
+        }
+        let path = i.path.clone()?;
+        i.moving = Some(false);
+        i.asking = false;
+        if let Some(l) = &i.sharing {
+            l.stop.cancel();
+        }
+        Some(match &i.torrent {
+            Some(s) => torrent::belongings(&path, &s.files),
+            None => vec![path],
+        })
+    }
+
+    /// They are gone, or (false) still there.
+    pub fn binned(&mut self, id: u64, gone: bool) {
+        let Some(at) = self.items.iter().position(|i| i.id == id) else {
+            return;
+        };
+        if gone || self.items[at].moving == Some(true) {
+            self.drop_item(at);
+        } else {
+            self.items[at].moving = None;
         }
     }
 
@@ -858,6 +919,17 @@ impl List {
             i.at = None;
         }
         true
+    }
+
+    /// What a person typed as a new name. The ending of the old one stays: without it
+    /// Windows would not know what to do with the file.
+    pub fn named(typed: &str, old: &str) -> String {
+        let name = thrust::filename::sanitize(typed).unwrap_or_else(|| old.into());
+        let ending = thrust::filename::split_ext(old).1;
+        match name.to_lowercase().ends_with(&ending.to_lowercase()) {
+            true => name,
+            false => name + ending,
+        }
     }
 
     pub fn resume(&mut self, id: u64) {

@@ -417,6 +417,36 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn bytes_of(p: &Path) -> std::io::Result<u64> {
+    if !p.is_dir() {
+        return Ok(std::fs::metadata(p)?.len());
+    }
+    let mut all = 0;
+    for e in std::fs::read_dir(p)? {
+        all += bytes_of(&e?.path())?;
+    }
+    Ok(all)
+}
+
+/// A second one of a finished file or folder, in another folder. It gets its name
+/// only when it is complete. Gives the place it got.
+pub fn duplicate(from: &Path, dir: &Path) -> Result<PathBuf> {
+    if dir.starts_with(from) {
+        return Err(std::io::Error::other("a folder cannot go into itself").into());
+    }
+    std::fs::create_dir_all(dir)?;
+    check_space(dir, bytes_of(from)?)?;
+    let name = from.file_name().unwrap_or_default().to_string_lossy();
+    let (to, _claim) = claim(dir, &name);
+    let half = to.file_name().unwrap_or_default().to_string_lossy();
+    let half = free_name(dir, &format!("{half}.copying"));
+    if let Err(e) = copy_all(from, &half).and_then(|()| carry(&half, &to)) {
+        let _ = remove_all(&half);
+        return Err(e.into());
+    }
+    Ok(to)
+}
+
 fn remove_all(p: &Path) -> std::io::Result<()> {
     match p.is_dir() {
         true => std::fs::remove_dir_all(p),
@@ -512,5 +542,28 @@ mod tests {
         let to = d.path().join("there");
         copy_all(&from, &to).unwrap();
         assert_eq!(std::fs::read(to.join("subs/ar.srt")).unwrap(), b"x");
+    }
+
+    #[test]
+    fn a_copy_is_whole_or_not_there() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("film"), d.path().join("to"));
+        std::fs::create_dir_all(from.join("cd1")).unwrap();
+        std::fs::write(from.join("cd1/a.mkv"), "abc").unwrap();
+        for name in ["film", "film (1)"] {
+            assert_eq!(duplicate(&from, &to).unwrap(), to.join(name));
+            assert_eq!(
+                std::fs::read(to.join(name).join("cd1/a.mkv")).unwrap(),
+                b"abc"
+            );
+        }
+        assert_eq!(
+            std::fs::read_dir(&to).unwrap().count(),
+            2,
+            "nothing half is left"
+        );
+        // Into itself it would never end.
+        assert!(duplicate(&from, &from.join("cd1")).is_err());
+        assert!(duplicate(&d.path().join("gone"), &to).is_err());
     }
 }
