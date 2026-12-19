@@ -397,10 +397,12 @@ browser first (18 December 2026, signed out).
 - **Sound**: of loose files the best is taken now, not the first one. Players begin with
   the weakest. YouTube sends AAC with 128 kbit/s also with small pictures; Facebook often
   has only HE-AAC with about 70.
-- **The extension renews itself.** Browsers read a folder only when they start, so it
-  compares the manifest on the disk with its own 20 seconds after it woke up, and starts
-  again if nothing is going on. Thrust writes the manifest last. It works only with the
-  developer mode on, which loading from a folder needs anyway.
+- **The extension renews itself.** 20 seconds after it woke up it compares the manifest on
+  the disk with its own version, and starts again if nothing is going on. Thrust writes
+  the manifest last. When a browser starts, it reads the new manifest but goes on with the
+  old worker from its store (seen in the owner's Chrome, repeated in Brave), so
+  `background.js` carries its own `VERSION`; a test keeps it equal to the manifest. The
+  developer mode has to stay on: without it, starting again switches the extension off.
 - **One name, two downloads.** Two files of the same name that began in the same moment got
   the same unfinished file: an error, or without resume both in one. `storage::claim` now
   holds a name from the moment it is chosen. Two browsers tested at once showed it.

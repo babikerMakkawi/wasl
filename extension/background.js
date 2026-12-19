@@ -710,20 +710,29 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 });
 
 // ---- a new version in the folder: take it, when nothing is going on
-// A browser reads the folder only when it starts. Thrust writes the manifest last.
+// While it runs, a browser does not look into the folder. When it starts it reads the
+// new manifest, but goes on with the old worker from its store: so what the browser
+// calls our version proves nothing, and this file knows its own.
+// The same as in manifest.json, or it would start again and again (tested).
+const VERSION = "0.9.1";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 };
 async function renew() {
+  // Thrust writes the manifest last.
   const there = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })
     .then((r) => r.json())
     .catch(() => null);
-  if (!there || !newer(there.version, chrome.runtime.getManifest().version)) return;
+  if (!there || !newer(there.version, VERSION)) return;
   // Starting again closes our own pages, and forgets what is on its way.
   const open = await chrome.runtime.getContexts({});
   if (talking || keeping || walks.size || open.some((c) => c.contextType !== "BACKGROUND")) return;
+  // Should it not help, then not all the time.
+  const { renewed } = await chrome.storage.local.get("renewed");
+  if (renewed?.to === there.version && Date.now() - renewed.at < 3_600_000) return;
+  await chrome.storage.local.set({ renewed: { to: there.version, at: Date.now() } });
   chrome.runtime.reload();
 }
 // The worker sleeps after 30 quiet seconds, and nearly everything wakes it up.

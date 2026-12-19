@@ -63,6 +63,15 @@ async function works(id) {
 const hasButton = (t) =>
   t.run("[...document.documentElement.children].some((e) => e.style.zIndex === '2147483647' && e.style.display === 'block')");
 
+/** Make this copy of the extension a newer one. */
+function raise(place, to) {
+  for (const [f, a, b] of [["background.js", `VERSION = "${version}"`, `VERSION = "${to}"`], ["manifest.json", `"version": "${version}"`, `"version": "${to}"`]]) {
+    const text = readFileSync(join(place, f), "utf8");
+    assert.ok(text.includes(a), f);
+    writeFileSync(join(place, f), text.replace(a, b));
+  }
+}
+
 let id, page;
 await step("the first version of all installs", async () => {
   const old = spawnSync("git", ["archive", "--format=tar", FIRST, "extension"], { cwd: join(here, ".."), maxBuffer: 1 << 26 });
@@ -87,19 +96,19 @@ await step("the update keeps the settings, and everything new works at once", as
 });
 
 // Who loads it from a folder has this switch on. Without it a browser would not start it again.
-await (await b.Tab.at("chrome://extensions/")).run(
-  "new Promise((r) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, r))",
-);
+const developer = async (c) =>
+  (await c.Tab.at("chrome://extensions/")).run(
+    "new Promise((r) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, () => r(1)))",
+  );
+await developer(b);
 await step("a newer version in its folder: it takes that by itself, but not while it is in use", async () => {
-  const manifest = join(folder, "manifest.json");
-  const text = readFileSync(manifest, "utf8");
   const now = async (p) => p.run("chrome.runtime.getManifest().version");
   const wake = async () => {
     const w = (await b.targets()).find((t) => t.type === "service_worker" && t.url.includes(id));
     if (w) await b.send("Target.closeTarget", { targetId: w.targetId });
     return b.Tab.at(film); // it hears of the film
   };
-  writeFileSync(manifest, text.replace(`"version": "${version}"`, '"version": "99.0"'));
+  raise(folder, "99.0");
   let p = await popup(id);
   let t = await wake();
   await nap(22_000);
@@ -115,8 +124,39 @@ await step("a newer version in its folder: it takes that by itself, but not whil
   });
   await p.close();
   await t.close();
-  writeFileSync(manifest, text);
+  cpSync(here, folder, { recursive: true, filter: (f) => !f.includes("tricks") });
   assert.equal(await install(), id);
+});
+
+await step("a newer version that came while the browser was closed", async () => {
+  const place = join(home, "closed");
+  cpSync(here, place, { recursive: true, filter: (f) => !f.includes("tricks") });
+  // The worker says which of them runs. The browser's own word is not enough.
+  writeFileSync(join(place, "background.js"), `${readFileSync(join(place, "background.js"), "utf8")}\nchrome.storage.local.set({ ran: VERSION });\n`);
+  const more = [`--load-extension=${place}`, "--disable-features=DisableLoadExtensionCommandLineSwitch"];
+  const ran = async (c) => {
+    const p = await c.Tab.at(`chrome-extension://${id}/popup.html`);
+    const v = await p.run("chrome.storage.local.get('ran').then((s) => s.ran)").catch(() => null);
+    await p.close();
+    return v;
+  };
+  let c = start(undefined, more);
+  await nap(1500);
+  await nap(1500);
+  const first = await ran(c);
+  await c.stop();
+  if (!first) return console.log("     (not tried: this browser takes no extension from its command line)");
+  assert.equal(first, version);
+  raise(place, "99.0");
+  c = start(c.profile, more);
+  await nap(3000);
+  const old = await ran(c);
+  await developer(c); // a browser without a window forgets this switch when it closes
+  await nap(21_000);
+  await until("the new worker", async () => (await ran(c)) === "99.0");
+  console.log(`     (the browser itself went on with ${old})`);
+  await c.stop();
+  c.forget();
 });
 
 await step("the browser puts it to sleep, and it wakes up with what it knew", async () => {

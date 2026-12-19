@@ -27,7 +27,7 @@ export async function until(what, f, ms = 15_000) {
 }
 
 /** `profile`: an old one, to start the same browser again. */
-export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-"))) {
+export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-")), more = []) {
   const browser = spawn(
     program,
     [
@@ -36,6 +36,7 @@ export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-"))) {
       "--enable-unsafe-extension-debugging",
       `--user-data-dir=${profile}`,
       "--no-first-run",
+      ...more,
       "--no-default-browser-check",
       "--disable-background-networking",
       "--disable-popup-blocking", // the shield has to do it, not Chrome

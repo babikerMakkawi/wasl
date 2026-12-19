@@ -130,3 +130,9 @@ test("every word is there in both languages", () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ar).sort());
   for (const k in en) assert.deepEqual(en[k].placeholders, ar[k].placeholders, k);
 });
+
+test("the worker and the manifest have the same version", () => {
+  const text = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
+  const own = /^const VERSION = "([\d.]+)";$/m.exec(text("background.js").replaceAll("\r", ""))?.[1];
+  assert.equal(own, JSON.parse(text("manifest.json")).version);
+});

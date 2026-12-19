@@ -39,8 +39,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   page) passes on data that comes later. A browser injects each file only once per
   page, so the two worlds cannot share one.
 - The size is chosen before a film starts: `Ask::Sizes` in `bridge.rs`, `sizes` in
-  `stream.rs`. Raise the version in `manifest.json` with every change of the extension:
-  it renews itself by that.
+  `stream.rs`. Raise the version in `manifest.json` and `background.js` with every
+  change of the extension: it renews itself by that.
 - Films with no file at all (YouTube) are kept while they play, on a click only, in a
   small hidden frame that `player.js` opens, so that the watched video is left alone.
   `extension/keep.js` (inside the page, does nothing without an order) copies what
