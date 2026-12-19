@@ -7,7 +7,8 @@
 use crate::engine::{Finished, Limiter, Options, Phase, Progress};
 use crate::error::{Error, Result};
 use crate::filename;
-use crate::storage::{self, PartFile};
+use crate::net;
+use crate::storage::{self, Claim, PartFile};
 use crate::webseed::{Source, WebFile, Webseed, small_file};
 use librqbit::api::{Api, TorrentIdOrHash};
 use librqbit::dht::{DhtPersistenceConfig, Id20};
@@ -88,6 +89,19 @@ impl Magnet {
             true if newer => Err(bad("it only has the newer v2 format")),
             true => Err(bad("the magnet link has no fingerprint")),
         }
+    }
+
+    /// The torrent file lies on a computer of this network.
+    fn is_from_near(&self) -> bool {
+        let u = self.source.as_deref().and_then(|s| url::Url::parse(s).ok());
+        u.is_some_and(|u| !net::is_public(&u))
+    }
+
+    /// What Windows may write down about the files: the site, never the magnet link,
+    /// as trackers of closed groups have a person's key in their address.
+    fn origin(&self) -> String {
+        let u = self.source.as_deref().and_then(|s| url::Url::parse(s).ok());
+        u.map_or("about:internet".into(), |u| net::origin(&u))
     }
 
     fn link(&self) -> String {
@@ -480,6 +494,23 @@ impl Store {
         Ok(f)
     }
 
+    /// Work with a file that nobody moves meanwhile: `choose` waits for us. Bytes
+    /// written through an older file would stay behind.
+    fn with<T>(
+        &self,
+        i: usize,
+        write: bool,
+        work: impl FnOnce(&PartFile) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        loop {
+            self.get(i, write)?;
+            // Closed again since then: once more.
+            if let Some(f) = &self.slots[i].read().unwrap().file {
+                return work(f);
+            }
+        }
+    }
+
     /// Let go of the files; they are opened again when needed.
     fn close(&self, but: Option<usize>) {
         for (i, s) in self.slots.iter().enumerate() {
@@ -569,12 +600,12 @@ impl TorrentStorage for Hand {
         Ok(())
     }
     fn pread_exact(&self, i: usize, at: u64, buf: &mut [u8]) -> anyhow::Result<()> {
-        Ok(self.on()?.get(i, false)?.read_at(buf, at)?)
+        Ok(self.on()?.with(i, false, |f| f.read_at(buf, at))?)
     }
     fn pwrite_all(&self, i: usize, at: u64, buf: &[u8]) -> anyhow::Result<()> {
         let s = self.on()?;
         anyhow::ensure!(!s.read_only, "shared files are never changed");
-        Ok(s.get(i, true)?.write_at(buf, at)?)
+        Ok(s.with(i, true, |f| f.write_at(buf, at))?)
     }
     fn remove_file(&self, _: usize, _: &Path) -> anyhow::Result<()> {
         Ok(()) // deleting is ours
@@ -754,6 +785,19 @@ impl Torrents {
 
     fn file(&self, hash: &str, what: &str) -> PathBuf {
         self.home.join(format!("{hash}.{what}"))
+    }
+
+    /// Where all other unfinished torrents are, also those that rest and have no
+    /// file yet.
+    fn places_but(&self, hash: &str) -> BTreeSet<String> {
+        let all = std::fs::read_dir(&self.home).into_iter().flatten();
+        all.flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "place"))
+            .filter(|p| p.file_stem().is_some_and(|s| s != hash))
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .map(|t| storage::key(Path::new(&t)))
+            .collect()
     }
 
     fn remember(&self, hash: &str, bytes: &[u8]) -> Result<()> {
@@ -1013,7 +1057,8 @@ async fn get_now(
         r = begin => r?,
     };
 
-    let target = place(&all, &job, &opts, &plan)?;
+    // The name is ours until the end, also while there is no file yet.
+    let (target, _claim) = place(&all, &job, &opts, &plan)?;
     let part = storage::part_path(&target);
     if job.more && !part.exists() && target.exists() {
         std::fs::rename(&target, &part)?;
@@ -1037,8 +1082,11 @@ async fn get_now(
             let store = Arc::new(Store::new(&plan, part.clone(), rest, false));
             store.choose(&want)?;
             let mut web = plan.web.clone();
-            if !m.servers.is_empty() {
-                Arc::make_mut(&mut web).servers.extend(m.servers.clone());
+            let servers = &mut Arc::make_mut(&mut web).servers;
+            servers.extend(m.servers.clone());
+            if !m.is_from_near() {
+                // A torrent from the web must not make us ask a router for something.
+                servers.retain(|s| url::Url::parse(s).is_ok_and(|u| net::is_public(&u)));
             }
             let seed = Webseed::start(web).await.map(Arc::new);
             let h = all.add(&s, bytes, &m, &store, &want, seed.as_deref());
@@ -1084,22 +1132,22 @@ async fn get_now(
     tx.send_modify(|p| p.phase = Phase::Checking);
     all.drop_from(&s, &plan.hash).await;
     let (store, single) = (kept.store.clone(), plan.single);
-    let link = m.link();
+    let origin = m.origin();
     let (path, size) = spawn_blocking(move || {
         store.finish()?;
+        // The mark moves along, so no finished file is ever without it.
+        let mut size = 0;
+        for (i, f) in store.files.iter().enumerate().filter(|(_, f)| !f.pad) {
+            if store.slots[i].read().unwrap().wanted {
+                size += f.size;
+                storage::mark_from_internet(&store.main(i), &origin);
+            }
+        }
         let path = if single {
             storage::publish(&part, &target, false)?
         } else {
             storage::publish_folder(&part, &target)?
         };
-        let mut size = 0;
-        for (i, f) in store.files.iter().enumerate().filter(|(_, f)| !f.pad) {
-            if store.slots[i].read().unwrap().wanted {
-                size += f.size;
-                let at = below(&f.path).filter(|_| !single);
-                storage::mark_from_internet(&at.map_or(path.clone(), |r| path.join(r)), &link);
-            }
-        }
         Ok::<_, Error>((path, size))
     })
     .await
@@ -1119,21 +1167,39 @@ fn name_of(p: &Path) -> String {
     n.to_string_lossy().into_owned()
 }
 
-/// Where it goes: where it was before, or a name nobody uses.
-fn place(all: &Torrents, job: &TorrentJob, opts: &Options, plan: &Plan) -> Result<PathBuf> {
-    if let Some(t) = &job.target {
-        return Ok(t.clone());
-    }
+/// Where it goes: where it was before, or a name nobody uses. Two torrents can have
+/// the same name; in one folder each would overwrite what the other has checked.
+fn place(
+    all: &Torrents,
+    job: &TorrentJob,
+    opts: &Options,
+    plan: &Plan,
+) -> Result<(PathBuf, Claim)> {
     let note = all.file(&plan.hash, "place");
-    let before = std::fs::read_to_string(&note).ok().map(PathBuf::from);
-    if let Some(t) = before.filter(|t| storage::part_path(t).exists()) {
-        return Ok(t);
-    }
-    let dir = std::path::absolute(opts.place(plan.biggest()))?;
-    std::fs::create_dir_all(&dir)?;
-    let t = storage::free_name(&dir, &plan.name);
-    std::fs::write(note, t.to_string_lossy().as_bytes())?;
-    Ok(t)
+    let others = all.places_but(&plan.hash);
+    let before = job.target.clone();
+    let before = before.or_else(|| std::fs::read_to_string(&note).ok().map(PathBuf::from));
+    let (target, claim) = 'found: {
+        if let Some(t) = before {
+            // With a journal beside it, it belongs to a download from the web.
+            let begun = storage::part_path(&t).exists() && !storage::journal_path(&t).exists();
+            if (begun || (job.more && t.exists()))
+                && !others.contains(&storage::key(&t))
+                && let Some(claim) = storage::claim_again(&t)
+            {
+                break 'found (t, claim);
+            }
+        }
+        let (dir, name) = match &job.target {
+            Some(t) => (t.parent().unwrap_or(Path::new(".")).into(), name_of(t)),
+            None => (opts.place(plan.biggest()), plan.name.clone()),
+        };
+        let dir = std::path::absolute(dir)?;
+        std::fs::create_dir_all(&dir)?;
+        storage::claim_beside(&dir, &name, &others)
+    };
+    std::fs::write(note, target.to_string_lossy().as_bytes())?;
+    Ok((target, claim))
 }
 
 /// Until every chosen piece is here. Gives the number of bytes fetched.
@@ -1502,6 +1568,31 @@ mod tests {
         std::fs::remove_file(part.join("a/mine.txt")).unwrap();
         wipe(&part, &files);
         assert!(!part.exists());
+    }
+
+    /// A piece is being written in the moment when its file is chosen after all.
+    #[test]
+    fn a_write_while_files_are_chosen() {
+        let plan = Plan::read(&torrent("t", &[(&["a"], 9)])).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::new(&plan, d.path().join("t.part"), d.path().join("rest"), false);
+        s.with(0, true, |f| f.write_at(&[7; 5], 0)).unwrap(); // it waits in "rest"
+        let (begun, wait) = std::sync::mpsc::channel();
+        std::thread::scope(|all| {
+            let s = &s;
+            all.spawn(move || {
+                let slowly = |f: &PartFile| {
+                    begun.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                    f.write_at(&[7; 4], 5)
+                };
+                s.with(0, true, slowly).unwrap();
+            });
+            wait.recv().unwrap();
+            s.choose(&BTreeSet::from([0])).unwrap();
+        });
+        s.finish().unwrap();
+        assert_eq!(std::fs::read(d.path().join("t.part/a")).unwrap(), [7; 9]);
     }
 
     #[test]

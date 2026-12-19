@@ -619,3 +619,109 @@ async fn playing_a_file_of_a_torrent() {
         "too long for a small file"
     );
 }
+
+/// A torrent called "Holiday" like all others here, but with a film of its own.
+async fn namesake(seed: u64) -> Seeder {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Holiday");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("film.bin"), noise(seed, 1_500_000)).unwrap();
+    let s = session(dir.path(), Some(1_500_000)).await;
+    let o = CreateTorrentOptions {
+        piece_length: Some(64 * 1024),
+        ..Default::default()
+    };
+    let (t, h) = s.create_and_serve_torrent(&root, o).await.unwrap();
+    h.wait_until_completed().await.unwrap();
+    let hash = t.info_hash().as_string();
+    let at = s.listen_addr().unwrap();
+    Seeder {
+        session: s,
+        link: format!("magnet:?xt=urn:btih:{hash}&dn=Holiday&x.pe={at}"),
+        bytes: t.as_bytes().unwrap().to_vec(),
+        _dir: dir,
+    }
+}
+
+/// Both once wrote into one folder, and one of them was "complete" with wrong bytes.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_torrents_with_one_name_at_once() {
+    let (a, b) = tokio::join!(namesake(71), namesake(72));
+    let h = here();
+    let (x, y) = (h.get(&a.link, None), h.get(&b.link, None));
+    let (x, y) = tokio::join!(wait(x), wait(y));
+    for (f, seed) in [(x.unwrap(), 71), (y.unwrap(), 72)] {
+        let got = std::fs::read(f.path.join("film.bin")).unwrap();
+        assert!(got == noise(seed, 1_500_000), "{:?} is wrong", f.path);
+    }
+    let all = all_in(&h.out());
+    assert_eq!(all, ["Holiday (1)/film.bin", "Holiday/film.bin"]);
+}
+
+/// One rests before its first byte came. Its place stays its own, also after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resting_torrent_keeps_its_place() {
+    let (a, b) = tokio::join!(namesake(73), namesake(74));
+    let h = here();
+    let alone = h.all.adopt(&a.bytes, None).unwrap(); // a link without anybody in it
+    let first = h.get(&alone, None);
+    let place = until(&first, |p| p.path.is_some()).await.path;
+    first.pause();
+    assert!(matches!(wait(first).await, Err(Error::Cancelled)));
+    let again = torrents(h.dir.path());
+    let h = Here {
+        all: Arc::new(again),
+        dir: h.dir,
+    };
+    let f = wait(h.get(&b.link, None)).await.unwrap();
+    assert_ne!(Some(&f.path), place.as_ref());
+    assert!(std::fs::read(f.path.join("film.bin")).unwrap() == noise(74, 1_500_000));
+    let f = h.go(TorrentJob {
+        link: a.link.clone(),
+        target: place.clone(),
+        ..Default::default()
+    });
+    let f = wait(f).await.unwrap();
+    assert_eq!(Some(f.path.clone()), place);
+    assert!(std::fs::read(f.path.join("film.bin")).unwrap() == noise(73, 1_500_000));
+}
+
+/// A torrent of unknown origin names a server in the person's own network.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_does_not_lead_to_the_router() {
+    let w = web(true).await;
+    w.takes_over(seeder(&FILES, false, None).await, &FILES)
+        .await;
+    let file = w.files.lock().unwrap().get("/t.torrent").cloned().unwrap();
+    let h = here();
+    let link = h.all.adopt(&file, Some("https://films.example/t.torrent"));
+    let get = h.get(&link.unwrap(), None);
+    until(&get, |p| p.path.is_some()).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    get.pause();
+    let _ = wait(get).await;
+    let asked = w.most.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(asked, 0, "it was asked");
+}
+
+/// Trackers of closed groups have a person's key in their address.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_learns_no_magnet_link() {
+    let s = seeder(&FILES, false, None).await;
+    let h = here();
+    let link = format!(
+        "{}&tr=http%3A%2F%2F127.0.0.1%3A9%2Fmy-key%2Fannounce",
+        s.link
+    );
+    let f = wait(h.get(&link, None)).await.unwrap();
+    let mut at = f.path.join("sub/two.bin").into_os_string();
+    at.push(":Zone.Identifier");
+    let mark = std::fs::read_to_string(at).unwrap();
+    assert!(mark.contains("ZoneId=3"), "{mark}");
+    assert!(
+        !mark.contains("magnet") && !mark.contains("my-key"),
+        "{mark}"
+    );
+}

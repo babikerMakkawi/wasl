@@ -727,6 +727,31 @@ async fn packed_answers_are_not_saved_as_the_file() {
     }
 }
 
+/// The first answer was plain, a later one is packed: its bytes are not the file's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_begins_to_pack_in_the_middle() {
+    let data = noise(24 * MB, 33);
+    let mut r = Rules::new(data.clone());
+    r.rate = Some(MB);
+    r.cut_after = Some(MB);
+    let s = Server::start(r).await;
+    let d = tempfile::tempdir().unwrap();
+    let mut h = download(Job::Get(s.url("table.csv")), opts(d.path()));
+    until(&mut h, MB as u64).await;
+    let other = noise(24 * MB, 34);
+    s.set(|r| {
+        r.headers = vec![("Content-Encoding".into(), "br".into())];
+        r.data = std::sync::Arc::new(other);
+    });
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    s.set(|r| {
+        r.headers.clear();
+        r.data = std::sync::Arc::new(data.clone());
+        (r.rate, r.cut_after) = (None, None);
+    });
+    same(&finish(h).await.unwrap(), &data);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn files_can_be_sorted_into_folders() {
     let data = noise(3 * MB, 33);

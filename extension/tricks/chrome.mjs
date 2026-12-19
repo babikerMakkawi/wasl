@@ -416,6 +416,24 @@ try {
     await until("all gone", async () => (await of("crumb")).length === 0 && (await of("track")).join() === "before", 10_000);
     assert.deepEqual(await of("shop"), ["before"]);
   });
+  await test("a sign-in from before stays, also where it is not shown to the site", async () => {
+    await newcomer();
+    const of = async () => await popup.run(`chrome.cookies.getAll({ domain: "crumb.localhost" }).then((a) => a.map((c) => c.name))`);
+    // A browser holds back a strict cookie from somebody who comes over a link.
+    for (const kind of ["strict", "lax"]) {
+      for (const name of await of()) await popup.run(`chrome.cookies.remove({ url: "http://crumb.localhost:${web.port}/", name: "${name}" })`);
+      await popup.run(`chrome.cookies.set({ url: "http://crumb.localhost:${web.port}/", name: "login", value: "me", sameSite: "${kind}", expirationDate: Date.now() / 1000 + 9999 })`);
+      const t = await Tab.at(`http://shop.localhost:${web.port}/used`);
+      await t.run(`setTimeout(() => (location.href = "${w("crumb", "crumbs")}"), 50), 1`);
+      await until("the waiting page", () => t.run("location.pathname === '/w/crumbs' && !!document.querySelector('#go')"), 8000);
+      await ask({ do: "jump", tab: await walker(w("crumb", "crumbs")) }).catch(() => {});
+      await until("the end", () => t.run("location.pathname === '/w/end'"), 20_000);
+      await nap(1500);
+      await t.close();
+      await nap(500);
+      assert.ok((await of()).includes("login"), kind);
+    }
+  });
   await test("a person can still open a tab on purpose", async () => {
     const t = await Tab.at(w("wait", "gate"));
     await ask({ do: "jump", tab: await walker(w("wait", "gate")) });

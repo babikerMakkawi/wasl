@@ -2,7 +2,7 @@ import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./me
 import { ADDRESSES, linksIn, packageOf } from "./cnl.js";
 import { siteOf, sort } from "./finder.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
-import { belongs, doomed, keyOf, keySet, mark, removal } from "./trace.js";
+import { doomed, keyOf, keySet, mark, removal, wouldBeSent } from "./trace.js";
 import { makesWait, nextStep, quiet } from "./way.js";
 
 const HOST = "com.thrust.host";
@@ -63,7 +63,7 @@ async function offer(url, referrer, name) {
     url,
     referrer: referrer ?? "",
     user_agent: navigator.userAgent,
-    cookies: cookieHeader(cookies),
+    cookies: cookieHeader(cookies, url, referrer),
     name: name ?? "",
   };
 }
@@ -394,20 +394,20 @@ function unwatch(tab) {
 }
 const allCookies = () => chrome.cookies.getAll({ partitionKey: {} }).catch(() => []);
 
-// Pages that were asked for without any cookie: nobody has been there before, so all that
-// the site has now is from this visit.
-const fresh = new Map(); // tab -> host
+// Pages that were just asked for without any cookie.
+const bare = new Map(); // tab -> address
 chrome.webRequest.onSendHeaders.addListener(
   (r) => {
     const had = r.requestHeaders?.some((h) => h.name.toLowerCase() === "cookie");
-    had ? fresh.delete(r.tabId) : fresh.set(r.tabId, hostIn(r.url));
+    had || r.method !== "GET" ? bare.delete(r.tabId) : bare.set(r.tabId, r.url);
   },
   { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
   ["requestHeaders", "extraHeaders"],
 );
 
-/** Write down what is there already. `led`: it has really begun. */
-async function beginTrace(tab, led, there = allCookies()) {
+/** Write down what is there already. `led`: it has really begun. `there`: the cookies as
+ *  they were looked up when the page was asked for, if it was that early. */
+async function beginTrace(tab, led, there) {
   if (!(await settings()).trace) return;
   await recalledTraces;
   const old = traces.get(tab);
@@ -419,9 +419,12 @@ async function beginTrace(tab, led, there = allCookies()) {
   traces.set(tab, t);
   watch(tab);
   const rest = new Set(old?.rest ?? []);
-  const all = await there;
-  const host = fresh.get(tab); // only known once the page has been asked for
-  for (const c of all) if (!rest.has(keyOf(c)) && !(host && belongs(c, host))) t.before.add(mark(keyOf(c)));
+  // All that is there now stays, also what this page has put down meanwhile: it could be
+  // a sign-in. Only while we look, a fast server may be faster. A cookie that would have
+  // been sent along with the question, and was not, has come after it.
+  const all = await (there ?? allCookies());
+  const url = there && bare.get(tab);
+  for (const c of all) if (!rest.has(keyOf(c)) && !(url && wouldBeSent(c, url))) t.before.add(mark(keyOf(c)));
   writeTraces();
 }
 /** The way is over, or (gone) its tab is closed. Gives how many cookies were taken up. */
@@ -586,6 +589,7 @@ waitingSites();
 /** Where it will begin by itself, what is there already is written down before the answer. */
 async function fromTheStart(tab, host) {
   if (tab < 0) return;
+  bare.delete(tab); // that was the page before
   // At once: a fast server has put down its first cookies a moment later.
   const there = known.has(host) ? allCookies() : undefined;
   if (there) watch(tab);
@@ -829,7 +833,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 chrome.tabs.onRemoved.addListener((id) => {
   wanted.delete(id);
   offered.delete(id);
-  fresh.delete(id);
+  bare.delete(id);
   endWalk(id, false).then(() => endTrace(id, true)); // what it has learned stays
   chrome.storage.session.remove(`caught-${id}`);
   forget(id, Infinity);
@@ -923,7 +927,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.6";
+const VERSION = "0.9.7";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

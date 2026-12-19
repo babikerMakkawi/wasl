@@ -789,6 +789,12 @@ async fn resume(
     .await
 }
 
+/// Packed for the way, so its bytes are not those of the file. A .gz is packed by
+/// nature, and some servers say so.
+fn is_packed(m: &Meta, file: &Path) -> bool {
+    m.encoding.is_some() && !filename::is_compressed(&file.to_string_lossy())
+}
+
 /// Which finished pieces to re-read before a resume: everything up to 1 GB (a
 /// second or so), otherwise the newest 16, where a crash does its damage, and
 /// 48 spread over the rest, where a failing disk does.
@@ -880,7 +886,7 @@ async fn resume_net(
             i += 1;
             continue;
         }
-        if !o.meta.ranges {
+        if !o.meta.ranges || is_packed(&o.meta, &engine.target) {
             first_error.get_or_insert(Error::BadServer("it cannot continue a started file".into()));
             i += 1;
             continue;
@@ -1565,6 +1571,9 @@ impl Engine {
         let size = self.header.lock().unwrap().size;
         if net::is_html_type(&o.meta.content_type) && !o.meta.ranges {
             return Err(Trouble::Denied(403)); // a sign-in or "link expired" page
+        }
+        if is_packed(&o.meta, &self.target) {
+            return Err(Trouble::Server(o.status.as_u16())); // others may do it right
         }
         if o.meta.size.is_some_and(|s| s != size) {
             return Err(Trouble::Fatal(Error::FileChanged));
@@ -2563,6 +2572,9 @@ impl Simple {
                     None,
                 ),
             };
+            if is_packed(&o.meta, &self.target) {
+                return Err(Error::BadServer("it sends the file packed".into()));
+            }
             let size = o.meta.size;
             let origin = net::origin(&o.url);
             let part = PartFile::create(path, None)?;

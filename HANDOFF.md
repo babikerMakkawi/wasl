@@ -516,15 +516,46 @@ browser first (18 December 2026, signed out).
 - To see what takes the room: `cargo rustc --release -p thrust-gui --bin thrust-gui -- -C
   link-arg=/MAP:app.map`. A release build takes three to five minutes now.
 
+## Twenty-fourth round: a review from outside
+- **ChatGPT read the whole source**; every point was checked in the code before anything was
+  changed, and each fix in Rust has a test that fails on the old code.
+- **Two torrents with one name** wrote into one folder, and one was "complete" with wrong bytes.
+  `torrent::place` now holds the name (`Claim`) until the end. `<hash>.place` notes count too:
+  a torrent that rests before its first byte has nothing else to show that a name is taken.
+- **Files of a torrent chosen while it runs**: a write holds its file (`Store::with`), so `choose`
+  cannot move the bytes away under it.
+- **A torrent from the web leads to no private address** (`is_from_near`), and Windows hears only
+  the site of a torrent, not the magnet link: trackers of closed groups put a key in it.
+- **Packed answers** are refused in the middle of a download too, not only at its beginning.
+- **Two downloads that move to one name at once** each get their own.
+- **Cookie cleanup cost a sign-in**: a request without cookies was read as "never been here", but
+  strict cookies are held back from links of other sites. Now all that is there stays. Only what
+  appears while we look (about 0.1 s) is judged, by `wouldBeSent` in `trace.js`.
+- **Strict cookies** go along with a download only from a page of the same site. If the site then
+  refuses, the browser goes on by itself.
+- **Not followed**: giving up where a drive has no locks; reading every piece again at each resume
+  (each is safe on the disk before it is written down); no cleanup by default.
+- **Open, to be measured first**: lines with delay and loss, a list of 1,000 downloads, the list
+  being saved on the window's thread.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
-2. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
+2. The player, asked for by the owner on 19 December 2026:
+   - a small window for the film that can be dragged and stays above all others. It is a third
+     window beside the main one, so the rule in `CLAUDE.md` changes with it;
+   - filters, zoom, contrast, brightness and more, in the shader of `cinema.rs`;
+   - best picture at the least cost. `Painter::bytes` copies every picture from the graphics
+     card into memory, and it goes back from there: share the texture instead. Measure before
+     and after, also in 4K;
+   - subtitles from other sites, found by themselves. First see which sites allow programs to
+     ask, and how; match by the file's fingerprint, then by name.
+3. Firefox: `started_by_browser()` knows only Chrome's way of starting us, and
    Mozilla has to sign the extension.
-3. The license is MIT (the owner chose it on 18 December 2026); all 500 or so
+4. The license is MIT (the owner chose it on 18 December 2026); all 500 or so
    libraries allow that. Before a release: a file with the license texts of those
    libraries, as they ask for, shipped with the program. Then code signing. The setup
    does not look for updates by itself yet.
-4. Last: reorganize files and folders, split the biggest files, README with
+5. Last: reorganize files and folders, split the biggest files, README with
    pictures, contributing guide, changelog, releases. The owner wants to discuss
    the structure with ChatGPT first.

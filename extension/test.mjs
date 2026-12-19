@@ -46,7 +46,17 @@ test("cookies of another top-level site are left out", () => {
     { name: "b", value: "2", partitionKey: { topLevelSite: "https://x.com" } },
     { name: "c", value: "3" },
   ];
-  assert.equal(cookieHeader(c), "a=1; c=3");
+  assert.equal(cookieHeader(c, "https://a.com/x.zip", "https://a.com/"), "a=1; c=3");
+});
+
+test("strict cookies go along only if the page is of the same site", () => {
+  const c = [
+    { name: "login", value: "1", sameSite: "strict" },
+    { name: "lang", value: "2", sameSite: "lax" },
+  ];
+  const from = (page) => cookieHeader(c, "https://files.a.com/x.zip", page);
+  assert.equal(from("https://www.a.com/list"), "login=1; lang=2");
+  for (const page of ["https://b.com/", "https://a.com.b.com/", "", undefined, "nonsense"]) assert.equal(from(page), "lang=2");
 });
 
 /** A browser that writes down what happens to its download. */

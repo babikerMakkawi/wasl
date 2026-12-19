@@ -371,6 +371,11 @@ pub(crate) async fn begin(
         if !opts.restart {
             return resume(t, None, opts, client, tx, stop).await;
         }
+        // Not under the hands of somebody who still works there.
+        let lock = std::fs::File::open(storage::part_path(&t).join("lock"));
+        if lock.is_ok_and(|l| matches!(l.try_lock(), Err(std::fs::TryLockError::WouldBlock))) {
+            return Err(Error::AlreadyRunning);
+        }
         storage::wipe_part(&t);
     }
     let site = site_of(&opts.session);

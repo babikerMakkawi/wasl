@@ -1,7 +1,7 @@
 // node --test extension/trace.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { belongs, doomed, keyOf, keySet, mark, removal } from "./trace.js";
+import { belongs, doomed, keyOf, keySet, mark, removal, wouldBeSent } from "./trace.js";
 
 const c = (name, domain, more = {}) => ({ name, domain, path: "/", secure: true, storeId: "0", ...more });
 const trace = (before, seen, hosts) => ({ before: new Set(before.map((x) => mark(keyOf(x)))), seen: new Set(seen.map(keyOf)), hosts });
@@ -26,6 +26,17 @@ test("sites that somebody uses are left alone", () => {
 test("only what that very tab was given, not everything of an ad company", () => {
   const t = trace([], [c("uid", ".ads.example")], ["short.example"]);
   assert.equal(names(doomed([c("uid", ".ads.example"), c("account", ".ads.example")], t, new Set())), "uid");
+});
+
+test("a cookie that was not sent is new only if it would have been sent", () => {
+  const url = "https://www.short.example/x/page?a=1";
+  const sent = (domain, more) => wouldBeSent(c("login", domain, more), url);
+  assert.ok(sent(".short.example") && sent("www.short.example", { hostOnly: true, sameSite: "lax", path: "/x" }));
+  assert.ok(!sent(".short.example", { sameSite: "strict" }), "held back from links of other sites");
+  assert.ok(!sent(".short.example", { path: "/account" }) && !sent(".short.example", { path: "/x/pa" }));
+  assert.ok(!sent("short.example", { hostOnly: true }) && !sent("other.example"));
+  assert.ok(!sent(".short.example", { partitionKey: { topLevelSite: "https://b.example" } }));
+  assert.ok(!wouldBeSent(c("login", "a.example"), "http://a.example/"), "secure, and the page is not");
 });
 
 test("the lines of servers are understood", () => {

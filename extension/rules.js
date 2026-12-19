@@ -1,6 +1,7 @@
 // Which downloads may go to Thrust, and how they are handed over without ever
 // being lost or downloaded twice. No browser calls are made directly, so this
 // file can be tested with plain Node (see test.mjs).
+import { siteOf } from "./finder.js";
 
 export const DEFAULTS = { on: true, minSize: 1024 * 1024, button: true, wait: true, trace: true };
 
@@ -31,10 +32,14 @@ export function linksOf(item, posted) {
   return [...new Set(all)];
 }
 
-/** Cookies as a header. Those bound to another top-level site are not sent. */
-export function cookieHeader(cookies) {
+/** Cookies as a header, for a download that began on the page `from`. Those bound to
+ *  another top-level site are not sent, and neither are strict ones unless the page is of
+ *  the same site: a browser holds them back too. If the site then says no, the browser goes
+ *  on with its own download. */
+export function cookieHeader(cookies, url, from) {
+  const own = !!from && siteOf(hostOf(url)) === siteOf(hostOf(from));
   return cookies
-    .filter((c) => !c.partitionKey)
+    .filter((c) => !c.partitionKey && (own || c.sameSite !== "strict"))
     .map((c) => `${c.name}=${c.value}`)
     .join("; ");
 }

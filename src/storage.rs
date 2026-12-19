@@ -270,24 +270,38 @@ impl Drop for Claim {
 /// creating the file a server may be asked something, and another download with the
 /// same name may begin.
 pub fn claim(dir: &Path, name: &str) -> (PathBuf, Claim) {
+    claim_beside(dir, name, &BTreeSet::new())
+}
+
+/// The same, and none of `others` (as `key` writes them): places of downloads that
+/// rest and have no file yet.
+pub(crate) fn claim_beside(dir: &Path, name: &str, others: &BTreeSet<String>) -> (PathBuf, Claim) {
     let mut all = CLAIMED.lock().unwrap();
-    let p = free(dir, name, &all);
+    let p = free(dir, name, &|k| all.contains(k) || others.contains(k));
     let key = key(&p);
     all.insert(key.clone());
     (p, Claim(key))
 }
 
+/// Go on at a place that was chosen before. None: somebody else works there.
+pub(crate) fn claim_again(p: &Path) -> Option<Claim> {
+    let key = key(p);
+    let new = CLAIMED.lock().unwrap().insert(key.clone());
+    new.then(|| Claim(key))
+}
+
 /// Windows does not tell large letters from small ones.
-fn key(p: &Path) -> String {
+pub(crate) fn key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
 /// A name nobody uses: `a.zip`, `a (1).zip`, `a (2).zip`...
 pub fn free_name(dir: &Path, name: &str) -> PathBuf {
-    free(dir, name, &CLAIMED.lock().unwrap())
+    let all = CLAIMED.lock().unwrap();
+    free(dir, name, &|k| all.contains(k))
 }
 
-fn free(dir: &Path, name: &str, claimed: &BTreeSet<String>) -> PathBuf {
+fn free(dir: &Path, name: &str, claimed: &dyn Fn(&String) -> bool) -> PathBuf {
     let (stem, ext) = crate::filename::split_ext(name);
     let mut i = 0;
     loop {
@@ -297,7 +311,7 @@ fn free(dir: &Path, name: &str, claimed: &BTreeSet<String>) -> PathBuf {
             format!("{stem} ({i}){ext}")
         });
         let taken = p.exists() || part_path(&p).exists() || journal_path(&p).exists();
-        if !taken && !claimed.contains(&key(&p)) {
+        if !taken && !claimed(&key(&p)) {
             return p;
         }
         i += 1;
@@ -460,7 +474,7 @@ pub fn relocate(from: &Path, to: &Path) -> Result<PathBuf> {
     let dir = to.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let name = to.file_name().unwrap_or_default().to_string_lossy();
-    let to = free_name(dir, &name);
+    let (to, _claim) = claim(dir, &name); // two may move to one name at once
     if from.exists() {
         carry(from, &to)?;
         return Ok(to);
@@ -507,6 +521,23 @@ pub fn mark_from_internet(path: &Path, origin: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_that_move_to_one_name_at_once() {
+        for round in 0..40 {
+            let d = tempfile::tempdir().unwrap();
+            let go = |n: &'static str| {
+                let (from, to) = (d.path().join(n), d.path().join("new/same.zip"));
+                std::fs::write(&from, n).unwrap();
+                move || (relocate(&from, &to).unwrap(), n)
+            };
+            let (a, b) = (go("one"), go("two"));
+            let (a, b) = (std::thread::spawn(a), std::thread::spawn(b));
+            for (at, n) in [a.join().unwrap(), b.join().unwrap()] {
+                assert_eq!(std::fs::read_to_string(at).unwrap(), n, "round {round}");
+            }
+        }
+    }
 
     #[test]
     fn a_download_moves_with_everything_and_overwrites_nothing() {

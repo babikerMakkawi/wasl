@@ -140,6 +140,8 @@ thrust-gui --play <link>                    # play it as soon as possible
 - Never lose finished pieces. The journal must stay crash-safe.
 - Cookies and headers go only to the site they belong to, never to mirrors or
   redirect targets, and are never written to disk.
+- A place for a file is held with `storage::claim` until the end; `free_name` alone is not enough,
+  as two downloads can begin at once.
 - A page on the web may not lead Thrust to private network addresses (`guard`).
 - At the same size, and by default, take what plays everywhere (H.264, AAC): the
   owner's Windows has no VP9, AV1 or HEVC.

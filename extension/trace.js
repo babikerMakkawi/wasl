@@ -41,6 +41,18 @@ export function belongs(cookie, host) {
 }
 
 /**
+ * Would a browser surely send this cookie when it asks for this page, wherever the person
+ * comes from? Not for strict ones: they are held back from links of other sites.
+ */
+export function wouldBeSent(c, url) {
+  const u = new URL(url);
+  const path = c.path || "/";
+  const at = path.endsWith("/") ? u.pathname.startsWith(path) : `${u.pathname}/`.startsWith(`${path}/`);
+  const host = c.hostOnly ? bare(c.domain) === u.hostname : belongs(c, u.hostname);
+  return host && at && !c.partitionKey && c.sameSite !== "strict" && (!c.secure || u.protocol === "https:");
+}
+
+/**
  * Which of all cookies go?
  * trace: { before: Set of marks, seen: Set of keys, hosts: [the pages that were walked] }
  *   before: what was there when it began    seen: what servers have set in that tab
