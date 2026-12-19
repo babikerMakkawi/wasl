@@ -19,6 +19,9 @@ test("pages that make people wait, and those that do not", () => {
     see({ counting: true, buttons: all(b("Read more"), b("Continue reading"), b("Next post")) }), // a sale, a clock
     see({ words: "wait a few seconds", buttons: all(b("Sign in to continue"), b("Accept cookies and continue")) }),
     see({ counting: true, buttons: all(b("Continue", { ad: true })) }),
+    // Seen on chatgpt.com: a hidden button with the title of the chat, and a time.
+    see({ words: "Worked for 2m 45s", buttons: all(b("Restore floating chat: Download Manager Review", { shown: false })) }),
+    see({ words: "Loading messages", buttons: all(b("Download", { shown: false }), b("Copy link", { shown: false })) }),
   ])
     assert.ok(!makesWait(normal), JSON.stringify(normal.buttons));
 });

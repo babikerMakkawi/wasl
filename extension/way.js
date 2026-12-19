@@ -15,6 +15,9 @@ const NOT =
   /cookie|accept|agree|subscri|notif|\ballow\b|sign|log\s?in|regist|comment|share|reply|search|read|article|post\b|\bpage \d|human|robot|captcha|app\b|install|extension|vpn|اشترك|تسجيل|قراءة|موافق|إشعار|تعليق|مشاركة|روبوت|إنسان|تثبيت/i;
 const WAITS = /\bwait|\bloading|\bseconds?\b|\bsecs?\b|\b\d+\s*s\b|انتظر|ثانية|ثوان/i;
 
+/** Somebody is asked to wait, and not only told how long something took. */
+const ASKS = /please wait|\bwait(ing)?\b[^.]{0,20}\d|\b(in|after) \d+ (seconds?|secs?)\b|الرجاء الانتظار|يرجى الانتظار|انتظر[^.]{0,20}\d|(بعد|خلال) \d+ (ثانية|ثوان)/i;
+
 /** "Your link is almost ready." */
 const SOON = /link (is|will be) (almost |nearly )?(ready|generated|shown|available)|(الرابط|رابطك) (جاهز|سيظهر|قيد)/i;
 
@@ -54,12 +57,17 @@ function open(to, here) {
  */
 export function makesWait(see) {
   const leads = see.buttons.some((b) => !isAd(b) && says(b) > 0);
-  const waits = see.counting || see.buttons.some((b) => !isAd(b) && (b.off || !b.shown) && says(b) > 0) || WAITS.test(see.words ?? "");
+  // Programs in the browser are full of hidden buttons, and "2m 45s" stands anywhere. So a
+  // hidden one counts only if it is named or begins like the way out, and the words only
+  // if they ask somebody to wait.
+  const out = (b) => !isAd(b) && (b.off || !b.shown) && says(b) === 2 && (NAMED_OUT.test(b.name ?? "") || OUT.exec(b.text.trim())?.index < 6);
+  const named = see.buttons.some((b) => out(b) && NAMED_OUT.test(b.name ?? ""));
+  const waits = see.counting || named || ASKS.test(see.words ?? "") || SOON.test(see.words ?? "");
   const holds = see.buttons.some((b) => !isAd(b) && b.text.length < 40 && WAITS.test(b.text));
   // A captcha that holds the way on, and nothing to fill in: no sign-up, no letter.
   if (see.person === "captcha" && see.buttons.some((b) => !isAd(b) && !b.asks && (b.off || !b.shown) && says(b) > 0)) return true;
   if (see.counting && (holds || SOON.test(see.words ?? ""))) return true;
-  return (leads && see.counting) || (waits && see.buttons.some((b) => !isAd(b) && says(b) === 2 && (b.off || !b.shown)));
+  return (leads && see.counting) || (waits && see.buttons.some(out));
 }
 
 /**
