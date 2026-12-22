@@ -661,6 +661,23 @@ browser first (18 December 2026, signed out).
   its place, and `is_free` may only look at a program that is about to be replaced. If packing fails (no NTFS), the
   program is installed as it is.
 
+## Thirty-first round: posts, and always the video that plays
+- **Why the wrong film came**: a video without an address was matched by its length alone, and if nothing fitted, by
+  what the page had loaded last. Feeds load the next clips early, so that was often another one.
+- **Now the page says whose a video is.** TikTok and Instagram are made with React, which keeps beside every
+  element what it was made of. `tap.js` (inside the page) reads that for the one element our script asks about, and
+  takes the present state: React keeps an older one too, and it looks the same. `posts.js` knows the two shapes in which such sites
+  describe posts (looked at signed out, December 2026) and matches by address, list, or number. The length only says no.
+  If two films are equally long and the page says nothing, none is taken from the page's data.
+- **Pictures** of posts get the button too, in the size they were sent in. Other pictures do not: browsers save those.
+- **Posts with several**: "This one (2 of 5)" or "All 5". All of them go through `add_many`, which now takes names
+  and films without a link. They wait in the list; no window asks about each.
+- The button also stays away from what is cut off: in rows to swipe, the next picture lies unseen beside the row.
+- `/feed` in `tricks/serve.mjs` has all this: two clips of one length, an old state of React, and a row to swipe.
+- **Tried on the real sites, without saving**: a TikTok video, and a reel, a picture and a row of pictures on Instagram.
+  Not tried: photo posts on TikTok (a puzzle for people came, and that is where we stop; their data was read in a normal
+  browser and has the shape of the tests), rows with videos on Instagram, and everything behind a sign-in.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

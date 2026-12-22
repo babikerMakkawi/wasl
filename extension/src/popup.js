@@ -1,6 +1,6 @@
 import { DEFAULTS, shieldFor } from "./rules.js";
 
-const t = (k) => chrome.i18n.getMessage(k);
+const t = (k, n = "") => chrome.i18n.getMessage(k, [String(n)]);
 document.documentElement.dir = t("@@bidi_dir");
 document.documentElement.lang = t("@@ui_locale").slice(0, 2);
 for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
@@ -34,6 +34,7 @@ const host = /^https?:/.test(tab?.url ?? "") ? new URL(tab.url).hostname : null;
 const size = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 const about = (v) => {
   const place = new URL(v.url).hostname;
+  if (v.kind === "post" || v.kind === "posts") return `${t(v.kind === "post" ? "post_now" : "post_many")} · ${host}`;
   if (v.kind === "film") return `${t("allSizes")} · ${place}`;
   if (v.kind === "played") return `${t("whilePlaying")} · ${place}`;
   if (v.kind === "parts") return `${t("joined")} · ${place}`;
@@ -56,16 +57,16 @@ function row(v) {
     go.disabled = true;
     facts.textContent = t("sending");
     const { size, height, src } = one;
-    const what = { do: "video", tab: tab.id, url: v.url, kind: v.kind, size, src, quality: height };
+    const what = { do: "video", tab: tab.id, url: v.url, kind: v.kind, film: v.film, size, src, quality: height };
     const a = await chrome.runtime.sendMessage(what).catch(() => null);
-    facts.textContent = t(a?.say ?? "video_failed");
-    go.disabled = a?.say === "video_accepted" || a?.say === "keep_start";
+    facts.textContent = t(a?.say ?? "video_failed", a?.n);
+    go.disabled = ["video_accepted", "post_added", "post_there"].includes(a?.say) || a?.say === "keep_start";
   };
   // Which size? Asked before anything starts, if there is a choice.
   go.onclick = async () => {
     go.disabled = true;
     facts.textContent = t("keep_look");
-    const all = (await chrome.runtime.sendMessage({ do: "sizes", tab: tab.id, url: v.url, kind: v.kind }).catch(() => [])) ?? [];
+    const all = (await chrome.runtime.sendMessage({ do: "sizes", tab: tab.id, url: v.url, kind: v.kind, film: v.film }).catch(() => [])) ?? [];
     if (all.length < 2) return send();
     const last = (await chrome.storage.local.get({ size: 0 })).size;
     facts.textContent = t("keep_size");

@@ -1,4 +1,5 @@
-// A small button on videos, when the mouse is on one that Thrust can save. It
+// A small button on videos and on the pictures of posts, when the mouse is on one that
+// Thrust can save. It
 // lives in a closed box of its own, so the page cannot restyle or read it.
 (() => {
   const SMALL = [200, 110];
@@ -16,38 +17,127 @@
     told.set(text, { seconds, id, files });
     if (told.size > 60) told.delete(told.keys().next().value);
   }
-  document.addEventListener("thrust-list", (e) => globalThis.thrustLists(e.detail).forEach(keep));
-  let read = 0;
+  // ---- posts: videos and pictures that belong together, see posts.js
+  const Posts = globalThis.thrustPosts;
+  const posts = new Map(); // id -> post
+  const unread = []; // texts with posts; nobody may ever want them, so they are read when idle
+  function keepPosts(all) {
+    for (const p of all) {
+      const old = posts.get(p.id);
+      posts.delete(p.id); // the newest at the end
+      posts.set(p.id, old?.items.length > p.items.length ? old : p);
+      if (posts.size > 200) posts.delete(posts.keys().next().value);
+    }
+  }
+  const readPosts = () => unread.splice(0).forEach((t) => keepPosts(Posts.inText(t)));
+  function hear(text) {
+    if (/u003[cC]MPD|<MPD/.test(text)) globalThis.thrustLists(text).forEach(keep);
+    if (!/"(carousel_media|video_versions|image_versions2|imagePost|bitrateInfo)"/.test(text)) return;
+    if (!unread.length) requestIdleCallback(readPosts, { timeout: 5000 });
+    unread.push(text);
+  }
+  document.addEventListener("thrust-list", (e) => typeof e.detail === "string" && hear(e.detail));
+  const read = new WeakSet();
   /** What was written into the page from the beginning. */
   function readPage() {
-    const all = [...document.scripts].filter((s) => !s.src);
-    for (const s of all.slice(read)) if (/u003[cC]MPD|<MPD/.test(s.textContent)) globalThis.thrustLists(s.textContent).forEach(keep);
-    read = all.length;
+    for (const s of document.scripts) {
+      if (s.src || read.has(s) || (document.readyState === "loading" && !s.nextSibling)) continue;
+      read.add(s);
+      hear(s.textContent);
+    }
+    readPosts();
   }
-  /** Everything we know about this video. */
+  /** What the page itself says about this element, see tap.js. */
+  function whose(el) {
+    let said = null;
+    const listen = (e) => (said = e.detail);
+    document.addEventListener("thrust-whose", listen, { once: true });
+    el.dispatchEvent(new CustomEvent("thrust-who", { bubbles: true })); // it answers at once
+    document.removeEventListener("thrust-whose", listen);
+    try {
+      const { ids, manifest, post } = JSON.parse(said) ?? {};
+      const near = post ? Posts.inText(post) : [];
+      keepPosts(near);
+      return { ids: [...near.map((p) => p.id), ...(ids ?? [])], manifest: Posts.plain(manifest) };
+    } catch {
+      return { ids: [] };
+    }
+  }
+  /** One video or picture of a post, as Thrust wants to hear it. */
+  function part(post, n, seconds = 0) {
+    const it = post.items[n];
+    const one = { sure: true, seconds: seconds || it.seconds || 0, name: Posts.name(post, n), id: it.ids[0] ?? `${post.id}-${n + 1}`, files: [] };
+    if (it.manifest) return { ...one, manifest: it.manifest, files: it.files.map((f) => f.src) };
+    return { ...one, src: Posts.usual(it)?.src ?? it.src };
+  }
+  /** Everything we know about this video or picture. `sure`: it is this one, and no other. */
   function film(v) {
     readPage();
+    const video = v?.localName === "video";
     const seconds = Number.isFinite(v?.duration) ? v.duration : 0;
+    const src = v?.currentSrc ?? "";
+    const sign = v ? whose(v) : { ids: [] };
+    const hit = v && Posts.pick(posts.values(), { ...sign, kind: video ? "video" : "image", urls: [src, v.src], seconds });
+    if (hit) {
+      const { post, n } = hit;
+      const files = post.items[n].manifest ? [] : (post.items[n].files ?? []);
+      const all = post.items.length > 1 ? post.items.map((_, i) => part(post, i)) : [];
+      return { ...part(post, n, seconds), sizes: files.length > 1 ? files : [], all, n };
+    }
+    if (!video) return { seconds, src, files: [], id: "" };
+    // The list its player was given.
+    if (sign.manifest && !told.has(sign.manifest)) keep({ list: sign.manifest, files: [] });
+    const own = told.get(sign.manifest);
+    if (own) {
+      const same = own.files.length ? own : ([...told.values()].find((m) => m.id && m.id === own.id && m.files.length) ?? own);
+      return { sure: true, seconds, manifest: sign.manifest, files: same.files, id: own.id, src };
+    }
+    // Only the length is left. If it fits to several, nobody knows.
     const fits = [...told].filter(([, m]) => seconds > 0 && Math.abs(m.seconds - seconds) < 0.8);
-    const [manifest, m] = fits.at(-1) ?? [];
-    return { seconds, manifest, files: m?.files ?? [], id: m?.id ?? "", src: v?.currentSrc ?? "" };
+    const [manifest, m] = new Set(fits.map(([, m]) => m.id)).size === 1 ? fits.at(-1) : [];
+    return { seconds, manifest, files: m?.files ?? [], id: m?.id ?? "", src };
+  }
+  /** The part of it that can be seen: pages cut off what lies beside, as in rows to swipe. */
+  function room(v) {
+    const r = v.getBoundingClientRect();
+    let [left, top, right, bottom] = [Math.max(r.left, 0), Math.max(r.top, 0), Math.min(r.right, innerWidth), Math.min(r.bottom, innerHeight)];
+    let how = getComputedStyle(v).position;
+    for (let p = v.parentElement; p && p !== document.body && how !== "fixed"; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (how === "absolute" && s.position === "static" && s.transform === "none") continue; // it is not held by this one
+      how = s.position;
+      if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+      const q = p.getBoundingClientRect();
+      [left, top, right, bottom] = [Math.max(left, q.left), Math.max(top, q.top), Math.min(right, q.right), Math.min(bottom, q.bottom)];
+    }
+    return { left, top, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) };
   }
   /** The one people are watching. */
   function main() {
     const area = (v) => {
-      const r = v.getBoundingClientRect();
-      const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
-      const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
-      return w > 0 && h > 0 ? w * h * (v.paused ? 1 : 10) : 0;
+      const r = room(v);
+      return r.width * r.height * (v.localName === "video" && !v.paused ? 10 : 1);
     };
-    const all = [...document.querySelectorAll("video")].filter((v) => area(v) > 0);
-    return all.sort((a, b) => area(b) - area(a))[0] ?? null;
+    const large = (all) => {
+      const sized = [...all].map((v) => [v, area(v)]).filter(([, a]) => a > 0);
+      return sized.sort((a, b) => b[1] - a[1]);
+    };
+    const [v] = large(document.querySelectorAll("video"));
+    readPage();
+    if (!posts.size) return v?.[0] ?? null;
+    const pictures = large([...document.images].filter((i) => i.width >= SMALL[0] && i.height >= SMALL[1])).slice(0, 4);
+    const [i] = pictures.filter(([i, a]) => a > (v?.[1] ?? 0) && film(i).sure);
+    return (i ?? v)?.[0] ?? null;
   }
   chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (globalThis.thrustKeeping) return; // the frame where a film is kept
     const v = m.do === "film" || m.do === "keep" ? main() : null;
     if (!v) return; // other frames may have one
-    if (m.do === "film") return void reply({ ...film(v), sizes: choices(v) });
+    if (m.do === "film") {
+      const what = film(v);
+      return void reply({ ...what, sizes: what.sizes ?? choices(v) });
+    }
+    if (v.localName !== "video") return;
     keepIt(v, m.size).then(reply);
     return true;
   });
@@ -225,8 +315,8 @@
     root.append(style, button, label, menu);
     document.documentElement.append(box);
   }
-  function say(key, told = true) {
-    label.textContent = chrome.i18n.getMessage(key);
+  function say(key, told = true, n = "") {
+    label.textContent = chrome.i18n.getMessage(key, [String(n)]);
     label.classList.toggle("told", told);
     button.setAttribute("aria-label", label.textContent);
   }
@@ -237,9 +327,16 @@
     if (!e.isTrusted || moved) return; // only a person presses it, and moving is not pressing
     if (menu.classList.contains("open")) return shut();
     const v = video;
-    const what = film(v);
-    let all = choices(v);
-    if (!all.length && knows.yes !== "played") {
+    const { all: post = [], n, sizes: own, ...what } = film(v);
+    if (post.length < 2 || knows.yes === "played") return start(v, what, own);
+    options(chrome.i18n.getMessage("post_many"), [
+      { text: chrome.i18n.getMessage("post_one", [String(n + 1), String(post.length)]), act: () => start(v, what, own) },
+      { text: chrome.i18n.getMessage("post_all", [String(post.length)]), act: () => go(v, { all: post }, {}) },
+    ]);
+  }
+  async function start(v, what, own) {
+    let all = own ?? choices(v);
+    if (!all.length && knows.yes !== "played" && !(what.sure && !what.manifest)) {
       // Lists of streams and of pages: Thrust reads them, before anything starts.
       say("keep_look", true);
       all = (await ask({ do: "sizes", ...what })) ?? [];
@@ -254,28 +351,40 @@
   }
   /** Which size? The one from last time is marked. */
   async function choose(all, then) {
-    clearTimeout(hide);
     const last = (await chrome.storage.local.get({ size: 0 }).catch(() => ({}))).size;
+    const row = (s) => ({
+      text: `${s.height}p`,
+      last: s.height === last,
+      more: s.common ? "" : chrome.i18n.getMessage("size_rare"),
+      act: () => {
+        chrome.storage.local.set({ size: s.height }).catch(() => {});
+        then(s);
+      },
+    });
+    options(chrome.i18n.getMessage("keep_size"), all.map(row));
+  }
+  /** A question with a few answers: { text, more, last, act }. */
+  function options(question, all) {
+    clearTimeout(hide);
     say("saveVideo", false);
     box.style.display = "block";
     const head = document.createElement("li");
-    head.textContent = chrome.i18n.getMessage("keep_size");
+    head.textContent = question;
     const rows = all.map((s) => {
       const b = document.createElement("button");
-      b.textContent = `${s.height}p`;
-      if (s.height === last) b.className = "last";
-      if (!s.common) {
+      b.textContent = s.text;
+      if (s.last) b.className = "last";
+      if (s.more) {
         const small = document.createElement("small");
-        small.textContent = chrome.i18n.getMessage("size_rare");
+        small.textContent = s.more;
         b.append(small);
       }
       b.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!e.isTrusted) return;
-        chrome.storage.local.set({ size: s.height }).catch(() => {});
         menu.classList.remove("open");
-        then(s);
+        s.act();
       });
       const li = document.createElement("li");
       li.append(b);
@@ -290,19 +399,13 @@
   }
   async function go(v, what, { size, height, src }) {
     say("sending");
-    const a =
-      knows.yes === "played" ? await keepIt(v, size) : await ask({ do: "grab", ...what, ...(src ? { src, manifest: undefined } : { quality: height }) });
-    say(a?.say ?? "video_failed");
+    const order = what.all ? { do: "all", ...what } : { do: "grab", ...what, ...(src ? { src, manifest: undefined } : { quality: height }) };
+    const a = knows.yes === "played" ? await keepIt(v, size) : await ask(order);
+    say(a?.say ?? "video_failed", true, a?.n);
     clearTimeout(hide);
     hide = setTimeout(away, 3500);
   }
 
-  /** The part of the video that can be seen. */
-  function room(v) {
-    const r = v.getBoundingClientRect();
-    const [left, top] = [Math.max(r.left, 0), Math.max(r.top, 0)];
-    return { left, top, width: Math.min(r.right, innerWidth) - left, height: Math.min(r.bottom, innerHeight) - top };
-  }
   function put(x, y) {
     const r = room(video);
     const hold = (n, most) => Math.min(Math.max(n, 0), Math.max(most, 0));
@@ -375,13 +478,17 @@
     box.style.display = "none";
   };
 
-  /** The video under the mouse, also when controls lie over it. */
+  /** The video under the mouse, also when controls lie over it, or else a large picture. */
   function under(x, y) {
-    for (const v of document.querySelectorAll("video")) {
-      const r = v.getBoundingClientRect();
-      if (r.width >= SMALL[0] && r.height >= SMALL[1] && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
-    }
-    return null;
+    const here = (v) => {
+      const all = v.getBoundingClientRect();
+      if (all.width < SMALL[0] || all.height < SMALL[1] || x < all.left || x > all.right || y < all.top || y > all.bottom) return false;
+      const r = room(v);
+      return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
+    };
+    // Of several in one place, the one that plays.
+    const videos = [...document.querySelectorAll("video")].filter(here);
+    return videos.find((v) => !v.paused) ?? videos[0] ?? document.elementsFromPoint(x, y).find((e) => e.localName === "img" && here(e)) ?? null;
   }
 
   let last = 0;
@@ -397,7 +504,10 @@
       if (!v) return;
       if (v !== video || now - (knows?.at ?? 0) > 3000) {
         video = v;
-        knows = { at: now, yes: !!film(v).manifest || (await ask({ do: "has", src: v.currentSrc })) };
+        const what = film(v);
+        // Other pictures are none of our business: the browser saves them itself.
+        const yes = !!what.sure || !!what.manifest || (v.localName === "video" && (await ask({ do: "has", src: v.currentSrc })));
+        knows = { at: now, yes };
       }
       if (!knows.yes) return;
       if (!box) build();

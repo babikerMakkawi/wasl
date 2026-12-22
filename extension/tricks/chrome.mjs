@@ -228,6 +228,49 @@ try {
     await loose.close();
   });
 
+  const feedAt = `http://films.localhost:${web.port}/feed`;
+  const buttonThere = (t) => t.run("[...document.documentElement.children].some((e) => e.style.zIndex === '2147483647' && e.style.display === 'block')");
+  const hover = async (t, x, y) => {
+    await t.move(x, y);
+    await nap(500);
+    await t.move(x + 4, y + 4);
+    await nap(500);
+  };
+  await test("a feed: always the one that plays, and posts with several", async () => {
+    const t = await Tab.at(feedAt);
+    await until("the feed", () => t.run("window.done === true"));
+    const tab = await tabOf(feedAt);
+    const now = async () => (await ask({ do: "videos", tab })).map((v) => [v.kind, v.save, v.film.src?.split("/").pop().split("?")[0]]);
+    assert.deepEqual(await now(), [["post", "maker - Clip number 2.mp4", "clip-2.mp4"]], "both are equally long");
+    const [clip] = await ask({ do: "videos", tab });
+    const sizes = await ask({ do: "sizes", tab, kind: "post", film: clip.film });
+    assert.deepEqual(sizes.map((s) => [s.height, s.common]), [[1080, false], [720, true], [540, true]]);
+    await t.run("two.querySelector('video').pause(); one.querySelector('video').play()");
+    assert.deepEqual((await now())[0], ["post", "maker - Clip number 1.mp4", "clip-1.mp4"]);
+    // The video in the row, when it plays there.
+    await t.run("one.querySelector('video').pause(); swipe(1); film.querySelector('video').play()");
+    assert.deepEqual(await now(), [["post", "sky - Three things (2).mp4", "clip-3.mp4"], ["posts", "All 3", undefined]]);
+    const [, all] = await ask({ do: "videos", tab });
+    assert.deepEqual(all.film.all.map((f) => f.name), ["sky - Three things (1).png", "sky - Three things (2).mp4", "sky - Three things (3).png"]);
+    assert.ok(all.film.all[0].src.endsWith("stp=dst-png_e35"), "the picture as it was sent in");
+    // A picture under the mouse, but nothing beside the row, where the next one is cut off.
+    await t.run("swipe(0)");
+    await hover(t, 400, 330);
+    assert.equal(await buttonThere(t), false, "the next picture cannot be seen there");
+    await hover(t, 150, 350);
+    assert.equal(await buttonThere(t), true);
+    const [x, y] = await spot(t);
+    await t.click(x, y);
+    await nap(400);
+    await t.picture("post-menu");
+    // One that came later, as data.
+    await t.run("more()");
+    await nap(300);
+    await t.run("document.querySelectorAll('.card').forEach((c) => c.remove())");
+    assert.deepEqual(await now(), [["post", "sky - One more.png", "pic-4_n.png"]]);
+    await t.close();
+  });
+
   // ---- pages that make people wait
   const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
   const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
@@ -556,6 +599,34 @@ try {
         rmSync(item.path);
         await t.close();
       }
+    });
+    await test("a clip, and all of a post at once", async () => {
+      const t = await Tab.at(feedAt);
+      await until("the feed", () => t.run("window.done === true"));
+      const file = (n) => `http://127.0.0.1:${web.port}/posts/${n}`;
+      const done = (url) => inThrust(url)?.status === "Finished" && inThrust(url);
+      // The one that plays, in the second size: 1080, 720, 540.
+      await hover(t, 480, 120);
+      let [x, y] = await spot(t);
+      await t.click(x, y);
+      await nap(500);
+      await t.click(x, y + ROW(1));
+      const clip = await until("the clip", async () => done(file("clip-2.mp4")), 30_000);
+      assert.match(clip.name, /^maker - Clip number 2( \(\d+\))?\.mp4$/);
+      assert.ok(!inThrust(file("clip-1.mp4")), "not the one beside it");
+      // Everything of the row: "This one", "All 3".
+      await hover(t, 150, 350);
+      [x, y] = await spot(t);
+      await t.click(x, y);
+      await nap(500);
+      await t.click(x, y + ROW(1));
+      const urls = ["pic-1_n.png?stp=dst-png_e35", "clip-3.mp4", "pic-3_n.png?stp=dst-png_e35"].map(file);
+      const three = [];
+      for (const u of urls) three.push(await until(u, async () => done(u), 30_000));
+      three.forEach((i, n) => assert.match(i.name, new RegExp(`^sky - Three things \\(${n + 1}\\)( \\(\\d+\\))?\\.${n === 1 ? "mp4" : "png"}$`)));
+      await t.picture("post-saved");
+      for (const i of [clip, ...three]) rmSync(i.path);
+      await t.close();
     });
     await test("a film without any file is kept while it plays", async () => {
       const page = `http://played.localhost:${web.port}/film`;

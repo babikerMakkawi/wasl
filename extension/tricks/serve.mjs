@@ -174,6 +174,67 @@ const social = (port, list) =>
     </script>`,
   );
 
+// ---- a feed of posts. Two clips are equally long and have no address of their own; only
+// what the page was made of (React) says which is which, and it also keeps an old state.
+// The third post is a row to swipe, with a picture, a video and a picture.
+const posted = (port) => {
+  const at = (n) => `http://127.0.0.1:${port}/posts/${n}`;
+  const rate = (n, CodecType, Width) => ({ CodecType, PlayAddr: { Width, Height: (Width * 16) / 9, DataSize: "75818", UrlList: [at(n)] } });
+  const clip = (n) => ({
+    id: `700000000000000000${n}`, desc: `Clip number ${n}`, author: { uniqueId: "maker" },
+    video: { duration: 5, playAddr: at(`clip-${n}.mp4`), width: 720, height: 1280, codecType: "h264",
+      bitrateInfo: [rate(`clip-${n}.mp4`, "h264", 720), rate(`clip-${n}-small.mp4`, "h264", 540), rate(`clip-${n}-new.mp4`, "h265_hvc1", 1080)] },
+  });
+  const picture = (n, pk) => ({
+    pk, media_type: 1,
+    image_versions2: { candidates: [{ url: `${at(`pic-${n}_n.png`)}?stp=dst-png_s320x320` }, { url: `${at(`pic-${n}_n.png`)}?stp=dst-png_e35` }] },
+  });
+  const film = { pk: "4000000000000000002", media_type: 2, image_versions2: picture(9).image_versions2, video_versions: [{ url: at("clip-3.mp4"), width: 720, height: 1280 }] };
+  const row = { pk: "4000000000000000009", media_type: 8, user: { username: "sky" }, caption: { text: "Three things" }, carousel_media: [picture(1, "4000000000000000001"), film, picture(3, "4000000000000000003")] };
+  const later = { ...picture(4, "4000000000000000004"), user: { username: "sky" }, caption: { text: "One more" } };
+  return { clip, row, later, at };
+};
+const feed = (port) => {
+  const { clip, row, at } = posted(port);
+  return page(
+    "Feed - Films",
+    `<style>body{margin:0}.card{position:absolute;top:10px;width:300px;height:220px;background:#222}video,img{width:300px;height:220px}
+      #row{position:absolute;top:250px;left:10px;width:300px;height:220px;overflow:hidden}#slides{display:flex;width:900px}#slides>*{width:300px;flex:none}
+      #words{position:absolute;top:250px;left:330px}</style>
+    <div class="card" id="one" style="left:10px"><video muted loop></video></div>
+    <div class="card" id="two" style="left:330px"><video muted loop></video></div>
+    <div id="row"><div id="slides"><img src="${at("pic-1_n.png")}?stp=dst-png_s320x320"><div id="film"><video muted loop></video></div><img src="${at("pic-3_n.png")}?stp=dst-png_s320x320"></div></div>
+    <p id="words">Words beside the row</p>
+    <script type="application/json">${careful({ require: [{ data: row }] })}</script>
+    <script type="module">
+      const [a, b] = ${careful([clip(1), clip(2)])};
+      const root = { stateNode: {}, memoizedProps: null };
+      root.stateNode.current = root;
+      const put = (el, props, old) => {
+        const now = { memoizedProps: props, return: root, sibling: root.child };
+        root.child = now;
+        now.alternate = { memoizedProps: old ?? props, return: root, alternate: now };
+        el.__reactFiber$x = old ? now.alternate : now;
+      };
+      put(one, { value: { item: a } });
+      put(two, { item: b }, { item: a });
+      put(film, { videoFBID: "4000000000000000002", postId: "4000000000000000009" });
+      const data = await (await fetch("${at("clip-1.mp4")}")).blob();
+      for (const v of document.querySelectorAll("video")) {
+        v.src = URL.createObjectURL(data);
+        await new Promise((r) => (v.onloadedmetadata = r));
+      }
+      await two.querySelector("video").play();
+      window.swipe = (n) => (slides.style.marginLeft = n * -300 + "px");
+      window.more = async () => {
+        await (await fetch("/posts-data")).json();
+        document.querySelector("#slides img").src = "${at("pic-4_n.png")}?stp=dst-png_s320x320";
+      };
+      window.done = true;
+    </script>`,
+  );
+};
+
 // ---- a site whose films have no file at all: an ad comes first, the pieces come
 // only when the player gets near them, and some are broken off in the middle.
 const played = (port, path) =>
@@ -428,6 +489,13 @@ function answer(host, path, port, method) {
   if (host === "played.localhost")
     // One of them does not let itself be opened inside of a page.
     return path === "/alone" ? [200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" }, played(port, path)] : ok(played(port, path));
+  if (path === "/feed") return ok(feed(port));
+  if (path === "/posts-data") return ok(JSON.stringify({ data: { items: [posted(port).later] } }), "application/json");
+  if (path.startsWith("/posts/")) {
+    const film = path.includes(".mp4");
+    const file = film ? "../../crates/engine/tests/media/both.mp4" : "../src/icon.png";
+    return ok(readFileSync(new URL(file, import.meta.url)), film ? "video/mp4" : "image/png", { "Access-Control-Allow-Origin": "*" });
+  }
   if (path === "/social/1") return ok(social(port, true));
   if (path === "/social/loose") return ok(social(port, false));
   if (path === "/social-data") return ok("for (;;);" + careful({ data: careful({ film: film(port, 2, 9.5) }) }), "text/javascript");

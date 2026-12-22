@@ -361,5 +361,23 @@
   },
   "size_rare": {
     "message": "لا تعمل في كل مشغّل"
+  },
+  "post_many": {
+    "message": "في هذا المنشور أكثر من واحد"
+  },
+  "post_one": {
+    "message": "هذا فقط ($1 من $2)"
+  },
+  "post_all": {
+    "message": "الكل ($1)"
+  },
+  "post_added": {
+    "message": "أضيف إلى Thrust: ‎$1"
+  },
+  "post_there": {
+    "message": "موجودة في Thrust من قبل"
+  },
+  "post_now": {
+    "message": "ما تراه الآن"
   }
 }

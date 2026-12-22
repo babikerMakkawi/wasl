@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The name the browser would like, made fit for a file.
+fn title_of(name: &str) -> Option<String> {
+    let some = !name.trim().is_empty();
+    thrust::filename::sanitize(name).filter(|_| some)
+}
+
 impl App {
     /// A browser offers a download. It starts right away, and the browser hears
     /// "accepted" only when the site really gives us the file.
@@ -45,10 +51,7 @@ impl App {
         let quality = self.settings.quality;
         if let Some(i) = self.list.get_mut(id) {
             i.session = o.session();
-            let name = thrust::filename::sanitize(&o.name);
-            i.title = name
-                .filter(|_| !o.name.trim().is_empty())
-                .or(i.title.take());
+            i.title = title_of(&o.name).or(i.title.take());
             i.quality = o.quality.or(i.quality).or(quality);
             if !film.is_empty() {
                 i.film = Some(film);
@@ -85,8 +88,16 @@ impl App {
                 && let Some(id) = self.list.add(link, &self.settings.dir)
             {
                 count += 1;
+                let quality = self.settings.quality;
                 if let Some(i) = self.list.get_mut(id) {
                     i.session = o.session();
+                    i.title = title_of(&o.name);
+                    // The videos of a post have no links of their own. What was kept
+                    // while it played never comes this way.
+                    if !o.film.is_empty() && o.film.kept.is_none() {
+                        i.quality = o.quality.or(quality);
+                        i.film = Some(o.film.clone());
+                    }
                 }
                 self.offer.retain(|o| o != link);
             }

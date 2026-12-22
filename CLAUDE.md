@@ -106,6 +106,9 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - `extension/src/boxes.js` tells false boxes over a page from real ones (no browser calls, tested with
   Node); `shield-page.js` takes them away. Real captchas, sign-ins, cookie questions and words
   about ad blockers always stay. New kinds go into `boxes.test.mjs` first.
+- `extension/src/posts.js` reads posts (TikTok, Instagram: several videos and pictures) out of data, and `pick` says
+  which one is on the screen (no browser calls, tested with Node). `tap.js` asks React whose an element is. Never
+  guess between neighbours: the wrong film is worse than none. Test page: `/feed` in `tricks/serve.mjs`.
 - `extension/src/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
   When in doubt they stay: a lost sign-in is worse than a kept ad cookie.
 - `extension/src/way.js` knows the way through pages that make people wait ("Jump to

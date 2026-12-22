@@ -152,8 +152,10 @@ async function showList(page, items, beside) {
 }
 
 async function sendAll(items) {
+  return sendOffers(await Promise.all(items.map((i) => offer(i.url, i.referrer))));
+}
+async function sendOffers(offers) {
   let added = 0;
-  const offers = await Promise.all(items.map((i) => offer(i.url, i.referrer)));
   for (const some of batches(offers)) {
     const a = await ask({ do: "add_many", items: some });
     if (a?.answer !== "added") throw new Error(a?.code ?? "refused");
@@ -269,19 +271,31 @@ async function describe(m, tab, film) {
   // A stream can be asked for again later; a list from the page only once.
   const written = m?.kind !== "stream" && m?.kind !== "file" && film.manifest;
   if (!m && !written) return null;
-  if (!written && m.kind !== "parts") return offer(m.url, asker(m, page), nameOf(m, page));
+  if (!written && m.kind !== "parts") return offer(m.url, asker(m, page), film.name || nameOf(m, page));
   // It has no link, so the page stands for it. No cookies: nobody asks the page.
   const key = film.id || Math.round((film.seconds ?? 0) * 1000);
   return {
     url: `${tab.url.split("#")[0]}#film-${encodeURIComponent(key)}`,
     referrer: page.url,
     user_agent: navigator.userAgent,
-    name: nameOf({ kind: "parts" }, page),
+    name: film.name || nameOf({ kind: "parts" }, page),
     ...(written ? { manifest: film.manifest, files: film.files ?? [] } : { files: m.files }),
     seconds: film.seconds ?? 0,
   };
 }
 /** Which sizes does it have? An older Thrust does not know, and takes the best. */
+/** The page said which one it is (posts.js), so nothing else that was loaded counts. */
+const exactly = (film, frame) => (film.manifest || !/^https?:/.test(film.src ?? "") ? null : meant([], film.src, frame));
+/** All videos and pictures of a post. They wait in the list, like links of a page. */
+async function grabAll(films, tab, from) {
+  const some = (Array.isArray(films) ? films : []).slice(0, 100);
+  const offers = await Promise.all(some.map((f) => describe(withAsker(exactly(f, 0), from), tab, f)));
+  if (!offers.length || offers.includes(null)) return { say: "video_failed" };
+  const a = await sendOffers(offers).catch(() => null);
+  if (!a) return { say: "video_missing" };
+  return a.added ? { say: "post_added", n: a.added } : { say: "post_there" };
+}
+const withAsker = (one, from) => one && { from, ...one };
 async function sizesOf(m, tab, film = {}) {
   if (m?.kind === "file") return [];
   const o = await describe(m, tab, film);
@@ -311,7 +325,7 @@ async function useButton() {
   const always = { allFrames: true, runAt: "document_start" };
   const everywhere = { ...always, matches: ["http://*/*", "https://*/*"] };
   await chrome.scripting.registerContentScripts([
-    { ...everywhere, id: "player", js: ["lists.js", "player.js"] },
+    { ...everywhere, id: "player", js: ["lists.js", "posts.js", "player.js"] },
     { ...everywhere, id: "tap", js: ["tap.js"], world: "MAIN", excludeMatches: played },
     { ...always, matches: played, id: "keep", js: ["keep.js"], world: "MAIN" },
     { ...always, matches: played, id: "keep-page", js: ["keep-page.js"] },
@@ -803,9 +817,10 @@ async function fromPage(m, from) {
   // The frame counts, not the tab: such players also sit inside other pages.
   if (playsOnly(from.url ?? "")) return m.do === "has" ? "played" : m.do === "keep" ? orderKeep(m, from) : null;
   const list = media.get(from.tab.id) ?? [];
-  const one = meant(list, m.src, from.frameId);
+  if (m.do === "all") return grabAll(m.all, from.tab, from.origin);
+  const one = m.sure ? exactly(m, from.frameId) : meant(list, m.src, from.frameId);
   if (m.do === "has") return !!one;
-  return (m.do === "sizes" ? sizesOf : grab)(one && { from: from.origin, ...one }, from.tab, m);
+  return (m.do === "sizes" ? sizesOf : grab)(withAsker(one, from.origin), from.tab, m);
 }
 
 chrome.tabs.onCreated.addListener(async (tab) => {
@@ -859,6 +874,14 @@ const jobs = {
     const page = { title: tab.title, url: tab.url };
     const film = await filmOf(m.tab);
     if (playsOnly(page.url)) return film?.seconds > 0 ? [{ kind: "played", url: page.url, save: nameOf({ kind: "parts" }, page)}] : [];
+    // A post says itself what it is. The one that is seen now stays with its row, as
+    // the page may go on to the next one while people read.
+    if (film?.sure && film.name) {
+      const { all = [], ...one } = film;
+      const rows = [{ kind: "post", url: one.src || page.url, save: one.name, film: one }];
+      if (all.length > 1) rows.push({ kind: "posts", url: page.url, save: chrome.i18n.getMessage("post_all", [String(all.length)]), film: { all } });
+      return rows;
+    }
     const all = shown(media.get(m.tab) ?? []);
     // The list of the page knows more than the parts that were seen.
     const some = film?.manifest ? all.filter((v) => v.kind === "stream" || v.kind === "file") : all;
@@ -867,6 +890,11 @@ const jobs = {
   },
   async video(m) {
     if (m.kind === "played") return chrome.tabs.sendMessage(m.tab, { do: "keep", size: m.size });
+    if (m.kind === "posts") return grabAll(m.film.all, await chrome.tabs.get(m.tab));
+    if (m.kind === "post") {
+      const film = m.src ? { ...m.film, src: m.src, manifest: undefined } : { ...m.film, quality: m.quality };
+      return grab(exactly(film, 0), await chrome.tabs.get(m.tab), film);
+    }
     await recalled;
     const one = shown(media.get(m.tab) ?? []).find((v) => v.url === m.url && v.kind === m.kind);
     const film = (await filmOf(m.tab)) ?? {};
@@ -876,6 +904,8 @@ const jobs = {
   },
   /** What there is to choose, before it starts. */
   async sizes(m) {
+    if (m.kind === "posts") return [];
+    if (m.kind === "post") return m.film.manifest ? sizesOf(null, await chrome.tabs.get(m.tab), m.film) : (m.film.sizes ?? []);
     await recalled;
     const film = (await filmOf(m.tab)) ?? {};
     if (m.kind === "played" || (m.kind === "file" && film.sizes?.some((s) => s.src === m.url))) return film.sizes ?? [];
@@ -913,7 +943,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
     const way = ways[m.do];
-    if (!way && !["has", "grab", "keep", "sizes"].includes(m.do)) return;
+    if (!way && !["has", "grab", "all", "keep", "sizes"].includes(m.do)) return;
     (way ? onWay(way, m, from) : fromPage(m, from)).then(reply, () => reply(null));
     return true;
   }
@@ -927,7 +957,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.8";
+const VERSION = "0.9.9";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

@@ -361,5 +361,23 @@
   },
   "size_rare": {
     "message": "not for every player"
+  },
+  "post_many": {
+    "message": "This post has several"
+  },
+  "post_one": {
+    "message": "This one ($1 of $2)"
+  },
+  "post_all": {
+    "message": "All $1"
+  },
+  "post_added": {
+    "message": "Added to Thrust: $1"
+  },
+  "post_there": {
+    "message": "Thrust has them already"
+  },
+  "post_now": {
+    "message": "What you see now"
   }
 }

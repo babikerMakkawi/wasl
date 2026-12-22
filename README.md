@@ -71,6 +71,11 @@ picture and sound among the files its player has loaded, and joins them. If the
 best quality is in a format that many computers cannot play, it takes the one that
 plays everywhere; the other can be chosen by hand.
 
+**Posts on TikTok and Instagram**: the button always means the video that you see, not the next one
+in the feed. It is there on the pictures of posts, too, and gives you the largest one the page has. If a post has several,
+choose "This one" or "All"; they get the name of the person and the first words of the post. Download
+only what you may keep.
+
 ### Watching while it downloads
 
 Films and songs have a "Play" button, also while they download. What you watch is

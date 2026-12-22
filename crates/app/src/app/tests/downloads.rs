@@ -400,6 +400,18 @@ fn many_links_from_a_page() {
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].session.headers.len(), 1);
     assert!(all[2].torrent.is_some());
+    // The videos and pictures of a post: with names, and a film without a link.
+    let post = r##"{"do":"add_many","items":[
+        {"url":"https://a.com/p.jpg","name":"nasa - Two stars (1).jpg"},
+        {"url":"https://a.com/p/1#film-22","name":"nasa - Two stars (2)","manifest":"<MPD/>","files":["https://b.com/v.mp4"],"seconds":9.5}]}"##;
+    let (reply, mut answer) = Reply::new();
+    d.say(Msg::Bridge(serde_json::from_str(post).unwrap(), reply));
+    assert_eq!(answer.try_recv(), Ok(Answer::Added { count: 2 }));
+    let [picture, film] = &d.app.list.items[3..] else {
+        panic!()
+    };
+    assert_eq!(picture.title.as_deref(), Some("nasa - Two stars (1).jpg"));
+    assert!(picture.film.is_none() && film.film.as_ref().is_some_and(|f| f.seconds == 9.5));
     // The browser's side writes it like this.
     let ask = r#"{"do":"add_many","items":[{"url":"https://a.com/1","referrer":"","user_agent":"","cookies":""}]}"#;
     assert!(matches!(serde_json::from_str(ask), Ok(Ask::AddMany { .. })));
