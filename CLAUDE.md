@@ -111,6 +111,11 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   guess between neighbours: the wrong film is worse than none. Test page: `/feed` in `tricks/serve.mjs`.
 - `extension/src/gallery.js` is the panel with all videos and pictures of a page; `gather` in `player.js` fills it, `belong` in
   `posts.js` keeps strangers out. The page is scrolled only on a press. Test page: `/@maker` in `tricks/serve.mjs`.
+- `extension/src/playlist.js` reads playlists of `PLAYED` sites and knows the queue (no browser calls, tested with
+  Node); `playlist-page.js` puts the sign on the page, gives `gallery.js` the videos and has `player.js` keep one after
+  the other. The queue is in `chrome.storage.local`. Test page: `/playlist?list=PLsea` on `played.localhost`.
+- Things chosen together come with `Offer::folder`: `app/browser.rs` puts them into one folder and numbers them
+  there; playlists bring their own numbers, the places in the list.
 - `extension/src/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
   When in doubt they stay: a lost sign-in is worse than a kept ad cookie.
 - `extension/src/way.js` knows the way through pages that make people wait ("Jump to
@@ -210,6 +215,7 @@ thrust-gui --play <link>                    # play it as soon as possible
 - A change must work in all four templates, light and dark, both languages:
   `every_template_shows_everything` checks that. For pictures with the dots:
   `THRUST_PICTURES=<folder> ICED_TEST_BACKEND=wgpu cargo test -p thrust-gui`.
+- Tests are silent, too: the test films have a tone (`--mute-audio` in `drive.mjs`).
 - No sounds, and no windows beside the main one except the two in `small.rs` and the film in
   `float.rs`. Never more than one of each, and those in `small.rs` can be switched off. Nothing starts
   without the person asking for it; a click on a file in the browser is asking.

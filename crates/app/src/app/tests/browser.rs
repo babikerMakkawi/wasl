@@ -189,6 +189,47 @@ fn a_film_without_a_link() {
     });
 }
 
+/// Many films of one list: nobody is asked about each, and no window opens for them.
+#[test]
+fn films_of_a_playlist() {
+    both(|mut d, t| {
+        d.app.settings.ask = store::AskFirst::Always;
+        d.app.settings.sort = true;
+        let film = |n: u32, folder: &str| bridge::Offer {
+            film: thrust::film::parts::Given {
+                seconds: 3.3,
+                kept: Some(thrust::film::kept::Kept {
+                    id: format!("list{n}"),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            name: format!("00{n} - The sea 1/2"),
+            folder: folder.into(),
+            ..offer(&format!("https://www.example.com/watch?v={n}#film-3300"))
+        };
+        let out = d.app.settings.dir.clone();
+        for (n, folder) in [(1, "Sea: all / parts"), (2, "..\\..\\x")] {
+            let (reply, mut answer) = Reply::new();
+            d.say(Msg::Bridge(Ask::Add(film(n, folder)), reply));
+            assert_eq!(answer.try_recv().unwrap(), Answer::Accepted);
+            let i = d.app.list.items.last().unwrap();
+            assert_eq!(i.dir.parent(), Some(out.as_path()), "{:?}", i.dir);
+            assert!(i.exact && !i.asking);
+            assert_eq!(i.title.as_deref(), Some(&*format!("00{n} - The sea 1-2")));
+            assert!(!d.asks() && d.app.small.mini.id.is_none());
+        }
+        // A link to such a list goes to the browser, as only the page knows what is in it.
+        let before = d.app.list.items.len();
+        d.say(Msg::Pasted {
+            text: Some("https://www.youtube.com/playlist?list=PL12345".into()),
+            in_box: true,
+        });
+        assert_eq!(d.app.list.items.len(), before);
+        assert!(d.shows(t.list_opened));
+    });
+}
+
 /// A film that was kept while it played. Where its pieces lie is Thrust's business,
 /// and they go away together with it.
 #[test]

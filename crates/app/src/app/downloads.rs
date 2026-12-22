@@ -71,6 +71,17 @@ impl App {
         if links.is_empty() {
             return self.say(t.not_a_link);
         }
+        // Only the site's own page knows what is in such a list; our extension shows it there.
+        if let [link] = links
+            && let Some(page) = list::playlist_page(link)
+        {
+            self.offer.retain(|o| o != link);
+            return self.say(if system::browse(&page) {
+                t.list_opened
+            } else {
+                t.no_browser
+            });
+        }
         let n = links
             .iter()
             .filter(|l| self.list.add(l, &self.settings.dir).is_some())

@@ -418,5 +418,50 @@
   },
   "gallery_none": {
     "message": "Nothing here yet. Try \"Load more of the page\"."
+  },
+  "list_button": {
+    "message": "Videos of this playlist"
+  },
+  "list_whole": {
+    "message": "Whole playlist…"
+  },
+  "list_found": {
+    "message": "Playlist: $1 videos"
+  },
+  "list_choose": {
+    "message": "Choose"
+  },
+  "list_on": {
+    "message": "Go on"
+  },
+  "list_rest": {
+    "message": "Playlist: $1 still to save"
+  },
+  "list_off": {
+    "message": "not available"
+  },
+  "list_had": {
+    "message": "saved"
+  },
+  "list_size": {
+    "message": "Up to $1p"
+  },
+  "list_paused": {
+    "message": "Paused, $1 still to save. This list remembers it."
+  },
+  "list_stuck": {
+    "message": "The site has stopped three in a row. Go on later."
+  },
+  "list_done": {
+    "message": "Playlist saved: $1"
+  },
+  "list_done_but": {
+    "message": "Saved: $1, not possible: $2"
+  },
+  "list_busy": {
+    "message": "Another playlist is being saved in a tab of this site"
+  },
+  "list_find": {
+    "message": "Search the titles"
   }
 }

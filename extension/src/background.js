@@ -1,6 +1,7 @@
 import { PLAYED, add, asker, judge, playsOnly, meant, nameOf, shown } from "./media.js";
 import { ADDRESSES, linksIn, packageOf } from "./cnl.js";
 import { siteOf, sort } from "./finder.js";
+import "./playlist.js";
 import { DEFAULTS, batches, cookieHeader, handOver, isWanted, linksOf, shieldFor, staysHere } from "./rules.js";
 import { doomed, keyOf, keySet, mark, removal, wouldBeSent } from "./trace.js";
 import { makesWait, nextStep, quiet } from "./way.js";
@@ -288,11 +289,17 @@ async function describe(m, tab, film) {
 const exactly = (film, frame) => (film.manifest || !/^https?:/.test(film.src ?? "") ? null : meant([], film.src, frame));
 /** All videos and pictures of a post. They wait in the list, like links of a page. */
 /** `few`: what cannot be had is left out; a post comes whole or not at all. */
-async function grabAll(films, tab, from, few = false) {
+/** Several go into one folder, named like the page or the post; Thrust numbers them there. */
+async function grabAll(films, tab, from, few = false, now = 0) {
   const some = (Array.isArray(films) ? films : []).slice(0, 100);
   const all = await Promise.all(some.map((f) => describe(withAsker(exactly(f, 0), from), tab, f)));
   const offers = few ? all.filter(Boolean) : all;
   if (!offers.length || offers.includes(null)) return { say: "video_failed" };
+  if (now || offers.length > 1) {
+    const page = nameOf({ kind: "parts" }, { title: tab.title, url: tab.url, now: now || undefined });
+    const name = (!now && some[0].name?.replace(/ \(\d+\)(\.\w+)?$/, "")) || page;
+    for (const o of offers) o.folder = name;
+  }
   const a = await sendOffers(offers).catch(() => null);
   if (!a) return { say: "video_missing" };
   return a.added ? { say: "post_added", n: a.added } : { say: "post_there" };
@@ -320,14 +327,15 @@ const filmOf = (tab) => chrome.tabs.sendMessage(tab, { do: "film" }).catch(() =>
 /** The button on videos: scripts in every page, unless it is switched off. */
 async function useButton() {
   const there = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
-  const ids = there.filter((i) => ["player", "tap", "keep", "keep-page"].includes(i));
+  const ids = there.filter((i) => ["player", "player-list", "tap", "keep", "keep-page"].includes(i));
   if (ids.length) await chrome.scripting.unregisterContentScripts({ ids });
   if (!(await settings()).button) return;
   const played = PLAYED.flatMap((h) => [`*://${h}/*`, `*://*.${h}/*`]);
   const always = { allFrames: true, runAt: "document_start" };
   const everywhere = { ...always, matches: ["http://*/*", "https://*/*"] };
   await chrome.scripting.registerContentScripts([
-    { ...everywhere, id: "player", js: ["lists.js", "posts.js", "player.js"] },
+    { ...everywhere, id: "player", js: ["lists.js", "posts.js", "player.js"], excludeMatches: played },
+    { ...always, matches: played, id: "player-list", js: ["lists.js", "posts.js", "playlist.js", "player.js", "playlist-page.js"] },
     { ...everywhere, id: "tap", js: ["tap.js"], world: "MAIN", excludeMatches: played },
     { ...always, matches: played, id: "keep", js: ["keep.js"], world: "MAIN" },
     { ...always, matches: played, id: "keep-page", js: ["keep-page.js"] },
@@ -729,7 +737,7 @@ async function orderKeep(m, from) {
   if (!(m.seconds > 0)) return { say: "video_live_stream" };
   if (!(await jobs.hello())) return { say: "video_missing" };
   // For this tab: the page opens once more in a frame of it, or in its own place.
-  const order = { page: String(m.page), title: String(m.title ?? ""), at: Date.now() };
+  const order = { page: String(m.page), title: String(m.title ?? ""), name: String(m.name ?? ""), folder: String(m.folder ?? ""), at: Date.now() };
   await chrome.storage.session.set({ [`keep-${from.tab.id}`]: order });
   return { say: "keep_start" };
 }
@@ -739,6 +747,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "keep" || !port.sender.tab) return;
   const { tab, url } = port.sender;
   let title = "";
+  let one = null; // its name and folder, if it belongs to a playlist
   const id = crypto.randomUUID();
   const early = [];
   const expected = []; // what to do with the next answers of Thrust, in their order
@@ -786,7 +795,8 @@ chrome.runtime.onConnect.addListener((port) => {
           url: place.href,
           referrer: url,
           user_agent: navigator.userAgent,
-          name: nameOf({ kind: "parts" }, page),
+          name: one?.name || nameOf({ kind: "parts" }, page),
+          folder: one?.folder,
           seconds,
           kept,
         }).catch(() => null);
@@ -803,6 +813,7 @@ chrome.runtime.onConnect.addListener((port) => {
     await chrome.storage.session.remove(k);
     if (!order || order.page !== url.split("#")[0] || Date.now() - order.at > 60_000) return port.disconnect();
     title = order.title;
+    if (order.folder) one = order;
     keeping++;
     host = chrome.runtime.connectNative(HOST);
     host.onMessage.addListener((a) => expected.shift()?.(a));
@@ -817,9 +828,9 @@ chrome.runtime.onConnect.addListener((port) => {
 async function fromPage(m, from) {
   await recalled;
   // The frame counts, not the tab: such players also sit inside other pages.
-  if (playsOnly(from.url ?? "")) return m.do === "has" ? "played" : m.do === "keep" ? orderKeep(m, from) : null;
+  if (playsOnly(from.url ?? "")) return m.do === "has" ? "played" : m.do === "keep" ? orderKeep(m, from) : m.do === "gallery" ? jobs.gallery({ tab: from.tab.id }) : null;
   const list = media.get(from.tab.id) ?? [];
-  if (m.do === "all") return grabAll(m.all, from.tab, from.origin, m.some === true);
+  if (m.do === "all") return grabAll(m.all, from.tab, from.origin, m.some === true, Number(m.folder) || 0);
   if (m.do === "loaded") {
     const page = { title: from.tab.title, url: from.tab.url };
     const some = shown(list).filter((v) => (v.kind === "stream" || v.kind === "file") && !v.type.startsWith("audio/"));
@@ -922,7 +933,17 @@ const jobs = {
   /** All videos and pictures of a page, over the page itself. */
   async gallery(m) {
     const target = { tabId: m.tab };
-    if (playsOnly((await chrome.tabs.get(m.tab)).url)) return false;
+    const { url } = await chrome.tabs.get(m.tab);
+    if (playsOnly(url)) {
+      const list = globalThis.thrustPlaylist.idOf(url);
+      if (!list || !(await settings()).button) return false;
+      const page = `${new URL(url).origin}/playlist?list=${list}#thrust-list`;
+      const [ready] = await chrome.scripting.executeScript({ target, func: () => !!globalThis.thrustPage?.list?.id() });
+      // From the video on to its list, in a tab of its own: that one stays as it is.
+      if (ready?.result) await chrome.scripting.executeScript({ target, files: ["gallery.js"] });
+      else await chrome.tabs.create({ url: page });
+      return true;
+    }
     const [there] = await chrome.scripting.executeScript({ target, func: () => !!globalThis.thrustPage });
     // The button is switched off, or the page was open before we came.
     if (!there?.result) await chrome.scripting.executeScript({ target, files: ["lists.js", "posts.js", "player.js"] });
@@ -960,7 +981,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
     if (m.do === "wanted") wanted.set(from.tab.id, { url: String(m.url), at: Date.now() });
     if (m.do === "popup") caught(from.tab.id);
     const way = ways[m.do];
-    if (!way && !["has", "grab", "all", "loaded", "keep", "sizes"].includes(m.do)) return;
+    if (!way && !["has", "grab", "all", "loaded", "keep", "sizes", "gallery"].includes(m.do)) return;
     (way ? onWay(way, m, from) : fromPage(m, from)).then(reply, () => reply(null));
     return true;
   }
@@ -974,7 +995,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.10";
+const VERSION = "0.9.11";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

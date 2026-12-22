@@ -693,6 +693,23 @@ browser first (18 December 2026, signed out).
   without a person no grid at all; in a normal browser its answers (16 posts for each scroll, also with several pictures) have the
   shape of the tests. Wikipedia: pictures come as the page is scrolled. Not tried: anything behind a sign-in.
 
+## Thirty-third round: playlists, and one folder for what belongs together
+- **Use cases** were talked through with ChatGPT. Taken: courses (order and numbers), music (one size for
+  all), long lists (search in the titles, Shift for a range, "all" goes on to the end of the list), lists that grow ("saved" marks), breaks
+  ("Go on"), private lists (the browser's own sign-in), videos that are gone or live (marked, numbers stay), and one that is in the
+  list twice (saved once). Not taken: several at once, watching lists by itself, endless tries, a sync that deletes.
+- **It stays in the open page of the list**: the videos play one by one in the small unseen frame that single ones use.
+  The person sees the tab, and can stop it there. The queue is written down after each video.
+- Three stops of the site in a row end the queue: it is not asked for all the rest.
+- **A link pasted into Thrust** opens the list in the browser with `#thrust-list`, which makes the panel come by itself. Thrust
+  asks the site for nothing. Mixes ("RD..") have no page and are left alone.
+- **Folders**: `Offer::folder`. For pictures of pages and posts Thrust counts on from the highest number in the folder.
+  Nobody is asked about each, and they are not sorted by kind.
+- A name with "1/2" in it lost everything before the stroke, as names were read like paths. Now it becomes "1-2".
+- **The beep** people heard came from our tests: the test films have a tone, and the unseen browser played it aloud. Muted.
+- **Tried on YouTube, signed out**: the reader finds all 24 videos of a public list with names, lengths and places. Saving there was only
+  tried with the test site: YouTube stops browsers that a program drives.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

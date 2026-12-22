@@ -412,6 +412,34 @@ fn many_links_from_a_page() {
     };
     assert_eq!(picture.title.as_deref(), Some("nasa - Two stars (1).jpg"));
     assert!(picture.film.is_none() && film.film.as_ref().is_some_and(|f| f.seconds == 9.5));
+    // Chosen together: one folder, numbered in the order of the page, and the next ones go on.
+    let dir = d.app.settings.dir.join("Sea_ all");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("004 - before.jpg"), b"x").unwrap();
+    let mut together = |d: &mut Desk, links: &[&str]| {
+        let items = links.iter().map(|l| bridge::Offer {
+            folder: "Sea: all".into(),
+            name: "wave.jpg".into(),
+            ..offer(l)
+        });
+        let items = items.collect();
+        d.say(Msg::Bridge(Ask::AddMany { items }, Reply::new().0));
+        let last = d.app.list.items.last().unwrap();
+        assert!(last.dir == dir && last.exact, "{:?}", last.dir);
+        last.title.clone().unwrap()
+    };
+    let first = [
+        "https://a.com/w1",
+        "https://a.com/1.zip",
+        "https://a.com/w2",
+    ];
+    assert_eq!(
+        together(&mut d, &first),
+        "006 - wave.jpg",
+        "one was there already"
+    );
+    assert_eq!(together(&mut d, &["https://a.com/w3"]), "007 - wave.jpg");
+    std::fs::remove_dir_all(&dir).unwrap();
     // The browser's side writes it like this.
     let ask = r#"{"do":"add_many","items":[{"url":"https://a.com/1","referrer":"","user_agent":"","cookies":""}]}"#;
     assert!(matches!(serde_json::from_str(ask), Ok(Ask::AddMany { .. })));

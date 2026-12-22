@@ -3,8 +3,8 @@
 //   node extension/tricks/chrome.mjs [folder for pictures]
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nap, start, until } from "./drive.mjs";
 import { serve, truth } from "./serve.mjs";
@@ -330,6 +330,43 @@ try {
     await t.close();
   });
 
+  // ---- playlists of sites whose videos come only into their player
+  const listAt = `http://played.localhost:${web.port}/playlist?list=PLsea`;
+  /** The small sign in the corner; its box is closed, so only where it is can be seen. */
+  const chip = (t) => t.run("(() => { const e = [...document.documentElement.children].find((e) => e.style.zIndex === '2147483646'); const r = e?.getBoundingClientRect(); return r?.width ? [r.x, r.y + r.height / 2, r.width] : null; })()");
+  const pressed = async (t, tab, words) => {
+    const { at } = await inGallery(tab, words);
+    assert.ok(at, words);
+    await t.click(...at);
+    await nap(250);
+  };
+  await test("a playlist is noticed, and all of it can be chosen", async () => {
+    const t = await Tab.at(listAt);
+    const tab = await tabOf(listAt);
+    assert.ok(await until("the sign", () => chip(t)));
+    await t.picture("list-sign");
+    assert.equal(await ask({ do: "gallery", tab }), true);
+    const now = () => inGallery(tab);
+    await until("the videos", async () => (await now()).tiles.length);
+    assert.deepEqual((await now()).tiles, ["Video The first wave", "Video [Deleted video]", "Video Behind glass", "Video الموجة الثانية: 1/2"]);
+    // All means all, and not only what the page has shown until now.
+    await pressed(t, tab, "Tick all videos");
+    await until("the rest of the list", async () => (await now()).words.includes("Download (4)"), 30_000);
+    assert.equal((await now()).tiles.filter((x) => x.startsWith("+")).length, 4, "what is gone cannot be ticked");
+    await until("the end", async () => (await now()).words.some((w) => w.startsWith("Load more")), 30_000);
+    await t.picture("list-panel");
+    await t.close();
+    // From a video that plays in such a list, and from Thrust itself.
+    const film = listAt.replace("playlist?", "watch?v=a&");
+    const one = await Tab.at(film);
+    assert.equal(await ask({ do: "gallery", tab: await tabOf(film) }), true);
+    const other = await until("the list in a tab of its own", async () => (await targets()).find((x) => x.type === "page" && x.url === listAt));
+    const opened = await tabOf(listAt);
+    await until("its videos, by themselves", async () => (await inGallery(opened)).tiles.length === 4);
+    await send("Target.closeTarget", { targetId: other.targetId });
+    await one.close();
+  });
+
   // ---- pages that make people wait
   const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
   const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
@@ -590,9 +627,15 @@ try {
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: files });
     const inChrome = (url) =>
       popup.run(`chrome.downloads.search({}).then((a) => a.find((d) => d.url === ${JSON.stringify(url)}) ?? null)`);
+    /** They lie in the real Downloads folder; their own folder goes when it is empty. */
+    const gone = (i) => {
+      rmSync(i.path);
+      const dir = dirname(i.path);
+      if (basename(dir) === basename(i.dir) && i.exact && !readdirSync(dir).length) rmdirSync(dir);
+    };
     const inThrust = (url, name = "") => {
       const f = join(profile, "thrust", "state.json");
-      return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path && i.name.startsWith(name));
+      return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path && i.name.includes(name));
     };
     await test("a click on a file goes to Thrust by itself", async () => {
       const url = `http://127.0.0.1:${web.port}/slow/holiday.zip`;
@@ -682,9 +725,10 @@ try {
       const urls = ["pic-1_n.png?stp=dst-png_e35", "clip-3.mp4", "pic-3_n.png?stp=dst-png_e35"].map(file);
       const three = [];
       for (const u of urls) three.push(await until(u, async () => done(u), 30_000));
-      three.forEach((i, n) => assert.match(i.name, new RegExp(`^sky - Three things \\(${n + 1}\\)( \\(\\d+\\))?\\.${n === 1 ? "mp4" : "png"}$`)));
+      three.forEach((i, n) => assert.match(i.name, new RegExp(`^00${n + 1} - sky - Three things \\(${n + 1}\\)( \\(\\d+\\))?\\.${n === 1 ? "mp4" : "png"}$`)));
       await t.picture("post-saved");
-      for (const i of [clip, ...three]) rmSync(i.path);
+      assert.ok(three.every((i) => basename(i.dir) === "sky - Three things"), "together in one folder");
+      for (const i of [clip, ...three]) gone(i);
       await t.close();
     });
     await test("what was ticked in the gallery is saved", async () => {
@@ -696,9 +740,9 @@ try {
       await until("it says so", async () => (await inGallery(tab)).note === "Added to Thrust: 3");
       // Only browsers know films.localhost, so the last one cannot arrive here.
       for (const u of urls.slice(0, 2)) {
-        const i = await until(u, async () => inThrust(u, "maker")?.status === "Finished" && inThrust(u, "maker"), 30_000);
-        assert.match(i.name, /^maker - Three things \(\d\)( \(\d+\))?\.png$/);
-        rmSync(i.path);
+        const i = await until(u, async () => inThrust(u, " - maker")?.status === "Finished" && inThrust(u, " - maker"), 30_000);
+        assert.match(i.name, new RegExp(`^00${urls.indexOf(u) + 1} - maker - Three things \\(\\d\\)\\.png$`));
+        gone(i);
       }
       assert.ok(!inThrust(`http://127.0.0.1:${web.port}/posts/clip-1.mp4`), "no video was ticked");
       await t.picture("gallery-saved");
@@ -780,6 +824,46 @@ try {
       await nap(3500);
       assert.deepEqual(readdirSync(join(profile, "thrust", "kept")), [], "what is protected is not kept");
       await locked.close();
+    });
+    await test("a playlist is saved one after the other, and goes on after a break", async () => {
+      const lists = () => popup.run("chrome.storage.local.get('lists').then((s) => s.lists?.PLsea)");
+      const saved = () => JSON.parse(readFileSync(join(profile, "thrust", "state.json"))).list.items.filter((i) => i.dir.endsWith("Sea_ a list") || i.dir.endsWith("Sea a list"));
+      let t = await Tab.at(listAt);
+      let tab = await tabOf(listAt);
+      await ask({ do: "gallery", tab });
+      await until("the videos", async () => (await inGallery(tab)).tiles.length);
+      await pressed(t, tab, "Tick all videos");
+      const go = "Download (4)";
+      await until("all of them", async () => { const { words } = await inGallery(tab); return words.includes(go) && words.some((w) => w.startsWith("Load more")); }, 30_000);
+      await pressed(t, tab, go);
+      await until("the first one", async () => (await lists())?.done.a, 40_000);
+      await nap(700);
+      await t.picture("list-saving");
+      await t.close(); // in the middle of the next one
+      const rest = await lists();
+      assert.deepEqual([rest.title, rest.size, rest.of], ["Sea: a list", "hd1080", 4]);
+      assert.ok(rest.todo.length >= 2, "nothing is forgotten");
+      t = await Tab.at(listAt);
+      tab = await tabOf(listAt);
+      const [x, y, wide] = await until("the sign", () => chip(t));
+      await nap(300);
+      await t.picture("list-rest");
+      // "Go on" stands before the last two buttons.
+      for (const part of [0.5, 0.56, 0.62]) if (await chip(t)) await t.click(x + wide * part, y), await nap(300);
+      await until("the end of the list", async () => (await lists()).todo.length === 0, 90_000);
+      const { done, failed } = await lists();
+      assert.deepEqual([Object.keys(done).sort(), failed.map((v) => v.id)], [["a", "b", "c"], ["locked"]]);
+      await t.picture("list-done");
+      const items = await until("the files", async () => { const all = saved(); return all.length === 3 && all.every((i) => i.status === "Finished") && all; }, 30_000);
+      assert.deepEqual(items.map((i) => i.name.slice(0, 12)).sort(), ["001 - The fi", "005 - الموجة", "006 - The th"]);
+      // What is there already is marked, and "all" leaves it out.
+      await ask({ do: "gallery", tab });
+      await until("the videos", async () => (await inGallery(tab)).tiles.length);
+      await pressed(t, tab, "Tick all videos");
+      await until("only what is new", async () => (await inGallery(tab)).words.includes("Download (1)"));
+      await t.picture("list-again");
+      await t.close();
+      for (const i of items) gone(i);
     });
     await test("a page that cannot be opened twice says so, and goes on in its own place", async () => {
       const page = `http://played.localhost:${web.port}/alone`;

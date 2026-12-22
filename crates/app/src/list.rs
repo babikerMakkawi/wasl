@@ -1096,6 +1096,24 @@ fn as_link(w: &str) -> Option<String> {
     (matches!(u.scheme(), "http" | "https") && u.host_str().is_some()).then(|| w.to_string())
 }
 
+/// The page of a playlist whose videos have no files, with the word for our extension to
+/// show it. Mixes ("RD..") are made up while they play and have no such page.
+pub fn playlist_page(link: &str) -> Option<String> {
+    let u = url::Url::parse(link).ok()?;
+    let host = u.host_str()?;
+    let known = ["youtube.com", "youtu.be"];
+    if !known.iter().any(|k| {
+        host.strip_suffix(k)
+            .is_some_and(|r| r.is_empty() || r.ends_with('.'))
+    }) {
+        return None;
+    }
+    let (_, id) = u.query_pairs().find(|(k, _)| k == "list")?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    (id.len() >= 2 && id.len() < 100 && id.chars().all(plain) && !id.starts_with("RD"))
+        .then(|| format!("https://www.youtube.com/playlist?list={id}#thrust-list"))
+}
+
 /// What somebody typed in the box; "example.com/a.zip" is fine too.
 pub fn typed_links(text: &str) -> Vec<String> {
     let l = links_in(text);
@@ -1188,6 +1206,28 @@ mod tests {
             "ملف.zip"
         );
         assert_eq!(name_of("https://a.com/"), "a.com");
+    }
+
+    #[test]
+    fn links_to_playlists() {
+        let page = "https://www.youtube.com/playlist?list=PL2a_Z-9#thrust-list";
+        for l in [
+            "https://www.youtube.com/playlist?list=PL2a_Z-9",
+            "https://m.youtube.com/watch?v=abc&list=PL2a_Z-9&index=4",
+            "https://youtu.be/abc?si=1&list=PL2a_Z-9",
+        ] {
+            assert_eq!(playlist_page(l).as_deref(), Some(page), "{l}");
+        }
+        for l in [
+            "https://www.youtube.com/watch?v=abc",
+            "https://www.youtube.com/watch?v=abc&list=RDabc",
+            "https://notyoutube.com/playlist?list=PL2a",
+            "https://youtube.com.evil.example/playlist?list=PL2a",
+            "https://www.youtube.com/playlist?list=PL%22%3E%26x",
+            "https://example.com/a.zip?list=PL2a",
+        ] {
+            assert_eq!(playlist_page(l), None, "{l}");
+        }
     }
 
     #[test]

@@ -65,6 +65,17 @@ shows how far it is. Leave the tab open until then. Nothing is recorded from the
 is what the site sent. YouTube's terms allow saving only with permission; whether
 you have it is up to you.
 
+**Playlists** there: open the page of the list, or paste its link into Thrust, which opens
+it in your browser. A sign in the corner says how many videos it has. Choose some or all
+of them and one size, and they are saved one after the other into a folder with the name
+of the list, as "001 - Title.mp4". The number is the place in the list. Leave the tab open;
+if it closes, or the computer sleeps, "Go on" continues later. What you have
+is marked, so new videos of the list are easy to add. As each has to
+play, a long list takes its time.
+
+Several pictures or videos that you choose together on any other page also go into one folder,
+numbered in the order of the page.
+
 Facebook, Instagram and others give their videos no link, and send picture and
 sound apart. Thrust reads the list that the open page carries, or finds the right
 picture and sound among the files its player has loaded, and joins them. If the

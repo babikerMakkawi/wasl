@@ -217,14 +217,29 @@
   const choices = (v) => [sizes, () => beside(v)].map((f) => f()).find((all) => all.length > 1) ?? [];
 
   let frame = null; // where it is kept, out of sight
+  let turn = null; // while it is one of a playlist: { words, stop, done }
   /** `front`: in this page itself, which loads again for it. */
-  async function keepIt(v, size, front) {
-    if (frame) return { say: "keep_busy" };
+  function keepIt(v, size, front) {
     const u = new URL(location.href.split("#")[0]);
     if (!front) u.searchParams.delete("t");
-    const page = front ? location.href.split("#")[0] : u.href;
-    const seconds = film(v).seconds;
-    const a = await ask({ do: "keep", page, seconds, title: document.title });
+    return keepPage({ page: u.href, seconds: film(v).seconds, title: document.title, size }, front);
+  }
+  /** One of a playlist, for playlist-page.js. Gives the word it has ended with. */
+  shared.keep = (one, words, stop) =>
+    new Promise((end) => {
+      if (frame || turn) return end("keep_busy");
+      const done = (key) => {
+        turn = null;
+        end(key);
+      };
+      turn = { words, stop, done };
+      keepPage(one, false).then((a) => a?.say !== "keep_start" && done(a?.say ?? "video_missing"));
+    });
+  shared.news = (m) => news(m);
+  async function keepPage(one, front) {
+    if (frame || (turn && !one.folder)) return { say: "keep_busy" };
+    const { page, seconds, size } = one;
+    const a = await ask({ do: "keep", ...one });
     if (a?.say !== "keep_start") return a;
     sessionStorage.setItem("thrust-keep", JSON.stringify({ page, seconds, size, frame: !front, at: Date.now() }));
     if (front) {
@@ -248,7 +263,8 @@
       if (frame !== mine) return;
       close();
       sessionStorage.removeItem("thrust-keep");
-      news({ key: "keep_front", end: true, again: () => keepIt(v, size, true) });
+      if (turn) return turn.done("keep_front");
+      news({ key: "keep_front", end: true, again: () => keepPage(one, true) });
     };
     frame.addEventListener("load", () => frame === mine && !mine.contentDocument && refused());
     const watch = setInterval(() => {
@@ -261,12 +277,16 @@
   function close() {
     const old = frame;
     frame = null;
-    setTimeout(() => old?.remove(), 500); // it gives the sound back first
+    // It gives the sound back first. In a playlist the next one is about to come, and
+    // clocks are slow in a tab that nobody looks at.
+    if (turn) queueMicrotask(() => old?.remove());
+    else setTimeout(() => old?.remove(), 500);
   }
 
   // A small sign in the corner: how far it is.
   let sign, ring, words2, stop2;
-  function news({ key, n, end, again }) {
+  /** `again`: what else can be done, `label`: its name. */
+  function news({ key, n, end, again, label, args = [n ?? ""] }) {
     if (!sign) {
       sign = document.createElement("div");
       sign.style.cssText = `all:initial;position:fixed;z-index:2147483647;bottom:16px;${rtl ? "right" : "left"}:16px`;
@@ -288,11 +308,12 @@
     }
     if (!sign.isConnected) document.documentElement.append(sign);
     const text = (k, ...a) => chrome.i18n.getMessage(k, a.map(String));
-    words2.textContent = text(key, n ?? "") || text("keep_failed");
+    words2.textContent = [turn?.words, text(key, ...args) || text("keep_failed")].filter(Boolean).join(" · ");
     if (n !== undefined) ring.style.setProperty("--n", n);
     if (key === "video_accepted") ring.style.setProperty("--n", 100);
-    stop2.textContent = text(again ? "keep_again" : end ? "keep_close" : "keep_stop");
+    stop2.textContent = text(again ? (label ?? "keep_again") : end ? "keep_close" : "keep_stop");
     stop2.act = () => {
+      if (!end) turn?.stop();
       if (!end) return frame?.contentDocument?.dispatchEvent(new CustomEvent("thrust-keep-stop"));
       sign.remove();
       again?.();
@@ -304,6 +325,7 @@
     const m = JSON.parse(e.detail);
     if (m.n !== undefined || m.key === "keep_waits") heard = 0;
     if (m.end) close();
+    if (m.end && turn) return turn.done(String(m.key));
     news({ key: String(m.key), n: Number.isFinite(m.n) ? m.n : undefined, end: !!m.end });
   });
 
@@ -410,7 +432,9 @@
         then(s);
       },
     });
-    options(chrome.i18n.getMessage("keep_size"), all.map(row));
+    const list = knows?.yes === "played" && globalThis.thrustPlaylist?.idOf(location.href);
+    const whole = { text: chrome.i18n.getMessage("list_whole"), act: () => open(`/playlist?list=${list}#thrust-list`, "_blank") };
+    options(chrome.i18n.getMessage("keep_size"), [...all.map(row), ...(list ? [whole] : [])]);
   }
   /** A question with a few answers: { text, more, last, act }. */
   function options(question, all) {

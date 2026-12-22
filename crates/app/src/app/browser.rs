@@ -5,10 +5,31 @@ use super::*;
 /// The name the browser would like, made fit for a file.
 fn title_of(name: &str) -> Option<String> {
     let some = !name.trim().is_empty();
-    thrust::filename::sanitize(name).filter(|_| some)
+    // A title, not a path: "Part 1/2" is one name.
+    thrust::filename::sanitize(&name.replace(['/', '\\'], "-")).filter(|_| some)
+}
+
+/// The folder for things that belong together. Short, as names come behind it.
+fn folder_of(name: &str) -> Option<String> {
+    title_of(&name.chars().take(80).collect::<String>())
+}
+
+/// The number that "007 - The sea.jpg" begins with.
+fn number_of(name: &str) -> Option<usize> {
+    let (n, _) = name.split_once(" - ")?;
+    (n.len() >= 3).then(|| n.parse().ok()).flatten()
 }
 
 impl App {
+    /// The next free number in a folder of things that belong together.
+    fn next_number(&self, dir: &std::path::Path) -> usize {
+        let there = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let there = there.filter_map(|f| number_of(&f.file_name().to_string_lossy()));
+        let coming = self.list.items.iter().filter(|i| i.dir == dir);
+        let coming = coming.filter_map(|i| number_of(i.title.as_deref()?));
+        there.chain(coming).max().unwrap_or(0) + 1
+    }
+
     /// A browser offers a download. It starts right away, and the browser hears
     /// "accepted" only when the site really gives us the file.
     pub fn add_from_browser(&mut self, o: bridge::Offer, reply: Reply) -> Task<Msg> {
@@ -34,6 +55,12 @@ impl App {
         }
         // All of it is on this disk, and nowhere else: ours from now on.
         let here = film.kept.is_some();
+        // One name, so it cannot lead out of the folder for downloads.
+        let folder = folder_of(&o.folder).filter(|_| here);
+        let dir = match &folder {
+            Some(f) => self.settings.dir.join(f),
+            None => self.settings.dir.clone(),
+        };
         let (id, new) = match self.list.with_link(link) {
             Some(i) if matches!(i.status, Status::Running | Status::Queued) => {
                 reply.send(Answer::Accepted); // it is already on its way
@@ -43,7 +70,7 @@ impl App {
             }
             // The browser may have what was missing, a sign-in for example.
             Some(i) => (i.id, false),
-            None => match self.list.add(link, &self.settings.dir) {
+            None => match self.list.add(link, &dir) {
                 Some(id) => (id, true),
                 None => return Task::none(),
             },
@@ -56,6 +83,13 @@ impl App {
             if !film.is_empty() {
                 i.film = Some(film);
             }
+            // The kind of a file does not move it out of the folder of its list.
+            i.exact |= folder.is_some();
+        }
+        if folder.is_some() {
+            reply.send(Answer::Accepted);
+            self.list.start_now(id);
+            return self.changed();
         }
         if new && self.asks_for(true) {
             self.ask_about(id);
@@ -82,16 +116,30 @@ impl App {
             return Task::none();
         }
         let mut count = 0;
+        let mut numbers = std::collections::HashMap::new();
         for o in all {
             let links = list::only_links(&o.url);
+            // Several that were chosen together: one folder, in the order of the page.
+            let folder = folder_of(&o.folder).map(|f| self.settings.dir.join(f));
+            let dir = folder.clone().unwrap_or_else(|| self.settings.dir.clone());
             if let [link] = links.as_slice()
-                && let Some(id) = self.list.add(link, &self.settings.dir)
+                && let Some(id) = self.list.add(link, &dir)
             {
                 count += 1;
+                let number = folder.map(|f| {
+                    let next = numbers.entry(f).or_insert_with_key(|f| self.next_number(f));
+                    *next += 1;
+                    *next - 1
+                });
                 let quality = self.settings.quality;
                 if let Some(i) = self.list.get_mut(id) {
                     i.session = o.session();
                     i.title = title_of(&o.name);
+                    if let Some(n) = number {
+                        let name = i.title.take().unwrap_or_else(|| i.name.clone());
+                        i.title = Some(format!("{n:03} - {name}"));
+                        i.exact = true;
+                    }
                     // The videos of a post have no links of their own. What was kept
                     // while it played never comes this way.
                     if !o.film.is_empty() && o.film.kept.is_none() {

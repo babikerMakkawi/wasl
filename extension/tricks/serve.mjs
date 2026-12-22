@@ -362,6 +362,23 @@ const played = (port, path) =>
     </script>`,
   );
 
+/** A list of them. The rest comes when somebody scrolls; one is gone, one is in it twice. */
+const playlist = () =>
+  page(
+    "Sea: a list",
+    `<h1>Sea: a list</h1><a href="/watch?v=a&list=PLsea">Play all</a><main></main>
+    <style>main div { display: flex; gap: 20px; height: 150px; margin: 12px; } main i { width: 240px; background: #357; }</style>
+    <script>
+      const rows = [["a", "The first wave", "0:03"], ["gone", "[Deleted video]", ""], ["locked", "Behind glass", "0:03"], ["a", "The first wave", "0:03"], ["b", "الموجة الثانية: 1/2", "0:03"], ["c", "The third wave", "0:03"]];
+      const add = (from, to) => rows.slice(from, to).forEach(([v, name, long], i) => {
+        const to = "/watch?v=" + v + "&list=PLsea&index=" + (from + i + 1);
+        document.querySelector("main").insertAdjacentHTML("beforeend", '<div><a href="' + to + '"><i></i>' + (long && "<span>" + long + "</span>") + '</a><h3><a href="' + to + '">' + name + "</a></h3></div>");
+      });
+      add(0, 5);
+      addEventListener("scroll", () => setTimeout(() => document.querySelectorAll("main div").length < 6 && add(5, 6), 300), { once: true });
+    </script>`,
+  );
+
 // ---- the long way to a file: four sites that each make people wait, in their own way.
 const ADS = (port) => `<div class="banner-ad"><a class="big" href="http://ads.localhost:${port}/offer?id=9">Continue</a>
     <button class="big" onclick="location.href='http://ads.localhost:${port}/offer?id=8'">Get Link</button></div>`;
@@ -514,9 +531,10 @@ function answer(host, path, port, method) {
   if (path === "/w/crumbs" || (host === "goal.localhost" && waits[path]))
     return ok(page("Useful things", waits[path](port)), undefined, { "Set-Cookie": "visit=1; Path=/; Max-Age=999" });
   if (waits[path.split("?")[0]]) return ok(page("Useful things", waits[path.split("?")[0]](port)));
+  if (host === "played.localhost" && path.startsWith("/playlist")) return ok(playlist());
   if (host === "played.localhost")
     // One of them does not let itself be opened inside of a page.
-    return path === "/alone" ? [200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" }, played(port, path)] : ok(played(port, path));
+    return path === "/alone" ? [200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" }, played(port, path)] : ok(played(port, path.includes("v=locked") ? "/locked" : path));
   if (path === "/@maker") return ok(profile(port));
   if (path.startsWith("/profile-data-")) {
     const { clip, later } = posted(port);

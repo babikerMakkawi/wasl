@@ -85,6 +85,10 @@ pub struct Offer {
     /// Not higher than this, if the person has chosen a size.
     #[serde(default)]
     pub quality: Option<u32>,
+    /// One of several that were chosen together: they go into a folder with this name,
+    /// and nobody is asked about each.
+    #[serde(default)]
+    pub folder: String,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -473,7 +477,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 28] = [
+const FILES: [(&str, &[u8]); 30] = [
     (
         "manifest.json",
         include_bytes!("../../../../extension/src/manifest.json"),
@@ -522,6 +526,14 @@ const FILES: [(&str, &[u8]); 28] = [
     (
         "gallery.js",
         include_bytes!("../../../../extension/src/gallery.js"),
+    ),
+    (
+        "playlist.js",
+        include_bytes!("../../../../extension/src/playlist.js"),
+    ),
+    (
+        "playlist-page.js",
+        include_bytes!("../../../../extension/src/playlist-page.js"),
     ),
     (
         "posts.js",
@@ -722,6 +734,7 @@ mod tests {
             name: String::new(),
             film: Default::default(),
             quality: None,
+            folder: String::new(),
             url: "https://a.com/x".into(),
             cookies: "a=1; b=2".into(),
             referrer: "https://a.com/\r\nX-Evil: 1".into(),

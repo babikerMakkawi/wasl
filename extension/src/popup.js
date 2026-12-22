@@ -1,3 +1,5 @@
+import { playsOnly } from "./media.js";
+import "./playlist.js";
 import { DEFAULTS, shieldFor } from "./rules.js";
 
 const t = (k, n = "") => chrome.i18n.getMessage(k, [String(n)]);
@@ -111,6 +113,11 @@ jump.onclick = async () => {
 
 const gallery = document.getElementById("gallery");
 gallery.disabled = !host;
+// Sites whose videos come only into their player: whole playlists, and nothing else.
+if (playsOnly(tab?.url ?? "")) {
+  gallery.textContent = t("list_button");
+  gallery.hidden = !globalThis.thrustPlaylist.idOf(tab.url);
+}
 gallery.onclick = async () => {
   gallery.disabled = true;
   if (await chrome.runtime.sendMessage({ do: "gallery", tab: tab.id }).catch(() => false)) return close();

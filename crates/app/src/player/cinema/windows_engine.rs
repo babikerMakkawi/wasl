@@ -429,6 +429,10 @@ impl Screen {
             let e: IMFMediaEngineEx = make.CreateInstance(0, &a)?.cast()?;
             e.SetPreload(MF_MEDIA_ENGINE_PRELOAD_AUTOMATIC)?;
             e.SetSource(&BSTR::from(url))?;
+            // The test films have a tone, and somebody may sit at this computer.
+            if cfg!(test) {
+                e.SetVolume(0.0)?;
+            }
             e.Play()?;
             Ok((e, card.map(|c| c.1)))
         }

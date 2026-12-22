@@ -418,5 +418,50 @@
   },
   "gallery_none": {
     "message": "لا شيء هنا بعد. جرّب «تحميل المزيد من الصفحة»."
+  },
+  "list_button": {
+    "message": "فيديوهات قائمة التشغيل هذه"
+  },
+  "list_whole": {
+    "message": "القائمة كلها…"
+  },
+  "list_found": {
+    "message": "قائمة تشغيل: $1 فيديو"
+  },
+  "list_choose": {
+    "message": "اختيار"
+  },
+  "list_on": {
+    "message": "متابعة"
+  },
+  "list_rest": {
+    "message": "قائمة التشغيل: بقي $1"
+  },
+  "list_off": {
+    "message": "غير متاح"
+  },
+  "list_had": {
+    "message": "محفوظ"
+  },
+  "list_size": {
+    "message": "حتى $1p"
+  },
+  "list_paused": {
+    "message": "توقف مؤقت، بقي $1. القائمة تتذكر ذلك."
+  },
+  "list_stuck": {
+    "message": "أوقف الموقع ثلاثة فيديوهات متتالية. تابع لاحقًا."
+  },
+  "list_done": {
+    "message": "حُفظت القائمة: $1"
+  },
+  "list_done_but": {
+    "message": "حُفظ $1، وتعذّر $2"
+  },
+  "list_busy": {
+    "message": "تُحفظ قائمة أخرى الآن في تبويب آخر لهذا الموقع"
+  },
+  "list_find": {
+    "message": "ابحث في العناوين"
   }
 }

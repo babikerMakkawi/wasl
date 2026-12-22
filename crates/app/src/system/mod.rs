@@ -351,6 +351,11 @@ pub fn on_screen(x: f32, y: f32) -> bool {
     }
 }
 
+/// A page in the person's browser. Tests open none.
+pub fn browse(url: &str) -> bool {
+    cfg!(test) || open::that_detached(url).is_ok()
+}
+
 /// Windows' own question "How do you want to open this file?"
 pub fn open_with(p: &Path) -> bool {
     #[cfg(windows)]

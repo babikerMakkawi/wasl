@@ -36,6 +36,7 @@ export function start(profile = mkdtempSync(join(tmpdir(), "thrust-chrome-")), m
       "--enable-unsafe-extension-debugging",
       `--user-data-dir=${profile}`,
       "--no-first-run",
+      "--mute-audio", // the test films have a tone, and somebody may sit at this computer
       ...more,
       "--no-default-browser-check",
       "--disable-background-networking",
