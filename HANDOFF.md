@@ -674,7 +674,8 @@ browser first (18 December 2026, signed out).
   and films without a link. They wait in the list; no window asks about each.
 - The button also stays away from what is cut off: in rows to swipe, the next picture lies unseen beside the row.
 - `/feed` in `tricks/serve.mjs` has all this: two clips of one length, an old state of React, and a row to swipe.
-- **Tried on the real sites, without saving**: a TikTok video, and a reel, a picture and a row of pictures on Instagram.
+- **Tried on the real sites, signed out** (public posts of NASA): a TikTok video (720x1280, 36 seconds), and from Instagram a reel
+  (73 seconds), a picture (1440x1440) and a row of two pictures. All five files came whole, the films with sound.
   Not tried: photo posts on TikTok (a puzzle for people came, and that is where we stop; their data was read in a normal
   browser and has the shape of the tests), rows with videos on Instagram, and everything behind a sign-in.
 
