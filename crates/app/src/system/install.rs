@@ -116,12 +116,64 @@ fn install(p: &Place, from: &Path) -> io::Result<()> {
     make_room(p)?;
     let fresh = p.dir.join("Thrust.new.exe");
     std::fs::write(&fresh, &program)?;
+    // Before it takes its place, as nothing runs it yet. Without this it is only larger.
+    let _ = pack(&fresh);
     std::fs::rename(&fresh, p.exe())?;
     forget_old_ones(&p.dir);
     std::fs::create_dir_all(&p.menu)?;
     shortcut(&p.shortcut(), &p.exe())?;
-    list_it(p, program.len()).map_err(io::Error::other)?;
+    list_it(p, on_disk(&p.exe()).unwrap_or(program.len() as u64)).map_err(io::Error::other)?;
     offer_it(p).map_err(io::Error::other)
+}
+
+/// Windows keeps the file compressed and unpacks it while it is read; to everybody it looks
+/// as before. This is what `compact /exe:lzx` does. Whoever opens the file for writing
+/// makes Windows unpack it for good. An error means that it stayed as it was: another file
+/// system than NTFS, or nothing to gain.
+fn pack(file: &Path) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_PROVIDER_COMPRESSION_LZX, WOF_PROVIDER_FILE,
+    };
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_EXTERNAL_BACKING;
+    // WOF_EXTERNAL_INFO (version, who does it) and FILE_PROVIDER_EXTERNAL_INFO_V1
+    // (version, how, nothing).
+    let order: [u32; 5] = [1, WOF_PROVIDER_FILE, 1, FILE_PROVIDER_COMPRESSION_LZX, 0];
+    let file = std::fs::File::open(file)?;
+    let mut told = 0;
+    // SAFETY: the file is open and the order lives until the call is over; nothing comes back.
+    let done = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_EXTERNAL_BACKING,
+            order.as_ptr().cast(),
+            size_of_val(&order) as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut told,
+            std::ptr::null_mut(),
+        )
+    };
+    match done {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+/// How much of the disk a file takes.
+fn on_disk(file: &Path) -> io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    let mut high = 0;
+    // SAFETY: the name ends with a zero and outlives the call.
+    let low = unsafe { GetCompressedFileSizeW(name.as_ptr(), &mut high) };
+    let e = io::Error::last_os_error();
+    if low == INVALID_FILE_SIZE && e.raw_os_error() != Some(0) {
+        return Err(e);
+    }
+    Ok((high as u64) << 32 | low as u64)
 }
 
 /// "Open with" for films and songs. What opens them by a double click stays as it is:
@@ -195,7 +247,7 @@ fn shortcut(link: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// "Installed apps" in the settings of Windows.
-fn list_it(p: &Place, size: usize) -> windows_registry::Result<()> {
+fn list_it(p: &Place, size: u64) -> windows_registry::Result<()> {
     let exe = p.exe().display().to_string();
     let k = windows_registry::CURRENT_USER.create(&p.key)?;
     k.set_string("DisplayName", "Thrust")?;
@@ -303,6 +355,30 @@ mod tests {
         for no in ["Thrust.exe", "thrust-gui.exe", r"C:\setup\Thrust.exe"] {
             assert!(!is_setup(Path::new(no)), "{no}");
         }
+    }
+
+    #[test]
+    fn it_takes_less_of_the_disk() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("program");
+        let bytes: Vec<u8> = (0..400_000u32)
+            .flat_map(|n| (n / 9).to_le_bytes())
+            .collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let was = on_disk(&file).unwrap();
+        assert!(was >= bytes.len() as u64);
+        pack(&file).unwrap();
+        let is = on_disk(&file).unwrap();
+        assert!(is > 0 && is < was / 2, "{is} of {was}");
+        assert!(std::fs::read(&file).unwrap() == bytes, "the same bytes");
+        assert_eq!(file.metadata().unwrap().len(), bytes.len() as u64);
+
+        // Nothing to gain, or nothing there: no harm done.
+        std::fs::write(&file, b"MZ").unwrap();
+        let _ = pack(&file);
+        assert_eq!(std::fs::read(&file).unwrap(), b"MZ");
+        let none = d.path().join("none");
+        assert!(pack(&none).is_err() && on_disk(&none).is_err());
     }
 
     #[test]

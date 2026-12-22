@@ -653,8 +653,13 @@ browser first (18 December 2026, signed out).
   arms of the message table became functions, that is all. The same tests pass, as many as before.
 - What a browser gets is alone in `extension/src`, so that tests cannot slip into it. Its files stay side by
   side, as their places are part of what installed browsers know.
-- **Size**: Windows can keep a program compressed by itself (`compact /exe:lzx`). Tried on a copy: 31.1 MB take
-  11.9 MB of the disk, and the first picture comes after 0.42 seconds as before. Not built in yet.
+- **Size**: the setup asks Windows to keep the program compressed (`pack` in `install.rs`, the same as
+  `compact /exe:lzx`): 31.1 MB take 11.9 MB of the disk. Setup takes 2.2 seconds, 1.2 of them for this. The first
+  picture is as fast as before: 0.40 seconds, and 1.04 instead of 1.07 for a copy that was never started.
+  Not measured: the first start after the computer was off, as Windows keeps files in memory until then.
+- Whoever opens such a file for writing makes Windows unpack it for good. So the new copy is packed before it takes
+  its place, and `is_free` may only look at a program that is about to be replaced. If packing fails (no NTFS), the
+  program is installed as it is.
 
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other

@@ -121,7 +121,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - `crates/app/src/app/tests` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
 - `crates/app/src/system/install.rs`: Windows only. The program installs, updates and removes
-  itself; no other installer is involved. It asks an open window to leave
+  itself; no other installer is involved. It has Windows keep the program compressed (`pack`): never open the
+  installed file for writing, that unpacks it. It asks an open window to leave
   (`Ask::Leave`), which refuses if a download would be lost. Test it with
   `node crates/app/setup.mjs <thrust-gui.exe>`; `THRUST_PLACE` keeps it away from the real one.
 - `design/logo.py` draws the logo and writes every icon file. Never edit those by hand.

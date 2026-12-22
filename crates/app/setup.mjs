@@ -22,6 +22,19 @@ const running = () =>
   execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process | Where-Object { $_.Path -like '${place}*' } | ForEach-Object Id`])
     .toString().split(/\s+/).filter(Boolean);
 const key = `HKCU\\Software\\ThrustTest\\${place.split(/[\\/]/).pop()}`;
+// What the program takes of the disk, by Windows. Setup keeps it compressed.
+const onDisk = () => {
+  const ask = `$t = Add-Type -PassThru -Name D -Namespace T '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string f, out uint h);'; $h = 0; $t::GetCompressedFileSizeW('${app}', [ref]$h)`;
+  return Number(execFileSync("powershell", ["-NoProfile", "-Command", ask]).toString());
+};
+const packed = () => {
+  const [is, was] = [onDisk(), statSync(app).size];
+  assert.ok(is > 0 && is < was * 0.6, `${is} of ${was} bytes on the disk`);
+  const told = spawnSync("reg", ["query", key, "/v", "EstimatedSize"]).stdout.toString().match(/0x\w+/)[0];
+  assert.equal(Number(told), is >> 10, "Windows lists what it really takes");
+  assert.ok(readFileSync(app).equals(readFileSync(setup)), "the same bytes");
+  return `${(was / 1e6).toFixed(1)} MB take ${(is / 1e6).toFixed(1)}`;
+};
 const listed = () => spawnSync("reg", ["query", key, "/v", "DisplayName"]).status === 0;
 
 let failed = false;
@@ -30,12 +43,15 @@ try {
   writeFileSync(join(home, "state.json"), JSON.stringify({ settings: { dir: place, watch_clipboard: false }, list: { next_id: 0, items: [] } }));
   copyFileSync(exe, setup);
 
+  const began = Date.now();
   spawnSync(setup, { env, stdio: "ignore", timeout: 40_000 });
+  const took = Date.now() - began;
   assert.ok(existsSync(app) && existsSync(join(place, "menu", "Thrust.lnk")) && listed());
   await until("the window", () => running().length === 1 && existsSync(join(home, "lock")));
   await nap(2500);
   const [first] = running();
   console.log("ok   one double-click: installed, in the Start menu, and open");
+  console.log(`ok   ${packed()}; the setup took ${(took / 1000).toFixed(1)} s`);
 
   // The "new version": the same program with a few more bytes at its end.
   appendFileSync(setup, "newer");
@@ -46,6 +62,7 @@ try {
   assert.ok(readFileSync(join(home, "state.json")).length > 10);
   await nap(2500);
   console.log("ok   an update closes the open one, takes its place and opens again");
+  console.log(`ok   ${packed()} after the update, too`);
 
   const link = `(New-Object -ComObject WScript.Shell).CreateShortcut('${join(place, "menu", "Thrust.lnk")}').TargetPath`;
   assert.equal(execFileSync("powershell", ["-NoProfile", "-Command", link]).toString().trim().toLowerCase(), app.toLowerCase());
