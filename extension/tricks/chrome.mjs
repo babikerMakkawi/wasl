@@ -271,6 +271,65 @@ try {
     await t.close();
   });
 
+  /** The gallery lies in a closed box; only our own scripts can look inside. */
+  const inGallery = (tab, f) =>
+    popup.run(`chrome.scripting.executeScript({ target: { tabId: ${tab} }, func: (f) => {
+      const root = globalThis.thrustGallery?.root;
+      const all = [...(root?.querySelectorAll("button") ?? [])];
+      const b = all.find((b) => f && b.textContent.startsWith(f));
+      const r = b?.getBoundingClientRect();
+      return { at: r && [r.x + r.width / 2, r.y + r.height / 2], words: all.filter((b) => !b.classList.contains("tile")).map((b) => b.textContent),
+        tiles: [...(root?.querySelectorAll(".tile") ?? [])].filter((b) => !b.hidden).map((b) => (b.getAttribute("aria-pressed") === "true" ? "+" : "") + b.getAttribute("aria-label")), note: root?.querySelector("footer p").textContent };
+    }, args: [${JSON.stringify(f ?? "")}] }).then((a) => a[0].result)`);
+  const profileAt = `http://films.localhost:${web.port}/@maker`;
+  const openGallery = async () => {
+    const t = await Tab.at(profileAt);
+    await until("the page", () => t.run("window.done === true"));
+    const tab = await tabOf(profileAt);
+    assert.equal(await ask({ do: "gallery", tab }), true);
+    await until("the gallery", async () => (await inGallery(tab)).tiles.length);
+    const click = async (words) => {
+      const { at } = await inGallery(tab, words);
+      assert.ok(at, words);
+      await t.click(...at);
+      await nap(250);
+    };
+    return { t, tab, click };
+  };
+  await test("all videos and pictures of a page, to choose from", async () => {
+    const { t, tab, click } = await openGallery();
+    const now = () => inGallery(tab);
+    const first = (await now()).tiles;
+    assert.deepEqual(first, ["Video maker - Clip number 1.mp4", "Picture maker - Three things (1).png", "Video maker - Three things (2).mp4",
+      "Picture maker - Three things (3).png", "Picture "], "nothing of the stranger, and no covers");
+    await click("Tick all pictures");
+    assert.ok((await now()).words.includes("Download (3)"));
+    // More comes only when the page is scrolled; new pictures are ticked, too.
+    await click("Load more");
+    await until("the end of the page", async () => (await now()).note.startsWith("The page shows no more"), 30_000);
+    const all = await now();
+    assert.equal(all.tiles.length, 7, all.tiles.join("\n"));
+    assert.ok(all.tiles.includes("Video maker - Clip number 2.mp4") && all.tiles.includes("+Picture maker - One more.png"));
+    assert.ok(all.words.includes("Download (4)"));
+    // Two numbers in one paragraph are no countdown, so nobody has called the shield. And if
+    // it comes: what is late, on top of all and beside the page can also be our own.
+    const inPage = (x) => popup.run(`chrome.scripting.executeScript({ target: { tabId: ${tab} }, ${x} }).then((a) => a[0].result)`);
+    assert.equal(await inPage("func: () => !!globalThis.thrustShieldPage"), false);
+    await inPage('files: ["boxes.js", "shield-page.js"]');
+    await nap(600);
+    assert.deepEqual(await inPage("func: () => { const b = globalThis.thrustGallery.box; return [b.isConnected, getComputedStyle(b).pointerEvents]; }"), [true, "auto"]);
+    await t.picture("gallery");
+    await click("Videos 3");
+    assert.equal((await now()).tiles.length, 3);
+    await click("Tick all videos");
+    assert.ok((await now()).words.includes("Download (7)"));
+    await click("Tick all videos");
+    await click("All 7");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, t.session);
+    await until("it is closed, and the page where it was", () => t.run("scrollY === 0"));
+    await t.close();
+  });
+
   // ---- pages that make people wait
   const walker = async (url) => popup.run(`chrome.tabs.query({}).then((a) => a.find((t) => t.url === ${JSON.stringify(url)})?.id)`);
   const w = (host, n) => `http://${host}.localhost:${web.port}/w/${n}`;
@@ -531,9 +590,9 @@ try {
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: files });
     const inChrome = (url) =>
       popup.run(`chrome.downloads.search({}).then((a) => a.find((d) => d.url === ${JSON.stringify(url)}) ?? null)`);
-    const inThrust = (url) => {
+    const inThrust = (url, name = "") => {
       const f = join(profile, "thrust", "state.json");
-      return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path);
+      return existsSync(f) && JSON.parse(readFileSync(f)).list.items.find((i) => i.link === url && i.path && i.name.startsWith(name));
     };
     await test("a click on a file goes to Thrust by itself", async () => {
       const url = `http://127.0.0.1:${web.port}/slow/holiday.zip`;
@@ -626,6 +685,23 @@ try {
       three.forEach((i, n) => assert.match(i.name, new RegExp(`^sky - Three things \\(${n + 1}\\)( \\(\\d+\\))?\\.${n === 1 ? "mp4" : "png"}$`)));
       await t.picture("post-saved");
       for (const i of [clip, ...three]) rmSync(i.path);
+      await t.close();
+    });
+    await test("what was ticked in the gallery is saved", async () => {
+      const { t, tab, click } = await openGallery();
+      await click("Tick all pictures");
+      await click("Download (3)");
+      const file = (n) => `http://127.0.0.1:${web.port}/posts/${n}?stp=dst-png_e35`;
+      const urls = [file("pic-1_n.png"), file("pic-3_n.png"), `http://films.localhost:${web.port}/big/view.png`];
+      await until("it says so", async () => (await inGallery(tab)).note === "Added to Thrust: 3");
+      // Only browsers know films.localhost, so the last one cannot arrive here.
+      for (const u of urls.slice(0, 2)) {
+        const i = await until(u, async () => inThrust(u, "maker")?.status === "Finished" && inThrust(u, "maker"), 30_000);
+        assert.match(i.name, /^maker - Three things \(\d\)( \(\d+\))?\.png$/);
+        rmSync(i.path);
+      }
+      assert.ok(!inThrust(`http://127.0.0.1:${web.port}/posts/clip-1.mp4`), "no video was ticked");
+      await t.picture("gallery-saved");
       await t.close();
     });
     await test("a film without any file is kept while it plays", async () => {

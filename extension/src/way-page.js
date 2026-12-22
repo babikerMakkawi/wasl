@@ -61,9 +61,11 @@
       if (!x) continue;
       const el = walk.currentNode.parentElement;
       const now = Number(x[1]);
-      const before = numbers.get(el);
+      // One paragraph has many numbers: each is compared with itself, not with its neighbour.
+      const all = seen.get(el) ?? [];
+      const before = numbers.get(el)?.[all.length];
       if (before !== undefined && now < before && before - now <= 60) counted = Date.now();
-      seen.set(el, now);
+      seen.set(el, [...all, now]);
     }
     numbers = seen;
     return Date.now() - counted < 2500;

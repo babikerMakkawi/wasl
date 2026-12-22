@@ -679,6 +679,20 @@ browser first (18 December 2026, signed out).
   Not tried: photo posts on TikTok (a puzzle for people came, and that is where we stop; their data was read in a normal
   browser and has the shape of the tests), rows with videos on Instagram, and everything behind a sign-in.
 
+## Thirty-second round: all videos and pictures of a page
+- `gallery.js` is a panel over the page, not a page of its own: sites load more only when they are scrolled in front of
+  somebody, and some refuse their pictures elsewhere. The menu puts it there (`jobs.gallery`); `gather` in `player.js` says
+  what there is, `belong` in `posts.js` which posts are of this page. It is not there for sites in `PLAYED`.
+- **Strangers**: sites load posts of others for later. On "/@name" only that person's count, and what is linked there, also
+  while nothing of theirs has come. The first try on TikTok offered six clips of strangers; now none.
+- Covers of videos are not offered as pictures. A small picture that leads to a large file gives the large one.
+- "Load more" stops after five looks without anything new, at 2,000, or when a question of the site holds the page.
+- **Found on the way**: numbers in one paragraph were compared with each other and looked like a countdown, so an article of
+  Wikipedia was taken for a waiting page and got the shield. And the shield took our own panel for a false box.
+- **Tried signed out**: Instagram gives the pictures of its grid (640 dots, no videos). TikTok gave a Chrome
+  without a person no grid at all; in a normal browser its answers (16 posts for each scroll, also with several pictures) have the
+  shape of the tests. Wikipedia: pictures come as the page is scrolled. Not tried: anything behind a sign-in.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

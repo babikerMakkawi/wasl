@@ -235,6 +235,34 @@ const feed = (port) => {
   );
 };
 
+// ---- the page of one person: covers that lead to posts, somebody else's clip that was
+// loaded for later, one ordinary picture in two sizes, and more only for those who scroll.
+const profile = (port) => {
+  const { clip, row, at } = posted(port);
+  const other = { ...clip(8), author: { uniqueId: "stranger" } };
+  const cover = (to) => `<a href="${to}"><img src="${at("cover_n.png")}" width="250" height="300"></a>`;
+  return page(
+    "maker - Films",
+    `<style>img{object-fit:cover}</style><h1>maker</h1>
+    ${cover(`/@maker/video/${clip(1).id}`)}${cover(`/p/Row1/`)}
+    <a href="/big/view.png"><img src="/big/small.png" srcset="/big/small.png 300w, /big/middle.png 900w" width="250" height="300"></a>
+    <p>Moons: 95<br>Rings: 4</p><a href="/pdf" id="download-as" style="display:none">Download as PDF</a>
+    <div id="more"></div><div style="height:1500px"></div>
+    <script type="application/json">${careful({ a: [clip(1), other], b: { ...row, code: "Row1", user: { username: "maker" } } })}</script>
+    <script type="module">
+      let page = 0, busy = false;
+      addEventListener("scroll", async () => {
+        if (busy || page > 1 || scrollY + innerHeight < document.documentElement.scrollHeight - 200) return;
+        busy = true;
+        const { items } = await (await fetch("/profile-data-" + ++page)).json();
+        more.insertAdjacentHTML("beforeend", items.map((i) => '<a href="/@maker/video/' + (i.id ?? i.pk) + '">post</a><div style="height:900px"></div>').join(""));
+        busy = false;
+      });
+      window.done = true;
+    </script>`,
+  );
+};
+
 // ---- a site whose films have no file at all: an ad comes first, the pieces come
 // only when the player gets near them, and some are broken off in the middle.
 const played = (port, path) =>
@@ -489,6 +517,13 @@ function answer(host, path, port, method) {
   if (host === "played.localhost")
     // One of them does not let itself be opened inside of a page.
     return path === "/alone" ? [200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" }, played(port, path)] : ok(played(port, path));
+  if (path === "/@maker") return ok(profile(port));
+  if (path.startsWith("/profile-data-")) {
+    const { clip, later } = posted(port);
+    const items = path.endsWith("1") ? [clip(2)] : [{ ...later, user: { username: "maker" } }];
+    return ok(JSON.stringify({ items }), "application/json");
+  }
+  if (path.startsWith("/big/")) return ok(readFileSync(new URL("../src/icon.png", import.meta.url)), "image/png");
   if (path === "/feed") return ok(feed(port));
   if (path === "/posts-data") return ok(JSON.stringify({ data: { items: [posted(port).later] } }), "application/json");
   if (path.startsWith("/posts/")) {

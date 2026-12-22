@@ -76,6 +76,11 @@ in the feed. It is there on the pictures of posts, too, and gives you the larges
 choose "This one" or "All"; they get the name of the person and the first words of the post. Download
 only what you may keep.
 
+**A whole page at once**: "Videos and pictures of this page" in the menu of the extension shows all of them as small
+pictures. Tick what you want (Shift takes a whole row), or all videos, or all pictures. "Load more of the page" scrolls
+down until nothing new comes; what arrives is ticked too if you ticked all. It shows what the page shows
+you: some sites give everything only to people who are signed in.
+
 ### Watching while it downloads
 
 Films and songs have a "Play" button, also while they download. What you watch is

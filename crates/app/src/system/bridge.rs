@@ -473,7 +473,7 @@ pub fn has_magnets() -> bool {
 
 // --------------------------------------------------- connecting browsers
 
-const FILES: [(&str, &[u8]); 27] = [
+const FILES: [(&str, &[u8]); 28] = [
     (
         "manifest.json",
         include_bytes!("../../../../extension/src/manifest.json"),
@@ -519,6 +519,10 @@ const FILES: [(&str, &[u8]); 27] = [
         include_bytes!("../../../../extension/src/lists.js"),
     ),
     ("tap.js", include_bytes!("../../../../extension/src/tap.js")),
+    (
+        "gallery.js",
+        include_bytes!("../../../../extension/src/gallery.js"),
+    ),
     (
         "posts.js",
         include_bytes!("../../../../extension/src/posts.js"),

@@ -379,5 +379,44 @@
   },
   "post_now": {
     "message": "ما تراه الآن"
+  },
+  "gallery": {
+    "message": "فيديوهات وصور هذه الصفحة"
+  },
+  "gallery_all": {
+    "message": "الكل $1"
+  },
+  "gallery_videos": {
+    "message": "الفيديوهات $1"
+  },
+  "gallery_pictures": {
+    "message": "الصور $1"
+  },
+  "gallery_video": {
+    "message": "فيديو"
+  },
+  "gallery_picture": {
+    "message": "صورة"
+  },
+  "gallery_every_video": {
+    "message": "تحديد كل الفيديوهات"
+  },
+  "gallery_every_picture": {
+    "message": "تحديد كل الصور"
+  },
+  "gallery_go": {
+    "message": "تنزيل ($1)"
+  },
+  "gallery_more": {
+    "message": "تحميل المزيد من الصفحة"
+  },
+  "gallery_loading": {
+    "message": "جارٍ النزول في الصفحة للعثور على المزيد…"
+  },
+  "gallery_end": {
+    "message": "لا تعرض الصفحة المزيد. بعض المواقع لا تعرض كل شيء إلا بعد تسجيل الدخول."
+  },
+  "gallery_none": {
+    "message": "لا شيء هنا بعد. جرّب «تحميل المزيد من الصفحة»."
   }
 }

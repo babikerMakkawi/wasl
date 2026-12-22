@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../src/posts.js";
-const { read, inText, pick, name, usual } = globalThis.thrustPosts;
+const { read, inText, pick, belong, largest, name, usual } = globalThis.thrustPosts;
 const find = (post, sign, kind = "video") => pick([post], { kind, ...sign })?.n ?? -1;
 
 const cdn = (p, stp) => `https://cdn.example/v/${p}?oh=1${stp ? `&stp=${stp}` : ""}`;
@@ -93,4 +93,24 @@ test("names of posts", () => {
   assert.ok([...name({ ...p, text: "كلمة ".repeat(60) }, 0)].length < 100);
   const heic = { ...p, items: [{ kind: "image", paths: [], src: cdn("1.heic", "dst-webp_e35") }] };
   assert.equal(name(heic, 0), "nasa - Two stars, one sky.webp");
+});
+
+test("what belongs to the open page", () => {
+  const post = (id, by, where = "/@nasa", code = "") => ({ id, by, where, code, items: [] });
+  const all = [post("1111111", "NASA"), post("2222222", "other"), post("3333333", "friend", "/", "Code3"), post("4444444", "nasa", "/"), post("5555555", "other", "/")];
+  const ids = (path, ...links) => belong(all, { path, links: new Set(links) }).map((p) => p.id[0]).join("");
+  assert.equal(ids("/@nasa"), "14", "of this person, not what was loaded for later");
+  assert.equal(ids("/nasa/", "Code3"), "134", "and what others made with them, if it is there");
+  assert.equal(ids("/@late"), "", "their own have not come yet: strangers are no answer");
+  assert.equal(ids("/"), "345", "a feed");
+  assert.equal(ids("/@other/video/2222222"), "2", "one post alone");
+  assert.equal(ids("/p/Code3/"), "3");
+  assert.equal(ids("/search", "2222222"), "2");
+});
+
+test("the largest of a srcset", () => {
+  assert.equal(largest("/a.jpg 320w, /b.jpg?x=1,2 1280w, /c.jpg 640w"), "/b.jpg?x=1,2");
+  assert.equal(largest("a.png, b.png 2x"), "b.png");
+  assert.equal(largest("https://x/only.jpg"), "https://x/only.jpg");
+  assert.equal(largest(""), undefined);
 });

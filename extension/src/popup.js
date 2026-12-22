@@ -109,6 +109,14 @@ jump.onclick = async () => {
   jump.textContent = t("unreadable");
 };
 
+const gallery = document.getElementById("gallery");
+gallery.disabled = !host;
+gallery.onclick = async () => {
+  gallery.disabled = true;
+  if (await chrome.runtime.sendMessage({ do: "gallery", tab: tab.id }).catch(() => false)) return close();
+  gallery.textContent = t("unreadable");
+};
+
 const links = document.getElementById("links");
 links.disabled = !host;
 links.onclick = async () => {

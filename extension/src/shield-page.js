@@ -19,7 +19,10 @@
       true,
     );
 
+  /** What we have put over the page ourselves. */
+  const isOurs = (el) => el === globalThis.thrustBar?.() || el === globalThis.thrustGallery?.box;
   function isSheet(el) {
+    if (isOurs(el)) return false;
     const r = el.getBoundingClientRect();
     if (r.width * r.height < innerWidth * innerHeight * 0.4) return false;
     const s = getComputedStyle(el);
@@ -114,7 +117,7 @@
         if (/fixed|sticky|absolute/.test(getComputedStyle(el).position)) all.add(el);
     let n = 0;
     for (const el of all) {
-      if (el.shadowRoot === null && el === globalThis.thrustBar?.()) continue; // our own
+      if (isOurs(el)) continue;
       if (!el.isConnected || /^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
       const box = seen(el, needs);
       if (!box || !globalThis.thrustBoxes.isFake(box)) continue;

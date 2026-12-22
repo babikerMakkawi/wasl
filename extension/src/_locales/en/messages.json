@@ -379,5 +379,44 @@
   },
   "post_now": {
     "message": "What you see now"
+  },
+  "gallery": {
+    "message": "Videos and pictures of this page"
+  },
+  "gallery_all": {
+    "message": "All $1"
+  },
+  "gallery_videos": {
+    "message": "Videos $1"
+  },
+  "gallery_pictures": {
+    "message": "Pictures $1"
+  },
+  "gallery_video": {
+    "message": "Video"
+  },
+  "gallery_picture": {
+    "message": "Picture"
+  },
+  "gallery_every_video": {
+    "message": "Tick all videos"
+  },
+  "gallery_every_picture": {
+    "message": "Tick all pictures"
+  },
+  "gallery_go": {
+    "message": "Download ($1)"
+  },
+  "gallery_more": {
+    "message": "Load more of the page"
+  },
+  "gallery_loading": {
+    "message": "Scrolling down to find more…"
+  },
+  "gallery_end": {
+    "message": "The page shows no more. Some sites show everything only after you sign in."
+  },
+  "gallery_none": {
+    "message": "Nothing here yet. Try \"Load more of the page\"."
   }
 }

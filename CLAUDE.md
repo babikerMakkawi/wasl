@@ -109,6 +109,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - `extension/src/posts.js` reads posts (TikTok, Instagram: several videos and pictures) out of data, and `pick` says
   which one is on the screen (no browser calls, tested with Node). `tap.js` asks React whose an element is. Never
   guess between neighbours: the wrong film is worse than none. Test page: `/feed` in `tricks/serve.mjs`.
+- `extension/src/gallery.js` is the panel with all videos and pictures of a page; `gather` in `player.js` fills it, `belong` in
+  `posts.js` keeps strangers out. The page is scrolled only on a press. Test page: `/@maker` in `tricks/serve.mjs`.
 - `extension/src/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
   When in doubt they stay: a lost sign-in is worse than a kept ad cookie.
 - `extension/src/way.js` knows the way through pages that make people wait ("Jump to

@@ -2,7 +2,7 @@
 // describe them in their pages' data, in a few usual shapes. This reads such shapes
 // wherever they come from; it knows no site. No browser calls, so Node can test it.
 //
-// A post: { id, by, text, at, items: [{ kind, ids, paths, src, files, manifest }] }
+// A post: { id, code, by, text, at, items: [{ kind, ids, paths, thumb, src, files, manifest }] }
 //   picture: `src` is the largest one
 //   video:   `files` [{ src, height, common }], the best first, and perhaps a `manifest`
 globalThis.thrustPosts = (() => {
@@ -39,22 +39,24 @@ globalThis.thrustPosts = (() => {
     if (!several.length && (o.media_type === 8 || o.carousel_media_count > 1)) return null;
     const items = (several.length ? several : [o]).map(version);
     if (items.includes(null)) return null;
-    return { id: number(o.pk ?? o.id), by: words(o.user?.username ?? o.owner?.username), text: words(o.caption), at: Number(o.taken_at) || 0, items };
+    return { id: number(o.pk ?? o.id), code: words(o.code), by: words(o.user?.username ?? o.owner?.username), text: words(o.caption), at: Number(o.taken_at) || 0, items };
   }
   function version(o) {
     const ids = [...new Set([number(o.pk), number(o.id)].filter(Boolean))];
+    const all = (o.image_versions2?.candidates ?? []).filter((c) => web(c?.url));
+    // Without numbers, the address says what it was made smaller to. No word: not at all.
+    const size = (c) => c.width * c.height || (Number(/[_-][sp](\d+)x/.exec(new URL(c.url).searchParams.get("stp") ?? "")?.[1] ?? Infinity) ** 2);
+    const small = all.filter((c) => size(c) >= 240 * 240).reduce((a, c) => (a && size(a) <= size(c) ? a : c), null);
+    const thumb = (small ?? all[0])?.url;
     const videos = (Array.isArray(o.video_versions) ? o.video_versions : []).filter((v) => web(v?.url));
     const manifest = plain(o.video_dash_manifest);
     if (videos.length || manifest) {
       const files = best(videos.map((v) => ({ src: v.url, height: lines(v.width, v.height), common: true, size: v.width * v.height || 0 })));
-      return { kind: "video", ids, seconds: Number(o.video_duration) || 0, paths: videos.map((v) => path(v.url)), files, manifest };
+      return { kind: "video", ids, thumb, seconds: Number(o.video_duration) || 0, paths: videos.map((v) => path(v.url)), files, manifest };
     }
     if (o.media_type === 2) return null;
-    const all = (o.image_versions2?.candidates ?? []).filter((c) => web(c?.url));
-    // Without numbers, the address says what it was made smaller to. No word: not at all.
-    const size = (c) => c.width * c.height || Number(/[_-][sp](\d+)x/.exec(new URL(c.url).searchParams.get("stp") ?? "")?.[1] ?? Infinity);
     const top = all.reduce((a, c) => (a && size(a) >= size(c) ? a : c), null);
-    return top && { kind: "image", ids, paths: [...new Set(all.map((c) => path(c.url)))], src: top.url };
+    return top && { kind: "image", ids, thumb, paths: [...new Set(all.map((c) => path(c.url)))], src: top.url };
   }
 
   // ---- the second shape: "video" with its rates, or "imagePost"
@@ -63,7 +65,7 @@ globalThis.thrustPosts = (() => {
     for (const i of o.imagePost?.images ?? []) {
       const all = (i?.imageURL?.urlList ?? []).filter(web);
       if (!all.length) return null;
-      items.push({ kind: "image", ids: [], paths: [...new Set(all.map(path))], src: all[0] });
+      items.push({ kind: "image", ids: [], thumb: all[0], paths: [...new Set(all.map(path))], src: all[0] });
     }
     if (!items.length) {
       const v = o.video;
@@ -76,9 +78,9 @@ globalThis.thrustPosts = (() => {
       const common = !/265|hevc|bytevc|vp9|av1/i.test(v?.codecType ?? "");
       if (web(v?.playAddr)) files.push({ src: v.playAddr, height: lines(v.width, v.height), common, size: 0 });
       if (!files.length) return null;
-      items.push({ kind: "video", ids: [number(o.id)].filter(Boolean), seconds: Number(v.duration) || 0, paths: [...new Set(files.map((f) => path(f.src)))], files: best(files) });
+      items.push({ kind: "video", ids: [number(o.id)].filter(Boolean), thumb: [v.cover, v.originCover, v.dynamicCover].find(web), seconds: Number(v.duration) || 0, paths: [...new Set(files.map((f) => path(f.src)))], files: best(files) });
     }
-    return { id: number(o.id), by: words(o.author?.uniqueId ?? o.author), text: words(o.desc), at: Number(o.createTime) || 0, items };
+    return { id: number(o.id), code: "", by: words(o.author?.uniqueId ?? o.author), text: words(o.desc), at: Number(o.createTime) || 0, items };
   }
 
   /** All posts in some data. */
@@ -142,6 +144,30 @@ globalThis.thrustPosts = (() => {
     return hit;
   }
 
+  /**
+   * Which posts belong to the open page? Sites load others early, for later. `page`:
+   * { path, links }, links being all parts of the addresses that can be pressed there.
+   * On the page of a person, that person's posts count, and what is linked.
+   */
+  function belong(posts, page) {
+    const parts = new Set(page.path.split("/").map((p) => p.replace(/^@/, "").toLowerCase()).filter(Boolean));
+    const here = posts.filter((p) => p.where === page.path);
+    const own = (p) => p.by && parts.has(p.by.toLowerCase());
+    // The page of one single post is about more than its own.
+    const one = (p) => parts.has(p.id) || (p.code && page.path.split("/").includes(p.code));
+    const linked = (p) => page.links.has(p.id) || (p.code && page.links.has(p.code));
+    // "@name" is a person even before anything of theirs has come: until then, nothing.
+    const person = (posts.some(own) || /\/@[^/]/.test(page.path)) && !posts.some(one);
+    const wanted = person ? new Set(posts.filter(own)) : posts.some(one) ? new Set(posts.filter(one)) : new Set(here);
+    return posts.filter((p) => wanted.has(p) || linked(p));
+  }
+  /** The largest picture of a srcset, or nothing. */
+  function largest(set) {
+    let top = null;
+    for (const [, src, n] of (set ?? "").matchAll(/(\S*[^\s,])(?:\s+([\d.]+)[wx])?\s*(?:,|$)/g)) if (!top || Number(n ?? 1) > top.n) top = { src, n: Number(n ?? 1) };
+    return top?.src;
+  }
+
   /** "nasa - What does a star sound like (2)", without an ending for lists. */
   function name(post, n) {
     let text = post.text.replace(/[\p{Cc}\s]+/gu, " ").trim();
@@ -160,5 +186,5 @@ globalThis.thrustPosts = (() => {
   /** What to take if nobody chose: the largest that plays everywhere. */
   const usual = (item) => item.files?.find((f) => f.common) ?? item.files?.[0];
 
-  return { read, inText, pick, name, usual, plain };
+  return { read, inText, pick, belong, largest, name, usual, plain, path };
 })();

@@ -21,20 +21,22 @@
   const Posts = globalThis.thrustPosts;
   const posts = new Map(); // id -> post
   const unread = []; // texts with posts; nobody may ever want them, so they are read when idle
-  function keepPosts(all) {
+  /** `where`: on which page they came. */
+  function keepPosts(all, where = location.pathname) {
     for (const p of all) {
       const old = posts.get(p.id);
+      p.where = where;
       posts.delete(p.id); // the newest at the end
-      posts.set(p.id, old?.items.length > p.items.length ? old : p);
-      if (posts.size > 200) posts.delete(posts.keys().next().value);
+      posts.set(p.id, old?.items.length > p.items.length ? Object.assign(old, { where }) : p);
+      if (posts.size > 600) posts.delete(posts.keys().next().value);
     }
   }
-  const readPosts = () => unread.splice(0).forEach((t) => keepPosts(Posts.inText(t)));
+  const readPosts = () => unread.splice(0).forEach(([text, where]) => keepPosts(Posts.inText(text), where));
   function hear(text) {
     if (/u003[cC]MPD|<MPD/.test(text)) globalThis.thrustLists(text).forEach(keep);
     if (!/"(carousel_media|video_versions|image_versions2|imagePost|bitrateInfo)"/.test(text)) return;
     if (!unread.length) requestIdleCallback(readPosts, { timeout: 5000 });
-    unread.push(text);
+    unread.push([text, location.pathname]);
   }
   document.addEventListener("thrust-list", (e) => typeof e.detail === "string" && hear(e.detail));
   const read = new WeakSet();
@@ -112,6 +114,53 @@
     }
     return { left, top, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) };
   }
+  /** All videos and pictures of the page, for gallery.js. */
+  async function gather() {
+    readPage();
+    const links = new Set();
+    for (const a of document.links) if (a.host === location.host) for (const p of a.pathname.split("/")) if (p.length > 5) links.add(p);
+    const known = [...posts.values()];
+    const all = [];
+    const clock = (s) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
+    const add = (key, kind, thumb, words, film, more) => all.push({ key, kind, thumb, words: words.filter(Boolean).join(" · "), film, ...more });
+    for (const p of Posts.belong(known, { path: location.pathname, links }))
+      p.items.forEach((it, n) => {
+        const lines = Posts.usual(it)?.height;
+        const words = [it.kind === "video" && "▶", clock(it.seconds), lines && `${lines}p`, p.items.length > 1 && `${n + 1}/${p.items.length}`];
+        add(`${p.id}-${n}`, it.kind, it.thumb, words, part(p, n));
+      });
+    // What is no post: ordinary pictures and videos.
+    const names = new Set(known.flatMap((p) => [p.id, p.code]).filter(Boolean));
+    const taken = new Set(known.flatMap((p) => p.items.flatMap((i) => [...i.paths, i.thumb ? Posts.path(i.thumb) : ""])).filter((p) => p.length > 1));
+    const loose = (kind, src, thumb, words, name) => {
+      if (!/^https?:/.test(src ?? "")) return;
+      const path = Posts.path(src);
+      if (!taken.has(path)) add(src.split("#")[0], kind, thumb, words, { sure: true, src, name, files: [], seconds: 0 }, { loose: true, path });
+    };
+    for (const i of document.images) {
+      const a = i.closest("a[href]");
+      const to = a && /^https?:/.test(a.protocol) ? a.pathname : "";
+      const file = /\/[^/:]+\.(jpe?g|png|webp|avif|gif)$/i.test(to) && a.href; // a small one that leads to the large one
+      if (i.naturalWidth < (file ? 80 : 200) || i.naturalHeight < (file ? 60 : 150) || taken.has(Posts.path(i.currentSrc))) continue;
+      // The cover of a video, or of a post that is here already.
+      if (/\/(videos?|reels?|shorts|watch)(\/|$)/.test(to) || to.split("/").some((p) => names.has(p))) continue;
+      const sets = [i.srcset, ...[...(i.closest("picture")?.querySelectorAll("source") ?? [])].map((s) => s.srcset)];
+      const set = Posts.largest(sets.find((s) => s.includes(i.getAttribute("src")) || s.includes(i.currentSrc)) ?? i.srcset);
+      const src = file || (set ? new URL(set, document.baseURI).href : i.currentSrc);
+      loose("image", src, i.currentSrc, [src === i.currentSrc && `${i.naturalWidth}×${i.naturalHeight}`]);
+    }
+    for (const v of document.querySelectorAll("video")) {
+      const f = film(v);
+      if (f.all) continue; // a post
+      if (f.sure && f.manifest) add(`film-${f.id}`, "video", v.poster, ["▶", clock(f.seconds)], f);
+      else loose("video", beside(v).find((s) => s.common)?.src ?? f.src, v.poster, ["▶", clock(f.seconds)]);
+    }
+    // Streams have no address in the page, but the browser has seen them.
+    const seen = known.length ? [] : ((await ask({ do: "loaded" })) ?? []);
+    for (const m of seen) if (!all.some((i) => i.path === Posts.path(m.url))) loose("video", m.url, "", ["▶", m.name], m.name);
+    return { all, taken };
+  }
+  const shared = (globalThis.thrustPage = { gather, busy: false });
   /** The one people are watching. */
   function main() {
     const area = (v) => {
@@ -496,7 +545,7 @@
     "mousemove",
     async (e) => {
       const now = Date.now();
-      if (!e.isTrusted || now - last < 150 || moving || globalThis.thrustKeeping) return;
+      if (!e.isTrusted || now - last < 150 || moving || globalThis.thrustKeeping || shared.busy) return;
       if (!chrome.runtime?.id) return away(); // the extension was renewed since this page opened
       last = now;
       if (box && e.composedPath().includes(box)) return void clearTimeout(hide);
