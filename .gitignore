@@ -1,4 +1,4 @@
 /target
 *.part
 *.part.thrust
-/gui/target
+/crates/*/target

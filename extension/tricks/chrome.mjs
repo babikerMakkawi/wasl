@@ -27,11 +27,11 @@ async function test(name, f) {
 }
 
 try {
-  let path = fileURLToPath(new URL("..", import.meta.url));
+  let path = fileURLToPath(new URL("../src", import.meta.url));
   // Another Thrust than the installed one, under another name: THRUST_HOST=com.thrust.test
   if (process.env.THRUST_HOST) {
     const copy = join(profile, "extension");
-    cpSync(path, copy, { recursive: true, filter: (f) => !/tricks|\.mjs$/.test(f) });
+    cpSync(path, copy, { recursive: true });
     path = copy;
     const worker = join(copy, "background.js");
     writeFileSync(worker, readFileSync(worker, "utf8").replace("com.thrust.host", process.env.THRUST_HOST));

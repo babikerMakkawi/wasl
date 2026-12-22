@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: node --test extension/*.test.mjs extension/test.mjs
+      - run: node --test extension/tests/*.test.mjs
       - run: cargo test --locked --workspace
       - run: cargo build --release --locked --workspace
       - name: A real HTTPS download with a known fingerprint
@@ -33,7 +33,7 @@ jobs:
           ./target/release/thrust${{ matrix.end }} get
           https://static.crates.io/crates/serde/serde-1.0.200.crate
           --sha256 ddc6f9cc94d67c0e21aaf7eda3a010fd3af78ebf6e096aa6e2e13c79749cce4f
-      # The program installs itself if it is called "setup", see gui/src/install.rs.
+      # The program installs itself if it is called "setup", see crates/app/src/system/install.rs.
       - if: runner.os == 'Windows'
         run: cp target/release/thrust-gui.exe target/release/Thrust-Setup.exe
       - uses: actions/upload-artifact@v4

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { nap, start, until } from "./drive.mjs";
 import { serve } from "./serve.mjs";
 
-const here = fileURLToPath(new URL("..", import.meta.url));
+const here = fileURLToPath(new URL("../src", import.meta.url));
 const version = JSON.parse(readFileSync(join(here, "manifest.json"))).version;
 /** The first version that people could have installed. */
 const FIRST = "42758b6";
@@ -74,7 +74,7 @@ function raise(place, to) {
 
 let id, page;
 await step("the first version of all installs", async () => {
-  const old = spawnSync("git", ["archive", "--format=tar", FIRST, "extension"], { cwd: join(here, ".."), maxBuffer: 1 << 26 });
+  const old = spawnSync("git", ["archive", "--format=tar", FIRST, "extension"], { cwd: join(here, "../.."), maxBuffer: 1 << 26 });
   assert.equal(old.status, 0, "this needs the history of the project");
   assert.equal(spawnSync("tar", ["-xf", "-"], { cwd: home, input: old.stdout }).status, 0);
   id = await install();
@@ -87,7 +87,7 @@ await step("the first version of all installs", async () => {
 
 await step("the update keeps the settings, and everything new works at once", async () => {
   rmSync(folder, { recursive: true });
-  cpSync(here, folder, { recursive: true, filter: (f) => !f.includes("tricks") });
+  cpSync(here, folder, { recursive: true });
   assert.equal(await install(), id, "it must stay the same extension");
   const { p, t } = await works(id);
   assert.equal(await p.run("chrome.storage.local.get('minSize').then((s) => s.minSize)"), 8388608);
@@ -124,13 +124,13 @@ await step("a newer version in its folder: it takes that by itself, but not whil
   });
   await p.close();
   await t.close();
-  cpSync(here, folder, { recursive: true, filter: (f) => !f.includes("tricks") });
+  cpSync(here, folder, { recursive: true });
   assert.equal(await install(), id);
 });
 
 await step("a newer version that came while the browser was closed", async () => {
   const place = join(home, "closed");
-  cpSync(here, place, { recursive: true, filter: (f) => !f.includes("tricks") });
+  cpSync(here, place, { recursive: true });
   // The worker says which of them runs. The browser's own word is not enough.
   writeFileSync(join(place, "background.js"), `${readFileSync(join(place, "background.js"), "utf8")}\nchrome.storage.local.set({ ran: VERSION });\n`);
   const more = [`--load-extension=${place}`, "--disable-features=DisableLoadExtensionCommandLineSwitch"];

@@ -69,9 +69,9 @@ if __name__ == "__main__":
     (HERE / "logo.svg").write_text(drawing, encoding="utf-8")
     sizes = [16, 24, 32, 48, 64, 128, 256]
     all_ = pictures([(drawing, n) for n in sizes])
-    assets = ROOT / "gui/assets"
+    assets = ROOT / "crates/app/assets"
     (assets / "app.ico").write_bytes(icon([(n, p) for n, (p, _) in zip(sizes, all_)]))
     (assets / "logo.png").write_bytes(all_[6][0])
     (assets / "logo64.rgba").write_bytes(all_[4][1])
-    (ROOT / "extension/icon.png").write_bytes(all_[6][0])
+    (ROOT / "extension/src/icon.png").write_bytes(all_[6][0])
     print("drawn:", ", ".join(f"{n}" for n in sizes))

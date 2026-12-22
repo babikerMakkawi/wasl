@@ -411,7 +411,7 @@ function answer(host, path, port, method) {
   if (path.startsWith("/stream/")) {
     const open = { "Access-Control-Allow-Origin": "*" };
     if (LISTS[path]) return ok(LISTS[path], "application/vnd.apple.mpegurl", open);
-    const media = new URL(`../../tests/media/${path.split("/").pop()}`, import.meta.url);
+    const media = new URL(`../../crates/engine/tests/media/${path.split("/").pop()}`, import.meta.url);
     return ok(readFileSync(media), "video/mp2t", open);
   }
   if (path === "/w/post") return to("/w/3");
@@ -433,7 +433,7 @@ function answer(host, path, port, method) {
   if (path === "/social-data") return ok("for (;;);" + careful({ data: careful({ film: film(port, 2, 9.5) }) }), "text/javascript");
   if (path.startsWith("/social/only-")) {
     const u = new URL(path, "http://x");
-    const all = readFileSync(new URL(`../../tests/media${u.pathname.slice(7)}`, import.meta.url));
+    const all = readFileSync(new URL(`../../crates/engine/tests/media${u.pathname.slice(7)}`, import.meta.url));
     const [a, b] = ["bytestart", "byteend"].map((k) => u.searchParams.get(k));
     return ok(a ? all.subarray(Number(a), Number(b) + 1) : all, "video/mp4", { "Access-Control-Allow-Origin": "*" });
   }

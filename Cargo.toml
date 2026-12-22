@@ -1,13 +1,8 @@
-[package]
-name = "thrust"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.89"
-license = "MIT"
-description = "A reliable download engine: small pieces, safe resume, mirror switching"
-
 [workspace]
-members = [".", "gui", "vendor/iced_tiny_skia"]
+resolver = "3"
+members = ["crates/engine", "crates/app", "vendor/iced_tiny_skia"]
+# `cargo run` and `cargo test` alone mean the engine.
+default-members = ["crates/engine"]
 exclude = ["vendor/wgpu-hal", "vendor/iced_wgpu"]
 
 # Each with one small change that we need, see their READMEs.
@@ -15,40 +10,6 @@ exclude = ["vendor/wgpu-hal", "vendor/iced_wgpu"]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
-
-[[bin]]
-name = "thrust"
-path = "src/main.rs"
-
-[dependencies]
-# HTTP/1.1 only, on purpose: with HTTP/2 all pieces would share one connection.
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy", "socks"] }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "io-util", "signal"] }
-tokio-util = "0.7"
-bytes = "1"
-blake3 = "1.8"
-sha2 = "0.11"
-base64 = "0.22"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-url = "2.5"
-percent-encoding = "2.3"
-fs4 = { version = "1.1", default-features = false, features = ["sync"] }
-clap = { version = "4.6", features = ["derive"] }
-# Torrents, in pure Rust. Fingerprints come from the same aws-lc as TLS.
-librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
-anyhow = "1"
-aws-lc-rs = { version = "1", default-features = false }
-# Reads the lists of search sources.
-roxmltree = "0.21"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Ioctl"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 # Tests play films; without this they would take minutes.
 [profile.dev.package.av1oxide]
