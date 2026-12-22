@@ -48,7 +48,7 @@ impl App {
         Task::batch(places.into_iter().map(ask))
     }
 
-    pub fn on_film_at(&mut self, hit: Box<Hit>, watch: bool, link: String) -> Task<Msg> {
+    pub fn on_film_at(&mut self, hit: &Hit, watch: bool, link: String) -> Task<Msg> {
         let t = i18n::t(self.settings.lang);
         let Some(id) = self.list.add(&link, &self.settings.dir) else {
             return self.say(t.already);
@@ -88,7 +88,7 @@ impl App {
         })
     }
 
-    pub fn on_take(&mut self, hit: Box<Hit>, watch: bool) -> Task<Msg> {
+    pub fn on_take(&mut self, hit: &Hit, watch: bool) -> Task<Msg> {
         let t = i18n::t(self.settings.lang);
         let Some(id) = self.list.add(&hit.link, &self.settings.dir) else {
             return self.say(t.already);

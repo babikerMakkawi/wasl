@@ -12,11 +12,11 @@ design, and what comes next.
 - A test build for Windows gave a single 25 MB `.exe` needing only Windows'
   own DLLs. Build with `--release`; `lto` and `strip` will shrink it.
 - **Font:** IBM Plex Sans Arabic (covers Arabic and Latin, OFL license) in
-  `gui/assets`. **Icons:** Lucide, trimmed to the glyphs below (ISC license).
-- **App icon:** `gui/assets/app.ico`, embedded by `gui/build.rs` with a
+  `crates/app/assets`. **Icons:** Lucide, trimmed to the glyphs below (ISC license).
+- **App icon:** `crates/app/assets/app.ico`, embedded by `crates/app/build.rs` with a
   manifest for sharp text on high-DPI screens. `logo64.rgba` is 64×64 RGBA
   for the window icon (`iced::window::icon::from_rgba`).
-- `gui/src/i18n.rs` holds every English and Arabic string, including Arabic
+- `crates/app/src/i18n.rs` holds every English and Arabic string, including Arabic
   versions of all engine errors (by `Error::code()`).
 - Engine already reports what a window needs: `thrust::download()` returns a
   handle with a progress channel (four times a second), including the file's
@@ -187,7 +187,7 @@ went into the app, because people differ. Strand is the default.
 serves people well, but its file handling was not enough for our promises: it
 creates every file of a torrent, also the unticked ones, writes over files with
 the same name when asked to continue, and after a restart only spot-checks. It
-accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
+accepts other storage, so `Store` in `crates/engine/src/torrent` does all of that our way.
 
 - Pieces reach over file borders. Bytes for unticked files wait in Thrust's own
   folder (`torrents/<hash>.rest`), and move if the file is ticked later.
@@ -206,7 +206,7 @@ accepts other storage, so `Store` in `src/torrent.rs` does all of that our way.
   in through Torznab, the standard that Jackett and Prowlarr speak.
 - **Web seeds were necessary.** archive.org does not share its torrents, it only
   offers the files on its web servers, and `librqbit` cannot use those. Its
-  interface has no way to hand in pieces, so `src/webseed.rs` plays a peer that has
+  interface has no way to hand in pieces, so `crates/engine/src/torrent/webseed.rs` plays a peer that has
   everything. Pieces are checked before they are passed on.
 - Archive torrents carry notes (`_meta.xml` and others) that change later and then
   never fit. They are left out unless somebody ticks them.
@@ -240,7 +240,7 @@ the finder is general and nothing in it knows a single site.
 - **Picture.** Its own "draw into this window" mode and a swap chain of ours both
   worked, but the child window stayed behind iced's surface. So frames are copied
   at the size they are shown and drawn by a small shader. About 20% of one core.
-- **Bytes.** Players read over http from `src/play.rs`. With a reader the engine
+- **Bytes.** Players read over http from `crates/engine/src/play.rs`. With a reader the engine
   hands out short rows (a second of work per connection), otherwise one slow
   connection would carry everything the player needs next.
 
@@ -645,6 +645,17 @@ browser first (18 December 2026, signed out).
   137 MB; in use at the moment 136 and 14 MB, which is mostly memory handed back that Windows can
   give to others, not memory that is no longer needed. AV1 without a card is as before.
 
+## Thirtieth round: folders by subject
+- The engine was the root of the project and the window a folder inside of it, with 24 and 34 files side by
+  side. Now both are in `crates`, and inside there is a folder for each subject. `docs/ARCHITECTURE.md` is the map.
+- The four largest files (1,700 to 2,700 lines) are split where their own section lines were: the engine,
+  torrents, the window with its tests, and the pictures of a film. Nothing was rewritten: long
+  arms of the message table became functions, that is all. The same tests pass, as many as before.
+- What a browser gets is alone in `extension/src`, so that tests cannot slip into it. Its files stay side by
+  side, as their places are part of what installed browsers know.
+- **Size**: Windows can keep a program compressed by itself (`compact /exe:lzx`). Tried on a copy: 31.1 MB take
+  11.9 MB of the disk, and the first picture comes after 0.42 seconds as before. Not built in yet.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
@@ -657,6 +668,4 @@ browser first (18 December 2026, signed out).
    libraries allow that. Before a release: a file with the license texts of those
    libraries, as they ask for, shipped with the program. Then code signing. The setup
    does not look for updates by itself yet.
-5. Last: reorganize files and folders, split the biggest files, README with
-   pictures, contributing guide, changelog, releases. The owner wants to discuss
-   the structure with ChatGPT first.
+5. README with pictures, contributing guide, changelog, releases.

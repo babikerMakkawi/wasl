@@ -16,26 +16,27 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - Plain, short explanations. The owner reads Arabic and English.
 
 ## Layout
-- `src/` is the download engine (library `thrust`) plus a command-line program
-  (`src/main.rs`). Tested and working. Read `README.md` for how it works.
-- `tests/engine.rs` runs real downloads against a server that misbehaves on
-  purpose (`tests/common/mod.rs`). Keep every test passing.
-- `src/torrent.rs` does torrents. `librqbit` talks to people; every file on the
-  disk goes through our `Store`. `tests/torrent.rs` runs real torrents on
+`docs/ARCHITECTURE.md` is the map of all files; keep it right when one is added or moved.
+- `crates/engine` is the download engine (library `thrust`) plus a command-line program
+  (its `main.rs`). Tested and working. Read `README.md` for how it works.
+- `crates/engine/tests/engine.rs` runs real downloads against a server that misbehaves on
+  purpose (`crates/engine/tests/common/mod.rs`). Keep every test passing.
+- `crates/engine/src/torrent` does torrents. `librqbit` talks to people; every file on the
+  disk goes through our `Store`. `crates/engine/tests/torrent.rs` runs real torrents on
   127.0.0.1, with the library alone as the other side.
-- `src/webseed.rs` is a small peer on 127.0.0.1 that gives `librqbit` pieces from
-  web servers (BEP 19). `src/search.rs` asks the search sources; `gui/src/search.rs`
+- `crates/engine/src/torrent/webseed.rs` is a small peer on 127.0.0.1 that gives `librqbit` pieces from
+  web servers (BEP 19). `crates/engine/src/search.rs` asks the search sources; `crates/app/src/pages/search.rs`
   is its page.
-- `src/stream.rs` downloads streamed films (HLS): each piece is a file in the
+- `crates/engine/src/film/stream.rs` downloads streamed films (HLS): each piece is a file in the
   folder `film.mp4.part`, so `part_path` can be a folder (`storage::wipe_part`).
   `hls.rs` reads the lists, `ts.rs` and `mp4.rs` the pieces, `join.rs` puts them
-  into one MP4 and keeps picture and sound together. `tests/stream.rs` has its
-  server, `tests/media` real pieces made by VLC and Chrome.
+  into one MP4 and keeps picture and sound together. `crates/engine/tests/stream.rs` has its
+  server, `crates/engine/tests/media` real pieces made by VLC and Chrome.
 - Films without a link (Facebook and such) come as `parts::Given`: a DASH list
   from the page (`dash.rs`) or files the player loaded. `parts.rs` reads what each
   file is and how long, and `pair` never guesses. The item's link is then the page
   plus `#film-..`; the page itself is never asked, and gets no cookies.
-- `extension/lists.js` finds such lists in a page's data, `tap.js` (inside the
+- `extension/src/lists.js` finds such lists in a page's data, `tap.js` (inside the
   page) passes on data that comes later. A browser injects each file only once per
   page, so the two worlds cannot share one.
 - The size is chosen before a film starts: `Ask::Sizes` in `bridge.rs`, `sizes` in
@@ -43,16 +44,16 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   change of the extension: it renews itself by that.
 - Films with no file at all (YouTube) are kept while they play, on a click only, in a
   small hidden frame that `player.js` opens, so that the watched video is left alone.
-  `extension/keep.js` (inside the page, does nothing without an order) copies what
+  `extension/src/keep.js` (inside the page, does nothing without an order) copies what
   the player gives the browser and moves it on; `keep-page.js` carries it and shows
   how far it is; `background.js` knows whether a person asked. The messenger writes
-  the pieces itself (`gui/src/keep.rs`), `src/kept.rs` puts them in order and says
+  the pieces itself (`crates/app/src/system/keep.rs`), `crates/engine/src/film/kept.rs` puts them in order and says
   which second is missing. The film is offered only when it is whole.
-- `src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
+- `crates/engine/src/play.rs` is a web server on 127.0.0.1 with a secret address that feeds
   players from unfinished files. A reader's place goes to `Pieces::read_from` (web)
   or the torrent library, so those bytes come first.
-- `gui/src/cinema.rs` gets pictures from Media Foundation and draws them as part of
-  our page; `player.rs` is the page. A picture window of its own ended up behind
+- `crates/app/src/player/cinema` gets pictures from Media Foundation and draws them as part of
+  our page; `player/mod.rs` is the page. A picture window of its own ended up behind
   ours, so do not go back to that. The pictures never leave the graphics card (`ring`); measure
   before changing that. `film.wgsl` places and colours them, `tune.rs` is the panel for it.
 - VP9 and AV1 are our own: `codec.rs` gives our decoders to the player of Windows (in this process only),
@@ -64,64 +65,65 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   changes, see their READMEs.
 - The player also opens files that are no downloads (`Own` in `player.rs`). Ask `player::bytes` and
   `player::series` for the bytes and the neighbours, never the list alone.
-- `gui/src/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
-  `src/subs.rs` the questions to OpenSubtitles.com. That site hears something only when the person
+- `crates/app/src/player/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
+  `crates/engine/src/subs.rs` the questions to OpenSubtitles.com. That site hears something only when the person
   wants it, and the key goes nowhere else.
-- `gui/src/small.rs` is the question before a download and the small progress
+- `crates/app/src/ui/small.rs` is the question before a download and the small progress
   window. `tend_small` opens, closes and resizes them after every message, from
   what is true in the list; nothing else touches them. The download already runs
   while the question is open (`Item::asking`); another folder or name is a `wish`
   that `List::move_next` carries out.
-- `gui/src/many.rs` has the tick boxes, the bar about the ticked ones and the `menu` of a
+- `crates/app/src/ui/many.rs` has the tick boxes, the bar about the ticked ones and the `menu` of a
   download. It acts only on what can be seen. Files are deleted through `system::to_bin`,
   after a question, never directly. `pop.rs` shows that menu above the page, where the
   mouse is, for "Actions" and the right button alike.
-- Every text box goes through `field()` in `gui/src/field.rs`: that is its right-click menu.
-- `gui/src/bar.rs` is the top bar of all our windows on Windows (the system's own
+- Every text box goes through `field()` in `crates/app/src/ui/field.rs`: that is its right-click menu.
+- `crates/app/src/ui/bar.rs` is the top bar of all our windows on Windows (the system's own
   stays on Linux and macOS). Its buttons stay on the right in Arabic too, like in
   every other window of the computer. `behind_bar` in `frame.rs` lets sidebars
   reach the top.
-- `gui/` is the window app (iced 0.14), working. `list.rs` holds the rules of the
-  list and `store.rs` saves it; neither draws. `main.rs` is state and events,
+- `crates/app` is the window app (iced 0.14), working. `list.rs` holds the rules of the
+  list and `store.rs` saves it; neither draws. `app/mod.rs` is the state, `app/msg.rs` what can
+  happen, `app/update.rs` one table that says who takes care of it (the files beside it, by subject),
   `i18n.rs` every word in both languages.
-- `gui/src/frame.rs` holds the four templates (where things sit), `view.rs` the
+- `crates/app/src/pages/frame.rs` holds the four templates (where things sit), `view.rs` the
   parts they share, `prefs.rs` the settings pages, `history()` in `frame.rs`.
-- `gui/src/look.rs` turns a few chosen colours into a readable theme and reads
+- `crates/app/src/ui/look.rs` turns a few chosen colours into a readable theme and reads
   any colour notation. Never use a fixed colour elsewhere; take it from `Palette`:
   `accent` for words and icons, `fill` with `on_fill` for areas.
-- `gui/src/dots.rs` and `dots.wgsl` move and draw the dots. All numbers for that are in `TUNING`. `home` in
+- `crates/app/src/ui/dots.rs` and `dots.wgsl` move and draw the dots. All numbers for that are in `TUNING`. `home` in
   the shader is where a dot belongs; `move_dots` pulls it there on a spring, on the card, and nothing
   else may set its place. `Dots::pause` decides
   when the next picture is worth it: handing over a picture costs more than what is in it. The tests run the real card. `design/templates.html` is the
   page the templates were chosen from; its shader is the same one in GLSL.
-- `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
+- `crates/app/src/system/bridge.rs` talks to browsers and to a second start, over a named pipe.
   `extension/` is the browser side; its decisions are in `rules.js`, which has
   no browser calls and is tested with Node.
-- `extension/finder.js` judges links (also without browser calls), `collect.js`
+- `extension/src/finder.js` judges links (also without browser calls), `collect.js`
   reads them out of a page, `links.js` is the list. `shield.js` runs inside the
   page, `shield-page.js` beside it. `extension/tricks/` is a page with the tricks
   of ad-heavy sites; a new trick gets added there first.
-- `extension/boxes.js` tells false boxes over a page from real ones (no browser calls, tested with
+- `extension/src/boxes.js` tells false boxes over a page from real ones (no browser calls, tested with
   Node); `shield-page.js` takes them away. Real captchas, sign-ins, cookie questions and words
   about ad blockers always stay. New kinds go into `boxes.test.mjs` first.
-- `extension/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
+- `extension/src/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).
   When in doubt they stay: a lost sign-in is worse than a kept ad cookie.
-- `extension/way.js` knows the way through pages that make people wait ("Jump to
+- `extension/src/way.js` knows the way through pages that make people wait ("Jump to
   file"): it only thinks, `way-page.js` looks and presses, `way-main.js` is the clock
   inside the page; it touches `Date` only if a countdown needs it, as some ad scripts freeze the
   tab for that. A new trick with the clock must be tried on a real page in a real window.
   `cnl.js` reads lists that sites hand to download managers
   (Click'n'Load). Test pages: `waits` in `tricks/serve.mjs`.
-- `extension/media.js` decides what is a video (no browser calls, tested with
+- `extension/src/media.js` decides what is a video (no browser calls, tested with
   Node), `player.js` is the round button on videos: it takes a
   free spot, off the page's own buttons, and stays where people drag it (per site). One film is one entry: never offer
   its sizes or pieces.
-- `gui/src/ui_tests.rs` clicks and types in the real view without a window, in
+- `crates/app/src/app/tests` clicks and types in the real view without a window, in
   both languages. Add to it with every change of the window.
-- `gui/src/install.rs`: Windows only. The program installs, updates and removes
+- `crates/app/src/system/install.rs`: Windows only. The program installs, updates and removes
   itself; no other installer is involved. It asks an open window to leave
   (`Ask::Leave`), which refuses if a download would be lost. Test it with
-  `node gui/setup.mjs <thrust-gui.exe>`; `THRUST_PLACE` keeps it away from the real one.
+  `node crates/app/setup.mjs <thrust-gui.exe>`; `THRUST_PLACE` keeps it away from the real one.
 - `design/logo.py` draws the logo and writes every icon file. Never edit those by hand.
   The name is written "Th" + bold "rust", also in Arabic.
 - `HANDOFF.md` has the design decisions and what comes next.
@@ -131,7 +133,7 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 cargo test --workspace                    # everything (about 1.5 minutes)
 cargo test -p thrust-gui                    # the window only (seconds)
 THRUST_PICTURES=<folder> cargo test -p thrust-gui   # also saves a picture of every state
-node --test extension/*.test.mjs extension/test.mjs   # the browser extension
+node --test extension/tests/*.test.mjs   # the browser extension
 node extension/tricks/chrome.mjs          # the same in a real Chrome, with its own empty profile
 CHROME=<brave.exe> node extension/tricks/chrome.mjs   # the same in Brave, which the owner uses
 THRUST_REAL=1 node extension/tricks/chrome.mjs  # also clicks a download and waits for the installed Thrust

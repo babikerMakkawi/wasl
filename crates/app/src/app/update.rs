@@ -249,7 +249,7 @@ impl App {
                 self.look.taken.remove(&hit.link);
                 return self.say(i18n::source_problem(self.settings.lang, &e).0);
             }
-            Msg::FilmAt(hit, watch, Ok(link)) => return self.on_film_at(hit, watch, link),
+            Msg::FilmAt(hit, watch, Ok(link)) => return self.on_film_at(&hit, watch, link),
             Msg::OnShelf(s, r) => {
                 if let Some(x) = self.look.shelves.iter_mut().find(|x| x.0 == s) {
                     x.1 = Some(r);
@@ -279,7 +279,7 @@ impl App {
                     return iced::widget::operation::focus(search::OWN_URL);
                 }
             }
-            Msg::Take(hit, watch) => return self.on_take(hit, watch),
+            Msg::Take(hit, watch) => return self.on_take(&hit, watch),
             Msg::OpenPage(p) => {
                 // Only web addresses get here; see `thrust::search`.
                 let _ = open::that_detached(p);

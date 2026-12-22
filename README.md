@@ -239,40 +239,7 @@ its list, with the links, in `%APPDATA%\Thrust` until you remove them from it.
 - A resume starts slightly early and compares the overlap with what is on disk,
   which proves it is the same file even with a link that works only once.
 
-| File | Job |
-|---|---|
-| `gui/src/list.rs`, `gui/src/store.rs` | The window's list, its rules, and saving it |
-| `extension/finder.js` | Which links are real, and where wrapped ones lead |
-| `extension/shield*.js` | The ad shield |
-| `src/torrent.rs` | Torrents: our own files, `librqbit` for the people |
-| `src/play.rs` | Feeds players from unfinished files |
-| `src/dash.rs`, `src/parts.rs` | Lists written in pages; which picture and sound belong together |
-| `src/hls.rs`, `src/stream.rs` | Streamed films: their lists, and fetching the pieces |
-| `src/ts.rs`, `src/mp4.rs`, `src/join.rs` | Joining the pieces into one MP4 |
-| `gui/src/bar.rs` | The top bar of the windows |
-| `gui/src/small.rs` | The question before a download, and the small progress window |
-| `gui/src/many.rs` | Tick boxes, the bar for many, and the menu of a download |
-| `gui/src/pop.rs`, `field.rs` | The menus behind the right mouse button: above the page, and in text boxes |
-| `gui/src/player.rs`, `gui/src/cinema.rs` | The player page; picture and sound |
-| `gui/src/float.rs`, `gui/src/tune.rs`, `gui/src/caption.rs` | The film in its small window; how it looks; subtitles |
-| `src/subs.rs` | Asks OpenSubtitles.com |
-| `src/webseed.rs` | Torrent pieces from web servers |
-| `src/search.rs` | Search sources: what they are asked and what they answer |
-| `gui/src/main.rs` | What the window does |
-| `gui/src/frame.rs`, `gui/src/view.rs` | The four templates, and the parts they share |
-| `gui/src/prefs.rs`, `gui/src/look.rs` | Settings pages; colours and everything else to choose |
-| `gui/src/codec.rs`, `gui/src/hard.rs`, `gui/src/soft.rs` | VP9 and AV1, by the graphics card or the processor |
-| `gui/src/card.rs`, `gui/src/plain.rs` | Computers without a graphics card |
-| `gui/src/dots.rs`, `gui/src/dots.wgsl` | The living dots, on the graphics card |
-| `gui/src/bridge.rs`, `extension/` | Browsers hand over their downloads |
-| `gui/src/system.rs` | Taskbar, staying awake, sleeping afterwards |
-| `src/engine.rs` | Connections, retries, resume, mirrors, final check |
-| `src/pieces.rs` | Who downloads which piece |
-| `src/journal.rs` | Crash-safe memory of a download |
-| `src/net.rs` | Requests, redirects, published mirrors and fingerprints |
-| `src/sources.rs`, `src/tuner.rs` | Server limits, number of connections |
-| `src/storage.rs`, `src/filename.rs` | Disk writing, safe file names |
-| `src/error.rs` | Every error with a plain-words fix |
+Where everything is: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Other Rust programs can use the engine too: `thrust::download()` returns a handle
 that reports progress four times a second, including a map of the pieces. Any
@@ -284,7 +251,7 @@ program can read `thrust get <link> --json`.
 cargo run --release -p thrust-gui         # the window
 cargo build --release --workspace       # both programs, in target/release
 cargo test --workspace
-node --test extension/test.mjs
+node --test extension/tests/*.test.mjs
 THRUST_SEEDS=30 cargo test total_chaos     # a longer torture run
 cargo run --release --example testserver # a local server to play with
 ```
@@ -296,10 +263,10 @@ dead links, wrong mirrors, silent lines, connection limits and more.
 
 - Servers without range support cannot resume. The program says so.
 - Copy-protected (DRM) streams are not supported and will not be.
-- No torrents or FTP yet.
+- No FTP.
 - Without a fingerprint, a mirror is checked by comparing samples, not every byte.
 
 ## License
 
 MIT, see `LICENSE`: use it, change it, pass it on. The font (IBM Plex, OFL) and the
-icons (Lucide, ISC) have their own, beside them in `gui/assets`.
+icons (Lucide, ISC) have their own, beside them in `crates/app/assets`.
