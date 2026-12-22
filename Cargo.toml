@@ -8,10 +8,13 @@ description = "A reliable download engine: small pieces, safe resume, mirror swi
 
 [workspace]
 members = [".", "gui", "vendor/iced_tiny_skia"]
+exclude = ["vendor/wgpu-hal", "vendor/iced_wgpu"]
 
-# Films on computers without a graphics card, see its README.
+# Each with one small change that we need, see their READMEs.
 [patch.crates-io]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+iced_wgpu = { path = "vendor/iced_wgpu" }
+wgpu-hal = { path = "vendor/wgpu-hal" }
 
 [[bin]]
 name = "thrust"

@@ -24,7 +24,7 @@ struct Scene {
     force: vec4f,
     // smallest and largest dot, how far a shape may move by itself in one picture, unused
     dot: vec4f,
-    // pointer (-1..1), is it there 0/1, are there springs 0/1
+    // pointer (-1..1), is it there 0/1, unused
     pointer: vec4f,
     // pictures at 60 a second since the last step, start anew 0/1, burst 0/1, new shape 0/1
     step: vec4f,
@@ -253,6 +253,18 @@ fn vs(
     @location(1) now: vec4f,
     @location(2) look: vec4f,
 ) -> Out {
+    return seen(corner, d, now.xy / (u.size.xy * .5), look);
+}
+
+// For cards that cannot move the dots: everybody is at home.
+@vertex
+fn vs_home(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
+    let h = home(u.a.w, d);
+    return seen(corner, d, h.s, vec4f(h.p.xy, h.per, h.loose));
+}
+
+// `look`: place in the shape (x, y), nearness, loose.
+fn seen(corner: u32, d: vec4f, s: vec2f, look: vec4f) -> Out {
     let t = u.a.x;
     let wide = u.size.x / u.size.y;
     let light = u.click.z;
@@ -263,17 +275,9 @@ fn vs(
     var m = clamp(u.a.y * 1.6 - d.z * .6, 0., 1.);
     m = m * m * (3. - 2. * m);
     let screen = mix(step(6.5, u.a.z), step(6.5, u.a.w), m);
-    var s = now.xy / (u.size.xy * .5);
-    var p = look.xy;
-    var per = look.z;
-    var loose = look.w;
-    if u.pointer.w < .5 { // no springs: everybody is at home
-        let h = home(u.a.w, d);
-        s = h.s;
-        p = h.p.xy;
-        per = h.per;
-        loose = h.loose;
-    }
+    let p = look.xy;
+    let per = look.z;
+    let loose = look.w;
     let arrow = step(5.5, u.a.w) * step(u.a.w, 6.5);
 
     // A soft light around the mouse, and a wave of light from a click.

@@ -33,8 +33,10 @@ fn look() -> bool {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Direct3D12::{D3D12CreateDevice, ID3D12Device};
     use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
+        IDXGIAdapter1, IDXGIFactory1, IDXGIFactory6,
     };
+    use windows::core::Interface;
     // To try how it is without one.
     if std::env::var_os("THRUST_NO_CARD").is_some() {
         return false;
@@ -44,7 +46,15 @@ fn look() -> bool {
         let Ok(f) = CreateDXGIFactory1::<IDXGIFactory1>() else {
             return false;
         };
-        (0..16).map_while(|n| f.EnumAdapters1(n).ok()).any(|a| {
+        // The one that will draw comes first, and the others are not woken up for nothing.
+        let f6 = f.cast::<IDXGIFactory6>().ok();
+        let low = DXGI_GPU_PREFERENCE_MINIMUM_POWER;
+        let all = (0..16).map_while(|n| match &f6 {
+            Some(f) => f.EnumAdapterByGpuPreference::<IDXGIAdapter1>(n, low).ok(),
+            None => f.EnumAdapters1(n).ok(),
+        });
+        let mut all = all;
+        all.any(|a| {
             let real = a
                 .GetDesc1()
                 .is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0);

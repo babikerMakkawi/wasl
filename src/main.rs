@@ -146,7 +146,8 @@ impl Common {
     }
 }
 
-#[tokio::main]
+// More threads are no faster, they only cost more.
+#[tokio::main(worker_threads = 4)]
 async fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let code = match cli.command {

@@ -304,6 +304,27 @@ pub fn less_motion() -> bool {
     false
 }
 
+/// The start needs a lot that is never needed again: the shaders are made, all fonts are looked
+/// through. Windows gets back what is free, and takes what nobody touches out of the memory.
+pub fn tidy_memory() {
+    #[cfg(all(windows, not(test)))]
+    {
+        use windows_sys::Win32::System::Memory::{
+            GetProcessHeap, HeapCompact, HeapOptimizeResources, HeapSetInformation,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        // SAFETY: plain orders for this program, with a live value of the right size.
+        unsafe {
+            // HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags.
+            let how = [1u32, 0];
+            let (at, long) = ((&raw const how).cast(), size_of_val(&how));
+            HeapSetInformation(std::ptr::null_mut(), HeapOptimizeResources, at, long);
+            HeapCompact(GetProcessHeap(), 0);
+            SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    }
+}
+
 /// Is this place on a screen that is there now? In units of the page.
 pub fn on_screen(x: f32, y: f32) -> bool {
     #[cfg(windows)]

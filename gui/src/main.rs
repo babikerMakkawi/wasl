@@ -367,6 +367,18 @@ fn main() -> iced::Result {
         }
         Err(_) => {} // no lock, but still better than no window
     }
+    // One thread for each processor is the usual number. Four download just as fast (1 GB a
+    // second from this computer itself) for a quarter less work.
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
+        let n = std::thread::available_parallelism().map_or(2, |n| n.get());
+        // SAFETY: nothing else runs yet.
+        unsafe { std::env::set_var("TOKIO_WORKER_THREADS", n.min(4).to_string()) };
+    }
+    // Reading the fonts of the computer takes a while. The window waits for them anyway, but
+    // meanwhile the graphics card can get ready.
+    let _ = std::thread::Builder::new().name("fonts".into()).spawn(|| {
+        iced::advanced::graphics::text::font_system();
+    });
     card::choose();
     iced::daemon(App::new, App::update, view_of)
         .title(|a: &App, id| small::title(a, id).unwrap_or_else(|| a.title()))
@@ -1480,7 +1492,10 @@ impl App {
             Msg::Many(what) => return self.many(what),
             Msg::Bar(of, press) => return self.pressed(of, press),
             Msg::Maximized(on) => self.maximized = on,
-            Msg::Settled => self.settled = true,
+            Msg::Settled => {
+                self.settled = true;
+                system::tidy_memory();
+            }
             Msg::Moved(id, to) => {
                 let told = match &to {
                     Some(_) => Task::none(),
@@ -2195,7 +2210,13 @@ impl App {
                 return window::raw_id::<Msg>(id).map(Msg::Handle);
             }
             Msg::Handle(h) => self.raw_window = Some(h),
-            Msg::Unfocused => self.focused = false,
+            Msg::Unfocused => {
+                self.focused = false;
+                // In the background without work it should not be noticed at all.
+                if self.settled && self.list.running() == 0 && self.player.is_none() {
+                    system::tidy_memory();
+                }
+            }
             Msg::Dropped(p) => {
                 if caption::is_one(&p) && self.page == Page::Player && self.player.is_some() {
                     return self.captions(caption::Do::Files(vec![p]));

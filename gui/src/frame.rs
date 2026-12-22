@@ -201,9 +201,10 @@ pub fn dots(app: &App) -> Dots {
         // 100 KB/s is a trickle, 100 MB/s a flood; people feel the steps
         // between them evenly.
         energy: if busy {
-            ((speed / 1e5).max(1.0).log10() / 3.0).clamp(0.1, 1.0) as f32
+            ((speed / 1e5).max(1.0).log10() / 3.0).clamp(f64::from(crate::dots::IDLE) * 1.5, 1.0)
+                as f32
         } else {
-            0.1
+            crate::dots::IDLE
         },
         problem: app.list.items.iter().any(problem),
         here: if looks.template == Template::Cockpit {

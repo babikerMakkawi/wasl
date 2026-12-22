@@ -8,6 +8,7 @@ use iced::time::{Duration, Instant};
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Event, Rectangle, mouse, touch, window};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
 
 /// Everything about how the dots move and look. Forces are per picture at 60 a second, and
@@ -37,6 +38,13 @@ struct Tuning {
     /// were wanted sooner. Never fewer than `fewest`.
     slow: f32,
     fewest: usize,
+    /// Seconds after the last touch, click or change that every picture is drawn. Later only
+    /// so many as it takes for a movement of one point: nobody sees more.
+    lively: f32,
+    /// Seconds without a touch, and without a download, after which all of it comes to rest,
+    /// and how long that takes. Then nothing is drawn at all.
+    patience: f32,
+    settle: f32,
 }
 
 const TUNING: Tuning = Tuning {
@@ -52,13 +60,18 @@ const TUNING: Tuning = Tuning {
     look: 1.5,
     slow: 0.024,
     fewest: 4_000,
+    lively: 1.5,
+    patience: 60.0,
+    settle: 4.0,
 };
 
-const DOTS: usize = 36_000;
+/// `energy` while nothing is downloading.
+pub const IDLE: f32 = 0.1;
 /// Bytes of a `Dot` in dots.wgsl.
 const PLACE: u64 = 48;
 /// Columns and rows for the shape that fills the whole screen.
 const GRID: (usize, usize) = (255, 141);
+const DOTS: usize = GRID.0 * GRID.1;
 
 /// Where the shape sits: centre and size, as shares of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,6 +128,13 @@ pub struct State {
     /// How many dots this computer manages, and how it went lately.
     count: usize,
     pace: Pace,
+    /// Seconds since something happened to the dots, and since anybody touched the window.
+    calm: f32,
+    alone: f32,
+    /// 1: it flows. 0: it has come to rest.
+    awake: f32,
+    /// When the picture after the last one was wanted.
+    wanted: f32,
 }
 
 /// How long pictures take.
@@ -182,11 +202,23 @@ impl Default for State {
             gone: 0.0,
             count: DOTS,
             pace: Pace::default(),
+            calm: 0.0,
+            alone: 0.0,
+            awake: 1.0,
+            wanted: 0.016,
         }
     }
 }
 
 impl State {
+    /// Somebody is there, and the dots have something to do.
+    fn touched<M>(&mut self) -> Option<shader::Action<M>> {
+        let slept = self.awake < 1.0 || self.calm >= TUNING.lively;
+        (self.calm, self.alone) = (0.0, 0.0);
+        // The next picture may be a while away.
+        slept.then(shader::Action::request_redraw)
+    }
+
     fn burst(&mut self, at: (f32, f32)) {
         self.click = (at.0, at.1, self.time);
         self.clicks = self.clicks.wrapping_add(1);
@@ -202,14 +234,24 @@ impl State {
         let dt = gone.min(TUNING.longest);
         self.gone = dt * 60.0;
         self.steps = self.steps.wrapping_add(1);
-        if let Some(wanted) = d.pause() {
-            self.count = self.pace.count(self.count, gone, wanted.as_secs_f32());
+        self.count = self.pace.count(self.count, gone, self.wanted);
+        self.calm += dt;
+        self.alone += gone.min(1.0);
+        let spot = self.spot.unwrap_or(d.spot);
+        let glides = (spot.x - d.spot.x).abs() + (spot.y - d.spot.y).abs() > 0.004
+            || (spot.size - d.spot.size).abs() > 0.002;
+        let turns = (f32::from(u8::from(d.problem)) - self.problem).abs() > 0.02;
+        if self.to != d.shape || glides || turns {
+            self.calm = 0.0;
         }
+        let rests = self.alone > TUNING.patience && d.energy <= IDLE;
+        let way = if rests { -dt } else { dt * 4.0 };
+        self.awake = (self.awake + way / TUNING.settle).clamp(0.0, 1.0);
         let near = |speed: f32| 1.0 - (-dt * speed).exp();
         self.energy += (d.energy - self.energy) * near(1.8);
         self.problem += (f32::from(u8::from(d.problem)) - self.problem) * near(3.0);
         let calm = if d.motion == Motion::Calm { 0.4 } else { 1.0 };
-        self.time += dt * calm * (0.35 + 1.25 * self.energy);
+        self.time += dt * calm * (0.35 + 1.25 * self.energy) * self.awake;
         // The lens glides instead of jumping, and melts away when the mouse
         // rests or leaves.
         self.still += dt;
@@ -240,15 +282,38 @@ impl State {
     }
 }
 
+/// How far the dots of a shape go by themselves, in sizes of it for each second of `time`.
+fn drift(s: Shape) -> f32 {
+    match s {
+        Shape::Auto | Shape::Ring | Shape::Ribbons => 0.15,
+        Shape::Blob | Shape::Galaxy => 0.28,
+        Shape::Dust => 0.05,
+        Shape::Arrow => 0.12,
+        Shape::Screen => 0.0,
+    }
+}
+
 impl Dots {
-    /// Until the next picture. None: they do not move.
-    fn pause(&self) -> Option<Duration> {
-        match self.motion {
-            _ if self.still => None,
-            Motion::Full => Some(Duration::from_millis(16)),
-            Motion::Calm => Some(Duration::from_millis(40)),
-            Motion::Off => None,
+    /// Until the next picture. None: nothing moves, so none is needed. The numbers are a
+    /// little shorter than one, two and three pictures of a usual screen, to hit them.
+    fn pause(&self, s: &State, height: f32) -> Option<Duration> {
+        let ms = Duration::from_millis;
+        if self.still || self.motion == Motion::Off {
+            return None;
         }
+        if s.calm < TUNING.lively {
+            return Some(ms(16));
+        }
+        if s.awake == 0.0 {
+            return None;
+        }
+        let points = drift(s.to) * self.spot.size * height * (0.35 + 1.25 * s.energy);
+        Some(ms(match self.motion {
+            Motion::Calm => 46,
+            _ if points > 40.0 => 16,
+            _ if s.to == Shape::Screen => 46,
+            _ => 30,
+        }))
     }
 }
 
@@ -278,28 +343,41 @@ impl<M> shader::Program<M> for Dots {
                 s.target = Some(place(*position));
                 s.pointer = s.target;
                 s.still = 0.0;
-                None
+                s.touched()
             }
             Event::Mouse(mouse::Event::ButtonPressed(_)) if self.follow => {
                 s.burst(s.target.unwrap_or_default());
-                None
+                s.touched()
             }
             Event::Touch(touch::Event::FingerPressed { position, .. }) if self.follow => {
                 s.target = Some(place(*position));
                 s.pointer = s.target;
                 s.still = 0.0;
                 s.burst(place(*position));
-                None
+                s.touched()
             }
             Event::Mouse(mouse::Event::CursorLeft)
             | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
                 s.pointer = None;
-                None
+                s.touched()
             }
             Event::Window(window::Event::RedrawRequested(now)) if self.awake => {
-                let pause = self.pause()?;
+                if self.still || self.motion == Motion::Off {
+                    return None;
+                }
                 s.step(self, *now);
+                let pause = self.pause(s, bounds.height)?;
+                s.wanted = pause.as_secs_f32();
                 Some(shader::Action::request_redraw_at(*now + pause))
+            }
+            // Without `follow` the dots do not care, but they do wake up.
+            Event::Mouse(_) | Event::Touch(_) | Event::Keyboard(_) if s.awake < 1.0 => {
+                s.alone = 0.0;
+                Some(shader::Action::request_redraw())
+            }
+            Event::Mouse(_) | Event::Touch(_) | Event::Keyboard(_) => {
+                s.alone = 0.0;
+                None
             }
             _ => None,
         }
@@ -341,11 +419,19 @@ impl<M> shader::Program<M> for Dots {
                 [t.stiffness.0, t.stiffness.1, t.damping, t.reach],
                 [t.push, t.burst, t.burst_share.0, t.burst_share.1],
                 [t.size.0, t.size.1, t.along, 0.0],
-                [pointer.0, pointer.1, on(there), on(!still)],
+                [pointer.0, pointer.1, on(there), 0.0],
                 [s.gone, 0.0, 0.0, 0.0],
             ],
             // The screen of dots is a grid; it would get holes.
-            count: if to == Shape::Screen { DOTS } else { s.count } as u32,
+            // The screen of dots is a grid: with fewer it would get holes, and more are never
+            // seen. While it comes or goes the others are needed too.
+            count: match (from, to) {
+                (Shape::Screen, Shape::Screen) => ON_SCREEN,
+                _ if to == Shape::Screen && morph >= 1.0 => ON_SCREEN,
+                _ if to == Shape::Screen => DOTS,
+                _ => s.count,
+            } as u32,
+            rests: still,
             born: s.born,
             step: s.steps,
             clicks: s.clicks,
@@ -373,23 +459,34 @@ pub struct Picture {
     /// Exactly the `Scene` of dots.wgsl. What is still zero there only the card's side knows.
     scene: Scene,
     count: u32,
+    /// Everybody is at home: there are no steps.
+    rests: bool,
     born: u32,
     step: u32,
     clicks: u32,
 }
 
 pub struct Painter {
-    /// Light adds up on black; on white, dots cover.
-    dark: wgpu::RenderPipeline,
-    light: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
+    parts: Arc<OnceLock<Parts>>,
+    begun: bool,
+    /// What was moved last: window, step, clicks, shape.
+    last: Option<(u32, u32, u32, f32)>,
+}
+
+/// All that the card needs. It takes the driver a moment to make it, so that happens beside
+/// the window: the page is there at once, and the dots come together a little later.
+struct Parts {
+    module: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    /// On black, on white. Made when it is needed.
+    draw: [OnceLock<wgpu::RenderPipeline>; 2],
     scene: wgpu::Buffer,
     group: wgpu::BindGroup,
     dots: wgpu::Buffer,
     /// Place and speed of every dot.
     places: wgpu::Buffer,
     springs: Option<(wgpu::ComputePipeline, wgpu::BindGroup)>,
-    /// What was moved last: window, step, clicks, shape.
-    last: Option<(u32, u32, u32, f32)>,
 }
 
 fn bytes(v: &[[f32; 4]]) -> Vec<u8> {
@@ -409,6 +506,13 @@ fn plain(v: &Scene) -> [u8; size_of::<Scene>()] {
     }
     all
 }
+
+/// Is it seen in the shape that fills the whole screen?
+fn on_screen(d: &[f32; 4]) -> bool {
+    let cell = |v: f32, n: usize| (v * n as f32) as usize;
+    cell(d[0], GRID.0) % 2 == 0 && cell(d[1], GRID.1) % 2 == 0
+}
+const ON_SCREEN: usize = GRID.0.div_ceil(2) * GRID.1.div_ceil(2);
 
 /// Every dot: its place on the grid and two random numbers. In no order, so that any first
 /// part of them forms the same shapes, only thinner.
@@ -433,12 +537,52 @@ fn cloud() -> Vec<[f32; 4]> {
     for i in (1..DOTS).rev() {
         all.swap(i, ((random() * (i + 1) as f32) as usize).min(i));
     }
+    // The screen of dots shows every second column and row: those come first.
+    all.sort_by_key(|d| !on_screen(d));
     all
 }
 
 impl Pipeline for Painter {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         crate::cinema::remember_card(device);
+        Painter {
+            format,
+            parts: Arc::default(),
+            begun: false,
+            last: None,
+        }
+    }
+}
+
+impl Painter {
+    /// What is needed to draw on black or white, as soon as it is there.
+    fn parts(&mut self, device: &wgpu::Device, light: bool, wait: bool) -> Option<&Parts> {
+        if !self.begun {
+            self.begun = true;
+            let (to, device, format) = (self.parts.clone(), device.clone(), self.format);
+            let work = move || {
+                let _ = to.set(Parts::new(&device, format, light));
+            };
+            // Without another thread it takes its time here.
+            let other = std::thread::Builder::new().name("dots".into());
+            if other.spawn(work.clone()).is_err() {
+                work();
+            }
+        }
+        if wait {
+            self.parts.wait();
+        }
+        let p = self.parts.get()?;
+        p.draw[light as usize].get_or_init(|| {
+            let springs = p.springs.is_some();
+            Parts::pipeline(device, &p.module, &p.layout, self.format, light, springs)
+        });
+        Some(p)
+    }
+}
+
+impl Parts {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, light: bool) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("thrust dots"),
             source: wgpu::ShaderSource::Wgsl(include_str!("dots.wgsl").into()),
@@ -483,77 +627,17 @@ impl Pipeline for Painter {
                 resource: scene.as_entire_binding(),
             }],
         });
-        let all = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let make = |dst_factor| {
-            let part = |src_factor, dst_factor| wgpu::BlendComponent {
-                src_factor,
-                dst_factor,
-                operation: wgpu::BlendOperation::Add,
-            };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("thrust dots"),
-                layout: Some(&all),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        wgpu::VertexBufferLayout {
-                            array_stride: 16,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-                        },
-                        wgpu::VertexBufferLayout {
-                            array_stride: PLACE,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &[
-                                wgpu::VertexAttribute {
-                                    format: wgpu::VertexFormat::Float32x4,
-                                    offset: 0,
-                                    shader_location: 1,
-                                },
-                                wgpu::VertexAttribute {
-                                    format: wgpu::VertexFormat::Float32x4,
-                                    offset: 32,
-                                    shader_location: 2,
-                                },
-                            ],
-                        },
-                    ],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState {
-                            color: part(wgpu::BlendFactor::SrcAlpha, dst_factor),
-                            alpha: part(wgpu::BlendFactor::Zero, wgpu::BlendFactor::One),
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: None,
-            })
-        };
         // Every card that Windows draws with has this. An old one elsewhere may not: there the
         // dots are always at home.
         let limits = device.limits();
         let able = limits.max_compute_workgroups_per_dimension > 0
             && limits.max_storage_buffers_per_shader_stage >= 2;
-        let springs = able.then(|| {
+        let spring = || {
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("thrust springs"),
                 layout: None,
@@ -573,17 +657,98 @@ impl Pipeline for Painter {
                 entries: &entries,
             });
             (pipeline, group)
+        };
+        // Two halves of the work, side by side.
+        let (springs, pipeline) = std::thread::scope(|all| {
+            let springs = able.then(|| all.spawn(spring));
+            let pipeline = Parts::pipeline(device, &module, &layout, format, light, able);
+            (springs.and_then(|s| s.join().ok()), pipeline)
         });
-        Painter {
-            dark: make(wgpu::BlendFactor::One),
-            light: make(wgpu::BlendFactor::OneMinusSrcAlpha),
+        let p = Parts {
+            module,
+            layout,
+            draw: Default::default(),
             scene,
             group,
             dots,
             places,
             springs,
-            last: None,
-        }
+        };
+        let _ = p.draw[light as usize].set(pipeline);
+        p
+    }
+
+    fn pipeline(
+        device: &wgpu::Device,
+        module: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        format: wgpu::TextureFormat,
+        light: bool,
+        springs: bool,
+    ) -> wgpu::RenderPipeline {
+        // Light adds up on black; on white, dots cover.
+        let dst_factor = match light {
+            true => wgpu::BlendFactor::OneMinusSrcAlpha,
+            false => wgpu::BlendFactor::One,
+        };
+        let part = |src_factor, dst_factor| wgpu::BlendComponent {
+            src_factor,
+            dst_factor,
+            operation: wgpu::BlendOperation::Add,
+        };
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("thrust dots"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some(if springs { "vs" } else { "vs_home" }),
+                compilation_options: Default::default(),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: PLACE,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &[
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x4,
+                                offset: 0,
+                                shader_location: 1,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x4,
+                                offset: 32,
+                                shader_location: 2,
+                            },
+                        ],
+                    },
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: part(wgpu::BlendFactor::SrcAlpha, dst_factor),
+                        alpha: part(wgpu::BlendFactor::Zero, wgpu::BlendFactor::One),
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        })
     }
 }
 
@@ -605,23 +770,26 @@ impl Primitive for Picture {
         scene[5][3] = real;
         let shape = scene[0][3];
         let now = (self.born, self.step, self.clicks, shape);
-        let moving = scene[12][3] > 0.5 && p.springs.is_some();
-        if !moving {
-            scene[12][3] = 0.0;
-            p.last = None;
-        }
-        let old = p.last.filter(|l| l.0 == self.born);
+        let last = p.last;
+        let light = scene[5][2] > 0.5;
+        let wait = self.rests || cfg!(test);
+        let Some(parts) = p.parts(device, light, wait) else {
+            return;
+        };
+        let old = last.filter(|l| l.0 == self.born && !self.rests);
         // A window may be drawn twice for one step.
-        let go = moving && old.is_none_or(|l| l.1 != self.step);
+        let go = old.is_none_or(|l| l.1 != self.step);
         if go {
             let on = |b: bool| f32::from(u8::from(b));
             scene[13][1] = on(old.is_none());
             scene[13][2] = on(old.is_some_and(|l| l.2 != self.clicks));
             scene[13][3] = on(old.is_none_or(|l| l.3 != shape));
-            p.last = Some(now);
         }
-        queue.write_buffer(&p.scene, 0, &plain(&scene));
-        if go && let Some((pipeline, group)) = &p.springs {
+        if self.rests {
+            (scene[0][2], scene[13][0]) = (shape, 0.0);
+        }
+        queue.write_buffer(&parts.scene, 0, &plain(&scene));
+        if go && let Some((pipeline, group)) = &parts.springs {
             let mut all = device.create_command_encoder(&Default::default());
             let mut pass = all.begin_compute_pass(&Default::default());
             pass.set_pipeline(pipeline);
@@ -630,11 +798,18 @@ impl Primitive for Picture {
             drop(pass);
             queue.submit([all.finish()]);
         }
+        p.last = (!self.rests).then_some(now);
     }
 
     fn draw(&self, p: &Painter, pass: &mut wgpu::RenderPass<'_>) -> bool {
         let light = self.scene[5][2] > 0.5;
-        pass.set_pipeline(if light { &p.light } else { &p.dark });
+        let Some(p) = p.parts.get() else {
+            return true;
+        };
+        let Some(pipeline) = p.draw[light as usize].get() else {
+            return true;
+        };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &p.group, &[]);
         pass.set_vertex_buffer(0, p.dots.slice(..));
         pass.set_vertex_buffer(1, p.places.slice(..));
@@ -726,8 +901,8 @@ mod tests {
             let a = wait.ok()?;
             let wait = futures::executor::block_on(a.request_device(&Default::default()));
             let (device, queue) = wait.ok()?;
-            let painter = Painter::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
-            painter.springs.as_ref()?;
+            let mut painter = Painter::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
+            painter.parts(&device, false, true)?.springs.as_ref()?;
             Some(Card {
                 device,
                 queue,
@@ -761,7 +936,7 @@ mod tests {
                 mapped_at_creation: false,
             });
             let mut e = self.device.create_command_encoder(&Default::default());
-            e.copy_buffer_to_buffer(&self.painter.places, 0, &copy, 0, long);
+            e.copy_buffer_to_buffer(&self.painter.parts.wait().places, 0, &copy, 0, long);
             self.queue.submit([e.finish()]);
             copy.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
@@ -828,7 +1003,11 @@ mod tests {
             assert!(jump.fold(0.0, f32::max) < 80.0, "{shape:?}: one jumped");
             assert!(astray(&after) > 100.0);
             c.run(&d, 240, 16.0);
-            let left = astray(&c.see());
+            let mut all = c.see();
+            if shape == Shape::Screen {
+                all.truncate(ON_SCREEN); // nobody looks after the others
+            }
+            let left = astray(&all);
             assert!(left < 0.5, "{shape:?}: {left} from home");
         }
 
@@ -912,6 +1091,51 @@ mod tests {
             println!("{rate}: {half} {most}");
             assert!(half < 0.5 && most < 6.0, "{rate} a second: {half}, {most}");
         }
+    }
+
+    #[test]
+    fn no_picture_that_nobody_needs() {
+        let mut d = galaxy();
+        d.energy = IDLE;
+        let mut s = State::default();
+        let mut now = Instant::now();
+        let mut run = |s: &mut State, d: &Dots, secs: f32| {
+            let mut n = 0;
+            let mut left = secs;
+            while left > 0.0 {
+                let Some(p) = d.pause(s, 700.0) else { break };
+                now += p;
+                left -= p.as_secs_f32();
+                s.step(d, now);
+                n += 1;
+            }
+            n
+        };
+        assert!(run(&mut s, &d, 1.0) > 55, "it is just forming");
+        run(&mut s, &d, 2.0);
+        assert!((25..40).contains(&run(&mut s, &d, 1.0)), "it only turns");
+        // Somebody moves the mouse.
+        assert!(s.touched::<()>().is_some() && s.touched::<()>().is_none());
+        assert!(run(&mut s, &d, 1.0) > 55);
+        // Nobody is there: it comes to rest, without a jolt, and nothing is drawn.
+        run(&mut s, &d, 200.0);
+        assert!(s.awake == 0.0 && run(&mut s, &d, 10.0) == 0);
+        assert!(s.touched::<()>().is_some());
+        run(&mut s, &d, 3.0);
+        assert_eq!(s.awake, 1.0);
+        // While something downloads it goes on, the faster the livelier.
+        d.energy = 1.0;
+        run(&mut s, &d, 200.0);
+        assert!(s.awake == 1.0 && run(&mut s, &d, 1.0) > 55);
+        // The grid of dots stands still, only its light changes.
+        d.shape = Shape::Screen;
+        run(&mut s, &d, 5.0);
+        assert!(run(&mut s, &d, 1.0) < 25);
+        let first = cloud();
+        assert_eq!(first.iter().filter(|d| on_screen(d)).count(), ON_SCREEN);
+        assert!(first[..ON_SCREEN].iter().all(on_screen));
+        d.motion = Motion::Off;
+        assert!(d.pause(&s, 700.0).is_none());
     }
 
     #[test]
