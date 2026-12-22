@@ -65,7 +65,8 @@ fn sized(width: f32, shape: f32) -> Size {
 impl App {
     /// Somebody looks at the film, here or there.
     pub fn watching(&self) -> bool {
-        self.page == crate::Page::Player || self.player.as_ref().is_some_and(|p| p.out)
+        self.page == crate::pages::frame::Page::Player
+            || self.player.as_ref().is_some_and(|p| p.out)
     }
 
     /// After every message: the window follows what is true.
@@ -112,7 +113,9 @@ impl App {
         };
         match what {
             Do::Swap if p.out => return self.float(Do::Back),
-            Do::Swap if self.page == crate::Page::Player => return self.float(Do::Out),
+            Do::Swap if self.page == crate::pages::frame::Page::Player => {
+                return self.float(Do::Out);
+            }
             Do::Swap => {}
             Do::Out => {
                 p.out = p.now.picture.is_some();
@@ -123,7 +126,7 @@ impl App {
             }
             Do::Back => {
                 p.out = false;
-                self.page = crate::Page::Player;
+                self.page = crate::pages::frame::Page::Player;
                 let front = self.window.map_or(Task::none(), |w| {
                     Task::batch([window::minimize(w, false), window::gain_focus(w)])
                 });
@@ -149,7 +152,7 @@ impl App {
                 if let Some(p) = &mut self.player {
                     p.out = false;
                 }
-                self.page = crate::Page::Player;
+                self.page = crate::pages::frame::Page::Player;
                 self.save()
             }
             Msg::Escape | Msg::FullScreen => self.float(Do::Back),
