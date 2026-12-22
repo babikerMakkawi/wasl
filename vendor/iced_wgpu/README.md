@@ -1,8 +1,11 @@
-# iced_wgpu 0.14.0, with one change
+# iced_wgpu 0.14.0, with two changes
 
 The part of [iced](https://github.com/iced-rs/iced) that draws a window with a graphics card. It
 keeps pictures in a store of 2048 by 2048 dots, 16 MB from the start. We have one small logo, and
-small pictures on the search page. Changed is only `src/image/atlas.rs`: 1024 by 1024.
+small pictures on the search page. So `src/image/atlas.rs` begins with 1024 by 1024.
+
+It also made its shaders one after the other before the first picture. In `src/engine.rs` they are made side
+by side on threads (`Soon`), and only who needs one waits for it.
 
 MIT license, Copyright 2019 Héctor Ramón and iced contributors:
 

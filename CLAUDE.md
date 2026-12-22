@@ -60,7 +60,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   too slow, so that the sound stays right. `the_card_makes_the_same_pictures` compares both dot by dot, on
   every card there is; run it after every change there (THRUST_FILM and THRUST_CARD try more).
 - `card.rs` finds out if there is a card; `THRUST_NO_CARD=1` pretends there is none. Then tiny-skia draws,
-  the dots rest, and `plain.rs` shows films. `vendor/iced_tiny_skia` is iced's own with one change, see its README.
+  the dots rest, and `plain.rs` shows films. `vendor/` has three libraries with small
+  changes, see their READMEs.
 - The player also opens files that are no downloads (`Own` in `player.rs`). Ask `player::bytes` and
   `player::series` for the bytes and the neighbours, never the list alone.
 - `gui/src/float.rs` is the film in its small window above all others, `caption.rs` the subtitles,
@@ -90,7 +91,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   `accent` for words and icons, `fill` with `on_fill` for areas.
 - `gui/src/dots.rs` and `dots.wgsl` move and draw the dots. All numbers for that are in `TUNING`. `home` in
   the shader is where a dot belongs; `move_dots` pulls it there on a spring, on the card, and nothing
-  else may set its place. The tests run the real card. `design/templates.html` is the
+  else may set its place. `Dots::pause` decides
+  when the next picture is worth it: handing over a picture costs more than what is in it. The tests run the real card. `design/templates.html` is the
   page the templates were chosen from; its shader is the same one in GLSL.
 - `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
   `extension/` is the browser side; its decisions are in `rules.js`, which has
@@ -146,6 +148,10 @@ thrust-gui --play <link>                    # play it as soon as possible
 ```
 
 ## Size of the program
+- The first picture is there after 0.4 seconds: nothing that takes longer than a moment may happen before it
+  or on the thread of the window. Measure start, card and memory before and after a change of these.
+- `system::tidy_memory` gives memory back after the start and in the background. Four threads do the downloads:
+  more were no faster and cost a third more work.
 - `Cargo.toml` compiles for size, but for a list of fast libraries. New ones that data flows
   through, or that draw, go on that list; measure with a local download. No `panic = "abort"`.
 

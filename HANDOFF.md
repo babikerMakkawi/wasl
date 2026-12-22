@@ -621,6 +621,30 @@ browser first (18 December 2026, signed out).
 - Fewer dots on a slow computer (`Pace`), never fewer than 4,000. They are in no order, so any part of
   them forms the whole shape. If Windows is told to show no animations, the shape stands still.
 
+## Twenty-ninth round: lighter and faster as a whole
+- **Measured first, and the guesses were wrong.** Not the dots cost the card, but handing over a picture:
+  an empty one cost three quarters of a full one. So there are fewer: 60 a second only while the pointer,
+  a click or a new shape is at work, or the shape is fast; 30 while it only turns; 20 for the screen of
+  dots, which stands still; none after a minute without anybody and without a download.
+- **The start** took 1.1 seconds. wgpu asked every graphics card of the computer what it can, the shaders were
+  made one after the other, and nothing was shown before that. Now only the wanted card is asked (the large
+  one of a laptop sleeps on), the shaders are made side by side while the window opens, the fonts are
+  read meanwhile, and the dots come a moment after the page.
+- What is left of the start is Windows itself: opening the surface of the window loads the drivers of
+  both cards (0.2 seconds). Loading them earlier on another thread did not help, and drawing through
+  DirectComposition does not work with the window library.
+- **Memory**: the shaders and fonts leave a lot behind. `system::tidy_memory` gives it back six seconds after the
+  start, and when the window goes to the back without work.
+- **Threads**: one for each processor (16) downloaded no faster than four, for a third more work.
+- **Size stayed at 31.1 MB.** Tried and taken back: `av1oxide` without its part for AVX-512 is 1.8 MB less, but
+  AV1 without a card then takes a fifth more (88 and 106 percent of one processor, 1080p); the JPEG
+  library compiled for size is 24 KB less. What is left is what the program can do.
+- **Before and after** on the owner's laptop, window in front, nothing downloading: first picture 1166 and 424 ms;
+  work of the card 350 and 186 thousandths of a second each second for the galaxy, 151 and 109 for the screen;
+  of the processor 198 and 111, 86 and 73 million cycles; threads 45 and 32. Memory of its own 152 and
+  137 MB; in use at the moment 136 and 14 MB, which is mostly memory handed back that Windows can
+  give to others, not memory that is no longer needed. AV1 without a card is as before.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
