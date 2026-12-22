@@ -605,6 +605,22 @@ browser first (18 December 2026, signed out).
 - HEVC stays out: it would need licenses for its patents. Windows plays it if the computer has the
   decoder from the shop of Microsoft.
 
+## Twenty-eighth round: dots on springs
+- The owner wanted better motion and finer dots, with the same shapes, colours and places. Before, the
+  place of every dot was worked out anew for each picture, so nothing could swing or be thrown.
+- **Now each dot has a place and a speed of its own**, kept on the card (`move_dots` in `dots.wgsl`, 36,000
+  dots, no work for the processor). What the shape was before is the `home` they are pulled to. The
+  shape turns by itself and takes them along; the spring is for what comes on top: another shape, the
+  pointer, a click. Without that every shape would be a little late and smeared.
+- **The same at any number of pictures a second**: one step is a matrix, and it is raised to the power of the
+  time that has gone by. At 30, 120 and 144 a second half of the dots are within 0.02 points of
+  where they are at 60.
+- A click bursts only on a free place, as buttons keep theirs. The dots capture nothing.
+- Dots are 1 to 2.1 points (the few bright stars were larger before), with an edge that covers parts
+  of a pixel. What they cover less they give as light.
+- Fewer dots on a slow computer (`Pace`), never fewer than 4,000. They are in no order, so any part of
+  them forms the whole shape. If Windows is told to show no animations, the shape stands still.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

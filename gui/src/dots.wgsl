@@ -1,5 +1,6 @@
-// Thousands of dots that form one shape, flow with the speed of the downloads
-// and make way for the mouse. One small square per dot.
+// Thousands of dots that form one shape and flow with the speed of the downloads.
+// `home` says where each belongs right now. `move_dots` pulls it there with a spring, and
+// remembers place and speed from picture to picture; `vs` and `fs` draw it.
 
 struct Scene {
     // time, morph 0..1, shape before, shape now
@@ -12,18 +13,42 @@ struct Scene {
     size: vec4f,
     // mouse, centre (all -1..1)
     at: vec4f,
-    // click, light theme 0/1, unused
+    // click, light theme 0/1, real pixels per point
     click: vec4f,
     main: vec4f,
     second: vec4f,
     problem: vec4f,
+    // softest spring, stiffest spring, what is left of the speed, reach of the pointer
+    spring: vec4f,
+    // push of the pointer, burst, weakest and strongest share of the burst
+    force: vec4f,
+    // smallest and largest dot, how far a shape may move by itself in one picture, unused
+    dot: vec4f,
+    // pointer (-1..1), is it there 0/1, are there springs 0/1
+    pointer: vec4f,
+    // pictures at 60 a second since the last step, start anew 0/1, burst 0/1, new shape 0/1
+    step: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: Scene;
+
+struct Dot {
+    // In points from the middle of the window, upwards.
+    pos: vec2f,
+    speed: vec2f,
+    home: vec2f,
+    unused: vec2f,
+    // What `vs` needs to know of the shape: place in it (x, y), nearness, loose.
+    look: vec4f,
+}
+@group(0) @binding(1) var<storage, read> cloud: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> dots: array<Dot>;
 
 struct Out {
     @builtin(position) pos: vec4f,
     @location(0) color: vec4f,
-    @location(1) uv: vec2f,
+    // From the middle of the dot, in real pixels, and its radius.
+    @location(1) @interpolate(linear) uv: vec2f,
+    @location(2) @interpolate(flat) radius: f32,
 }
 
 const TAU = 6.28318;
@@ -127,21 +152,23 @@ fn turned(id: f32, d: vec4f) -> vec3f {
     return p;
 }
 
-@vertex
-fn vs(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
-    let t = u.a.x;
-    let wide = u.size.x / u.size.y;
-    let light = u.click.z;
-    let energy = u.b.x;
-    let strong = u.c.z;
+struct Home {
+    // Where it is in the window, -1..1.
+    s: vec2f,
+    // Where it is in the shape.
+    p: vec3f,
+    // How near it is to the eye.
+    per: f32,
+    // It has not arrived yet and drifts around the file.
+    loose: f32,
+}
 
-    var m = clamp(u.a.y * 1.6 - d.z * .6, 0., 1.);
-    m = m * m * (3. - 2. * m);
-    var p = mix(turned(u.a.z, d), turned(u.a.w, d), m);
-    p += sin(m * 3.14159) * .5 * vec3f(d.z - .5, d.w - .5, d.y - .5);
+fn home(id: f32, d: vec4f) -> Home {
+    let t = u.a.x;
+    var p = turned(id, d);
 
     // Pieces that have not arrived yet drift around the file.
-    let arrow = step(5.5, u.a.w) * step(u.a.w, 6.5) * m;
+    let arrow = step(5.5, id) * step(id, 6.5);
     let loose = step(u.b.z, d.w) * arrow;
     let rn = fract(sin(vec3f(
         dot(d.xyz, vec3f(12.9, 78.2, 37.7)),
@@ -150,29 +177,112 @@ fn vs(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
     p = mix(p, (rn - .5) * vec3f(3.1, 2.5, 1.)
         + .12 * vec3f(sin(t + rn.y * 30.), cos(t * .8 + rn.z * 30.), 0.), loose);
 
-    let screen = mix(step(6.5, u.a.z), step(6.5, u.a.w), m);
     let per = 2.6 / (2.6 - p.z * .55);
+    let wide = u.size.x / u.size.y;
     var s = u.at.zw + p.xy * u.c.y * per * vec2f(1. / wide, 1.);
-    s = mix(s, p.xy * 2.06, screen);
+    s = mix(s, p.xy * 2.06, step(6.5, id));
+    return Home(s, p, per, loose);
+}
 
-    // The mouse pushes and stirs.
-    let dm = (s - u.at.xy) * vec2f(wide, 1.);
-    let l = length(dm);
-    // A soft lens: the push grows with the distance from the mouse and fades
-    // again, so dots make room but can never pile up at an edge. (That holds
-    // as long as the strength stays below 2.2.)
+// A number of its own for each dot, always the same.
+fn own(d: vec4f, n: f32) -> f32 {
+    return fract(sin(dot(d, vec4f(12.99, 78.23, 37.72, 93.99)) + n * 7.13) * 43758.55);
+}
+
+@compute @workgroup_size(64)
+fn move_dots(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= arrayLength(&cloud) { return; }
+    let d = cloud[id.x];
+    let half = u.size.xy * .5;
+    var o = dots[id.x];
+    if u.step.y > .5 {
+        let h = home(u.a.z, d).s * half;
+        o = Dot(h, vec2f(0.), h, vec2f(0.), vec4f(0.));
+    }
+    let belongs = home(u.a.w, d);
+    let h = belongs.s * half;
+    o.look = vec4f(belongs.p.xy, belongs.per, belongs.loose);
+    // The shape turns and flows by itself, and the dots go along with it. Springs alone
+    // would always be a little late, and the shape would be smeared.
+    let moved = h - o.home;
+    if u.step.w < .5 && length(moved) < u.dot.z * max(u.step.x, .1) {
+        o.pos += moved;
+    }
+    o.home = h;
+
+    if u.step.z > .5 {
+        let a = o.pos - u.click.xy * half;
+        let l = length(a);
+        let w = own(d, 3.) * TAU;
+        let way = select(vec2f(cos(w), sin(w)), a / max(l, .001), l > .001);
+        o.speed += way * u.force.y * mix(u.force.z, u.force.w, own(d, 1. + fract(u.c.w)));
+    }
+
+    // One picture at 60 a second is: speed += (home - pos) * k; speed *= keep; pos += speed.
+    // That is a matrix; here it is raised to the power of the pictures that have gone by, so
+    // half a picture twice is exactly one. The pointer moves the place of rest.
+    let k = mix(u.spring.x, u.spring.y, own(d, 2.));
+    let keep = u.spring.z;
+    let root = sqrt(keep);
+    let angle = acos(clamp((1. - keep * k + keep) / (2. * root), -.9999, .9999));
+    let count = max(1., ceil(u.step.x));
+    let n = u.step.x / count;
+    let a = pow(root, n - 1.) * sin(n * angle) / sin(angle);
+    let b = pow(root, n) * sin((n - 1.) * angle) / sin(angle);
+    for (var i = 0.; i < count; i += 1.) {
+        var rest = h;
+        let away = o.pos - u.pointer.xy * half;
+        let l = length(away);
+        if u.pointer.z > .5 && l < u.spring.w {
+            let w = own(d, 4.) * TAU;
+            let way = select(vec2f(cos(w), sin(w)), away / max(l, .001), l > .001);
+            rest += way * (1. - l / u.spring.w) * u.force.x / k;
+        }
+        let e = o.pos - rest;
+        let v = o.speed;
+        o.pos = rest + a * ((1. - keep * k) * e + keep * v) - b * e;
+        o.speed = a * keep * (v - k * e) - b * v;
+    }
+    dots[id.x] = o;
+}
+
+@vertex
+fn vs(
+    @builtin(vertex_index) corner: u32,
+    @location(0) d: vec4f,
+    @location(1) now: vec4f,
+    @location(2) look: vec4f,
+) -> Out {
+    let t = u.a.x;
+    let wide = u.size.x / u.size.y;
+    let light = u.click.z;
+    let energy = u.b.x;
+    let strong = u.c.z;
+
+    // How far the look of the new shape has come: size and brightness only.
+    var m = clamp(u.a.y * 1.6 - d.z * .6, 0., 1.);
+    m = m * m * (3. - 2. * m);
+    let screen = mix(step(6.5, u.a.z), step(6.5, u.a.w), m);
+    var s = now.xy / (u.size.xy * .5);
+    var p = look.xy;
+    var per = look.z;
+    var loose = look.w;
+    if u.pointer.w < .5 { // no springs: everybody is at home
+        let h = home(u.a.w, d);
+        s = h.s;
+        p = h.p.xy;
+        per = h.per;
+        loose = h.loose;
+    }
+    let arrow = step(5.5, u.a.w) * step(u.a.w, 6.5);
+
+    // A soft light around the mouse, and a wave of light from a click.
+    let l = length((s - u.at.xy) * vec2f(wide, 1.));
     let push = exp(-l * l * 7.) * strong;
-    let ripple = sin(l * 15. - t * 2.2) * .02 * exp(-l * l * 4.) * strong;
-    s += (dm * push * .62 + dm / (l + .12) * ripple + vec2f(-dm.y, dm.x) * push * .22)
-        * vec2f(1. / wide, 1.) * (1. - screen * .5);
-
-    // A click sends a wave.
-    let dc = (s - u.click.xy) * vec2f(wide, 1.);
-    let lc = length(dc);
+    let lc = length((s - u.click.xy) * vec2f(wide, 1.));
     let age = t - u.c.w;
     let front = (lc - age * .9) * 4.5;
     let ring = exp(-front * front) * max(0., 1. - age * .6) * step(0., age);
-    s += dc / (lc + .15) * ring * .05 * vec2f(1. / wide, 1.);
 
     let spark = step(.99, d.z) * (1. - loose);
     let wave = .5 + .5 * sin(l * 9. - t * 1.6) * .6 + .5 * sin(p.x * 9. + t * .5) * sin(p.y * 7. - t * .4) * .8;
@@ -181,10 +291,13 @@ fn vs(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
 
     let cell = floor(d.xy * u.size.zw);
     let keep = step(cell.x % 2., .5) * step(cell.y % 2., .5);
-    var size = (1.5 + .5 * d.w + spark * 1.7 * (.7 + .3 * sin(t * 2. + d.w * 60.)) + ring * .6) * per;
-    // Spread over a large window, they would become dust.
-    size *= clamp(sqrt(u.c.y * u.size.y / u.b.w / 260.), 1., 2.2);
-    size = mix(size, (1.7 + 1.5 * max(0., wave) + 2.6 * exp(-l * l * 6.) * strong + 2. * ring) * keep, screen);
+    // Fine dots, each a little different. What they used to cover more of the window with
+    // they give as light, so that the shape is as bright as ever.
+    var weight = (1.5 + .5 * d.w + spark * 1.7 * (.7 + .3 * sin(t * 2. + d.w * 60.)) + ring * .6) * per;
+    weight *= clamp(sqrt(u.c.y * u.size.y / u.b.w / 260.), 1., 2.2) * u.b.w;
+    let fine = clamp(mix(u.dot.x, u.dot.y, max(d.w, spark)) * per, u.dot.x, u.dot.y);
+    let grid = (1.7 + 1.5 * max(0., wave) + 2.6 * exp(-l * l * 6.) * strong + 2. * ring) * keep * u.b.w;
+    let size = mix(fine, grid * .81, screen);
 
     let bright = mix(vec3f(1.), vec3f(.02, .07, .04), light);
     var k = mix(u.second.rgb, u.main.rgb, clamp(.5 + .6 * p.y + .35 * sin(d.x * TAU * 2. + t * .3), 0., 1.));
@@ -193,20 +306,26 @@ fn vs(@builtin(vertex_index) corner: u32, @location(0) d: vec4f) -> Out {
     var al = (.2 + .34 * d.w + .14 * energy + spark * .45 + push * .06) * (.5 + .5 * per) * (1. - loose * .55);
     // The arrow is small, so its dots are closer together.
     al *= 1. - .35 * arrow * (1. - loose);
+    let more = .59 * weight * weight / (fine * fine);
+    // On white they are ink and do not add up: there the eye sees the single dot.
+    al *= mix(more, sqrt(more), light);
     al = mix(al, (.22 + .4 * exp(-l * l * 5.) * strong + .28 * max(0., wave) + ring * .4) * keep, screen);
     al *= u.c.x * mix(1., .85, light);
 
-    let uv = vec2f(f32(corner & 1u), f32((corner >> 1u) & 1u)) * 2. - 1.;
+    // One pixel more than the dot, for its soft edge.
+    let radius = size * .5 * u.click.w;
+    let uv = (vec2f(f32(corner & 1u), f32((corner >> 1u) & 1u)) * 2. - 1.) * (radius + 1.);
     var out: Out;
-    out.pos = vec4f(s + uv * size * u.b.w / u.size.xy, 0., 1.);
+    out.pos = vec4f(s + uv * 2. / (u.size.xy * u.click.w), 0., 1.);
     out.color = vec4f(k, clamp(al, 0., 1.));
     out.uv = uv;
+    out.radius = radius;
     return out;
 }
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4f {
-    // Crisp: only the outermost part is smoothed.
-    let a = 1. - smoothstep(.62, 1., length(i.uv));
+    // How much of this pixel the dot covers. It moves by parts of a pixel without a jump.
+    let a = clamp(i.radius + .5 - length(i.uv), 0., 1.) * step(.01, i.radius);
     return vec4f(i.color.rgb, i.color.a * a);
 }

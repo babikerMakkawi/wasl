@@ -88,7 +88,9 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
 - `gui/src/look.rs` turns a few chosen colours into a readable theme and reads
   any colour notation. Never use a fixed colour elsewhere; take it from `Palette`:
   `accent` for words and icons, `fill` with `on_fill` for areas.
-- `gui/src/dots.rs` and `dots.wgsl` draw the dots. `design/templates.html` is the
+- `gui/src/dots.rs` and `dots.wgsl` move and draw the dots. All numbers for that are in `TUNING`. `home` in
+  the shader is where a dot belongs; `move_dots` pulls it there on a spring, on the card, and nothing
+  else may set its place. The tests run the real card. `design/templates.html` is the
   page the templates were chosen from; its shader is the same one in GLSL.
 - `gui/src/bridge.rs` talks to browsers and to a second start, over a named pipe.
   `extension/` is the browser side; its decisions are in `rules.js`, which has

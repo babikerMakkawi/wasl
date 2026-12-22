@@ -284,6 +284,26 @@ pub fn scale(window: u64) -> f32 {
     }
 }
 
+/// Did the person tell the computer to move less? ("Animation effects" in Windows. Elsewhere
+/// there is no common way to ask; the settings of Thrust have a switch for the dots.)
+pub fn less_motion() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut moves = 1i32;
+        // SAFETY: Windows writes one number to the address of a live one.
+        let ok = unsafe {
+            let to = (&raw mut moves).cast();
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, to, 0)
+        };
+        ok != 0 && moves == 0
+    }
+    #[cfg(not(all(windows, not(test))))]
+    false
+}
+
 /// Is this place on a screen that is there now? In units of the page.
 pub fn on_screen(x: f32, y: f32) -> bool {
     #[cfg(windows)]

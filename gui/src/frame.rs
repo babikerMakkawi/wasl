@@ -195,6 +195,7 @@ pub fn dots(app: &App) -> Dots {
         spot: at,
         motion: looks.motion,
         follow: looks.follow,
+        still: crate::system::less_motion(),
         // They may finish coming together before they rest.
         awake: app.focused || !app.settled,
         // 100 KB/s is a trickle, 100 MB/s a flood; people feel the steps
