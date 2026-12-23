@@ -127,10 +127,7 @@ impl App {
             Do::Back => {
                 p.out = false;
                 self.page = crate::pages::frame::Page::Player;
-                let front = self.window.map_or(Task::none(), |w| {
-                    Task::batch([window::minimize(w, false), window::gain_focus(w)])
-                });
-                return Task::batch([front, self.save()]);
+                return Task::batch([self.come_forward(), self.save()]);
             }
             Do::Drag => return self.float.id.map_or(Task::none(), window::drag),
             Do::Over(on) => {

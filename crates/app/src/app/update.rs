@@ -428,8 +428,11 @@ impl App {
             Msg::AskClose => return self.on_ask_close(),
             Msg::CloseAnyway => return self.close(),
             Msg::KeepOpen => self.ask_close = false,
+            Msg::Tray(press) => return self.on_tray(press),
+            Msg::OnClose(what) => return self.on_close_chosen(what),
             Msg::Quit => {
                 let _ = store::save(&self.home, &self.settings, &self.list);
+                tray::gone();
                 return iced::exit();
             }
         }

@@ -3,6 +3,7 @@
 
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
+use crate::store::OnClose;
 use crate::system::After;
 use crate::ui::field::field;
 use crate::ui::look::{Motion, Template};
@@ -84,6 +85,9 @@ pub fn strips<'a>(app: &'a App, k: Kit, page: Column<'a, Msg>) -> Column<'a, Msg
     let mut page = page;
     if app.ask_close {
         page = page.push(close_question(k));
+    }
+    if app.ask_tray {
+        page = page.push(tray_question(k));
     }
     page = page.push(many::question(app, k));
     if let Some(n) = app.countdown {
@@ -265,6 +269,16 @@ fn close_question<'a>(k: Kit) -> El<'a> {
         act(k, Kind::Danger, icon::X, k.t.close_anyway, Msg::CloseAnyway).into(),
     ];
     strip(k, k.t.ask_close.to_string(), buttons)
+}
+
+/// The first time somebody closes the window. The answer is remembered.
+fn tray_question<'a>(k: Kit) -> El<'a> {
+    let say = |v| Msg::OnClose(v);
+    let buttons = vec![
+        act(k, Kind::Main, icon::CHECK, k.t.stay, say(OnClose::Tray)).into(),
+        act(k, Kind::Plain, icon::X, k.t.quit, say(OnClose::Quit)).into(),
+    ];
+    strip(k, k.t.ask_tray.to_string(), buttons)
 }
 
 /// Something that needs an answer, as a strip in the window, not a pop-up.

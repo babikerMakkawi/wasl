@@ -166,6 +166,7 @@ fn tabs_search_and_order() {
 #[test]
 fn closing_warns_only_when_something_would_be_lost() {
     both(|mut d, t| {
+        d.app.settings.on_close = OnClose::Quit;
         let id = d.add("film.mkv");
         d.moves(id, Phase::Downloading, false);
         assert!(!d.shows(t.pause) && d.shows(t.no_resume));
@@ -180,6 +181,7 @@ fn closing_warns_only_when_something_would_be_lost() {
         assert!(d.item(id).live.as_ref().unwrap().stop.is_cancelled());
 
         let mut d = Desk::new(d.app.settings.lang);
+        d.app.settings.on_close = OnClose::Quit;
         let id = d.add("film.mkv");
         d.moves(id, Phase::Downloading, true);
         d.say(Msg::AskClose);
@@ -416,7 +418,7 @@ fn many_links_from_a_page() {
     let dir = d.app.settings.dir.join("Sea_ all");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("004 - before.jpg"), b"x").unwrap();
-    let mut together = |d: &mut Desk, links: &[&str]| {
+    let together = |d: &mut Desk, links: &[&str]| {
         let items = links.iter().map(|l| bridge::Offer {
             folder: "Sea: all".into(),
             name: "wave.jpg".into(),

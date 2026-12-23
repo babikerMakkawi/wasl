@@ -55,7 +55,7 @@ There are three kinds of downloads, a folder for each.
 | `player/` | The player page, its small window, subtitles, picture settings |
 | `player/cinema/` | The pictures of a film: how they are drawn, and the engine of Windows |
 | `player/codec.rs`, `hard.rs`, `soft.rs`, `plain.rs` | VP9 and AV1 by the card or the processor; computers without a card |
-| `system/` | Windows itself: browsers (`bridge.rs`), setup (`install.rs`), graphics card, taskbar |
+| `system/` | Windows itself: browsers (`bridge.rs`), setup (`install.rs`), the icon beside the clock (`tray.rs`), graphics card, taskbar |
 
 A new thing that can happen: add it to `app/msg.rs`; the compiler then asks for its line in
 `app/update.rs`. If it takes more than a few lines, they go into the file of its subject.

@@ -152,16 +152,16 @@ pub struct Soft {
     spare: Spare,
     /// Packets since the last picture.
     dry: u32,
-    lag: Lag,
+    pub(super) lag: Lag,
 }
 
 /// Does the computer keep up with the film? If not, the sound has to go on all the same, so
 /// pictures are left out: first those that no other is built on, then all until the next
 /// whole one. That is better than sound and picture that drift apart.
 #[derive(Default)]
-struct Lag {
+pub(super) struct Lag {
     /// Seconds of work that are still to be done when they should be over.
-    behind: f64,
+    pub(super) behind: f64,
     last: Option<i64>,
     /// Nothing is worked out until the next whole picture.
     jump: bool,

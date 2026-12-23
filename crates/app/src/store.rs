@@ -18,6 +18,17 @@ pub enum AskFirst {
     Always,
 }
 
+/// What closing the main window means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum OnClose {
+    /// Nobody has said it yet.
+    #[default]
+    Ask,
+    /// Only our icon beside the clock is left, and downloads go on.
+    Tray,
+    Quit,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -52,6 +63,7 @@ pub struct Settings {
     /// Where somebody stopped in films that are no downloads, the newest last.
     pub stopped: Vec<(PathBuf, u32)>,
     pub ask: AskFirst,
+    pub on_close: OnClose,
     /// Streamed films: not higher than this many lines. None: the best.
     pub quality: Option<u32>,
     /// Show the small window for downloads from outside, and its lower half.
@@ -87,6 +99,7 @@ impl Default for Settings {
             subs: Default::default(),
             stopped: vec![],
             ask: AskFirst::default(),
+            on_close: OnClose::default(),
             quality: None,
             small: true,
             details: true,

@@ -710,6 +710,22 @@ browser first (18 December 2026, signed out).
 - **Tried on YouTube, signed out**: the reader finds all 24 videos of a public list with names, lengths and places. Saving there was only
   tried with the test site: YouTube stops browsers that a program drives.
 
+## Thirty-fourth round: beside the clock
+- **Asked, not assumed**: Microsoft's rules for that area say that a program asks before it puts a lasting icon there. The first X
+  shows a strip in the window: "Stay beside the clock" or "Quit". The answer is remembered (`Settings::on_close`), and is in
+  Settings, General. Esc leaves the window open; X a second time quits. Without that wish there is no icon at all.
+- `system/tray.rs` is our own, about 200 lines on `Shell_NotifyIconW`, no new library. It lives on a thread with a window that
+  nobody sees. That window is not "message-only", as those do not hear when the taskbar starts again (`TaskbarCreated`).
+- Hidden means `Mode::Hidden`: nothing is drawn, downloads go on, songs too, a film in the main window pauses. Everything that shows the main
+  window goes through `come_forward`, never through `minimize` alone.
+- "Quit" there asks as before if a download would be lost, and brings the window back for it. `Ask::Leave` (an update) really ends it.
+  A countdown to sleep or shut down brings the window back, as the way to stop it is there.
+- A start by a browser goes straight there, for those who chose it.
+- **Tried with the real icon** in a copy of its own: hide, click, menu in both languages, second start, a new taskbar, quit.
+- **Measured** (release, hidden): 2 MB in use and 0.0 % of a core with nothing to do; 0 to 3 % of a core while it downloads.
+- **Found on the way**: `the_card_makes_the_same_pictures` failed when the computer was busy, as our decoder leaves pictures out then. The
+  test tells it now that there is time.
+
 ## Next
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.

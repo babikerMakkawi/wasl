@@ -77,6 +77,8 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   download. It acts only on what can be seen. Files are deleted through `system::to_bin`,
   after a question, never directly. `pop.rs` shows that menu above the page, where the
   mouse is, for "Actions" and the right button alike.
+- `crates/app/src/system/tray.rs` is our icon beside the clock (Windows only), there only for those who chose it (`OnClose` in
+  `store.rs`, asked at the first X). The main window can be hidden (`App::hidden`): show it with `come_forward` only.
 - Every text box goes through `field()` in `crates/app/src/ui/field.rs`: that is its right-click menu.
 - `crates/app/src/ui/bar.rs` is the top bar of all our windows on Windows (the system's own
   stays on Linux and macOS). Its buttons stay on the right in Arabic too, like in

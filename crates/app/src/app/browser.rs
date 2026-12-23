@@ -195,9 +195,7 @@ impl App {
             }
             Ask::Show => {
                 reply.send(Answer::ok());
-                if let Some(w) = self.window {
-                    return Task::batch([window::minimize(w, false), window::gain_focus(w)]);
-                }
+                return self.come_forward();
             }
             Ask::Add(o) => return self.add_from_browser(o, reply),
             Ask::Sizes(o) => return sizes_of(o, reply),

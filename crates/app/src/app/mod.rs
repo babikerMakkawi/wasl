@@ -20,10 +20,10 @@ use crate::pages::search::{Order, Search};
 use crate::pages::{frame, search};
 use crate::player::Player;
 use crate::player::{caption, cinema, float, tune};
-use crate::store::Settings;
+use crate::store::{OnClose, Settings};
 use crate::system::After;
 use crate::system::bridge::{Answer, Ask, Reply};
-use crate::system::{bridge, keep};
+use crate::system::{bridge, keep, tray};
 use crate::ui::look::{Field, Hsva, Looks};
 use crate::ui::many::{Act, Many};
 use crate::ui::small::{Do, Small};
@@ -107,6 +107,12 @@ pub struct App {
     /// One short line about what just happened.
     pub notice: Option<(u64, String)>,
     pub ask_close: bool,
+    /// The question whether closing means "stay beside the clock".
+    pub ask_tray: bool,
+    /// Only the icon beside the clock is there.
+    pub hidden: bool,
+    /// What that icon says, and since when.
+    pub tray: Option<(tray::State, std::time::Instant)>,
     pub closing: bool,
     pub window: Option<window::Id>,
     /// The window as Windows knows it, for the taskbar.
@@ -152,12 +158,16 @@ pub struct App {
 impl App {
     pub fn new() -> (Self, Task<Msg>) {
         let (mut app, boot) = App::open(store::home());
-        let (id, open) = window::open(main_window());
-        app.window = Some(id);
         // Started by a browser for a download: the small windows are enough.
         let quiet = std::env::args().any(|a| a == bridge::QUIET);
         let quiet = quiet && (app.asks_for(true) || app.settings.small);
-        let window = match quiet {
+        app.hidden = quiet && tray::HERE && app.settings.on_close == OnClose::Tray;
+        let (id, open) = window::open(window::Settings {
+            visible: !app.hidden,
+            ..main_window()
+        });
+        app.window = Some(id);
+        let window = match quiet && !app.hidden {
             true => open.discard().chain(window::minimize(id, true)),
             false => open.discard(),
         };
@@ -221,6 +231,9 @@ impl App {
             pal: Looks::default().palette(true),
             notice: None,
             ask_close: false,
+            ask_tray: false,
+            hidden: false,
+            tray: None,
             closing: false,
             window: None,
             raw_window: None,

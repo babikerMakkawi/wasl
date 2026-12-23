@@ -10,6 +10,7 @@ mod searching;
 mod small_windows;
 mod ticked;
 mod torrents;
+mod tray;
 
 use super::*;
 use crate::list::Item;

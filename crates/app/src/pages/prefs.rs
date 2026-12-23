@@ -3,8 +3,8 @@
 use crate::i18n::{self, Lang};
 use crate::list::{self, Share};
 use crate::pages::frame;
-use crate::store::{AskFirst, Settings};
-use crate::system::{self, After};
+use crate::store::{AskFirst, OnClose, Settings};
+use crate::system::{self, After, tray};
 use crate::ui::look::{self, Field, Hsva, Mode, Motion, PRESETS, Shape, Template};
 use crate::ui::picker::Picker;
 use crate::ui::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
@@ -177,6 +177,24 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
         ],
     )
     .spacing(10);
+    let on_close = match tray::HERE {
+        true => set(
+            k,
+            t.on_close,
+            Some(t.on_close_about),
+            pills(
+                k,
+                s.on_close,
+                &[
+                    (OnClose::Ask, t.close_ask),
+                    (OnClose::Tray, t.stay),
+                    (OnClose::Quit, t.quit),
+                ],
+                |v| Msg::Set(change.with(|n| n.on_close = v)),
+            ),
+        ),
+        false => space::horizontal().height(0).into(),
+    };
     let first = group(
         k,
         vec![
@@ -236,6 +254,7 @@ fn general<'a>(app: &'a App, k: Kit) -> El<'a> {
                 Some(t.small_about),
                 switch(app, s.small, |n, v| n.small = v),
             ),
+            on_close,
             set(
                 k,
                 t.language,

@@ -155,6 +155,10 @@ pub enum Msg {
     Many(many::Do),
     /// A download is where it should be. None: it stayed where it was.
     Moved(u64, Option<PathBuf>),
+    /// Something on our icon beside the clock.
+    Tray(tray::Press),
+    /// The answer to "stay beside the clock?".
+    OnClose(OnClose),
     /// Something that happened in this window.
     In(window::Id, Box<Msg>),
     /// The Enter key, with nothing else to do.

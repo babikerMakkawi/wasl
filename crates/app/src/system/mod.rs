@@ -6,6 +6,7 @@ pub mod card;
 #[cfg(windows)]
 pub mod install;
 pub mod keep;
+pub mod tray;
 
 use chrono::Timelike;
 use std::path::{Path, PathBuf};

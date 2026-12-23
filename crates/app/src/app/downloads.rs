@@ -138,6 +138,9 @@ impl App {
         }
         if self.after != After::Nothing && self.countdown.is_none() {
             self.countdown = Some(60);
+            if self.hidden {
+                tasks.push(self.come_forward()); // the way to stop it is in the window
+            }
             tasks.push(second());
         }
         Task::batch(tasks)
