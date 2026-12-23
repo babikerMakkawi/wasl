@@ -754,6 +754,7 @@ chrome.runtime.onConnect.addListener((port) => {
   let host = null;
   let clock;
   let finished = false;
+  let handed = false; // Thrust may have it already, only its answer is missing
   const end = (say) => {
     port.postMessage({ say });
     close();
@@ -765,7 +766,7 @@ chrome.runtime.onConnect.addListener((port) => {
     const old = host;
     host = null;
     keeping--;
-    if (finished) return old.disconnect();
+    if (finished || handed) return old.disconnect();
     old.postMessage({ do: "forget", id });
     expected.push(() => old.disconnect());
   }
@@ -790,6 +791,7 @@ chrome.runtime.onConnect.addListener((port) => {
         const place = new URL(url);
         place.searchParams.delete("t");
         place.hash = `film-${Math.round(seconds * 1000)}`;
+        handed = true;
         const answer = await ask({
           do: "add",
           url: place.href,
@@ -801,6 +803,7 @@ chrome.runtime.onConnect.addListener((port) => {
           kept,
         }).catch(() => null);
         finished = answer?.answer === "accepted";
+        if (answer) handed = finished; // without an answer the pieces stay: Thrust tidies up what it does not need
         end(finished ? "video_accepted" : "keep_failed");
       });
     }
@@ -995,7 +998,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.11";
+const VERSION = "0.9.12";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

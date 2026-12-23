@@ -518,14 +518,16 @@ impl Primitive for Shot {
         let k = viewport.scale_factor();
         let place = (bounds.width * k, bounds.height * k);
         let Some(fit) = self.frames.seen(&self.look, place, 1.0) else {
-            p.shown = None;
+            let old = p.shown.take();
+            queue.on_submitted_work_done(move || drop(old));
             return;
         };
         #[cfg(windows)]
         self.frames.shared.serve(device);
         let f = &self.frame;
         if f.size.0 == 0 || f.size.1 == 0 {
-            p.shown = None;
+            let old = p.shown.take();
+            queue.on_submitted_work_done(move || drop(old));
             return;
         }
         let dot = (1.0 / f.size.0 as f32, 1.0 / f.size.1 as f32);

@@ -33,8 +33,9 @@ when you come back. Closing it is safe: unfinished downloads continue next time.
   and takes addresses of your own. See below.
 - **History** keeps what you downloaded after the list is cleared.
 - **Beside the clock** (Windows): close the window and Thrust can stay there as a small icon, and
-  downloads go on. The first time it asks. Click the icon for the window, right-click it to pause all
-  or quit. Windows puts new icons behind the little arrow; drag it out to see it all the time.
+  downloads go on. The first time it asks. Click the icon for the window. Right-click it to download
+  the link you copied, pause or resume all, limit the speed, sleep or shut down when everything is finished,
+  open the folder or one of the last files, or quit. Windows puts new icons behind the little arrow; drag it out to see it all the time.
 
 ### Downloads from the browser
 

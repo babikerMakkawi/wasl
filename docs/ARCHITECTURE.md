@@ -47,7 +47,7 @@ There are three kinds of downloads, a folder for each.
 | `main.rs` | The start: only one window, fonts, graphics card |
 | `app/mod.rs`, `app/msg.rs` | What the window knows; everything that can happen |
 | `app/update.rs` | One table: what happens, and who takes care of it |
-| `app/downloads.rs`, `browser.rs`, `looking.rs`, `playing.rs`, `settings.rs`, `windows.rs` | Those who take care, by subject |
+| `app/downloads.rs`, `beside.rs` (the menu beside the clock), `browser.rs`, `looking.rs`, `playing.rs`, `settings.rs`, `windows.rs` | Those who take care, by subject |
 | `app/tests/` | Clicks and types in the real view, by subject |
 | `list.rs`, `store.rs`, `i18n.rs` | The rules of the list; saving; every word in both languages |
 | `pages/` | The four templates (`frame.rs`), settings, search |

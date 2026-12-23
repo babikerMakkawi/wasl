@@ -13,10 +13,13 @@
 
   const here = () => (location.pathname === "/playlist" ? P.idOf(location.href) : "");
   const saved = async () => (await chrome.storage.local.get({ lists: {} })).lists;
-  async function write(id, q) {
-    const lists = await saved();
-    await chrome.storage.local.set({ lists: P.recent({ ...lists, [id]: q }) });
-  }
+  /** One change after the other, also from two tabs, so that none gets lost. */
+  const change = (id, by) =>
+    navigator.locks.request("thrust-lists", async () => {
+      const lists = await saved();
+      const q = by(lists[id]);
+      await chrome.storage.local.set({ lists: P.recent({ ...lists, [id]: q }) });
+    });
   const links = () =>
     [...document.links]
       .filter((a) => a.search.includes("list="))
@@ -52,7 +55,8 @@
     async start(items, size) {
       const id = here();
       const chosen = items.map(({ thumb, ...v }) => v);
-      await write(id, P.begin((await saved())[id], { title: title(), size, items: chosen }, Date.now()));
+      const [name, now] = [title(), Date.now()];
+      await change(id, (q) => P.begin(q, { title: name, size, items: chosen }, now));
       run(id);
     },
   };
@@ -85,8 +89,7 @@
         : await shared.keep({ page: v.page, seconds: v.seconds, size: q.size, title: v.title, name: P.name(v), folder: q.title }, words, () => (stopped = true));
       if (!chrome.runtime?.id) return; // the extension has renewed itself
       // Something may have been added in the meantime.
-      [q, why] = P.after((await saved())[id] ?? q, key, Date.now());
-      await write(id, q);
+      await change(id, (now) => ([q, why] = P.after(now ?? q, key, Date.now(), v.id))[0]);
       if (!why) continue;
       const left = q.todo.length;
       return shared.news({ key: why === "keep_stopped" ? "list_paused" : why, args: [left], end: true, again: () => run(id), label: "list_on" });

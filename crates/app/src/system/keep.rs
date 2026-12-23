@@ -15,6 +15,9 @@ const SPARE: u64 = 1 << 30;
 /// What nobody came back for.
 const OLD: Duration = Duration::from_secs(24 * 3600);
 
+/// So long after the last piece it is not over yet.
+const PAUSE: Duration = Duration::from_secs(180);
+
 pub fn folder(home: &Path, id: &str) -> Option<PathBuf> {
     is_plain(id).then(|| home.join("kept").join(id))
 }
@@ -61,6 +64,22 @@ pub fn forget(home: &Path, id: &str) -> Answer {
     Answer::ok()
 }
 
+/// Does a browser keep a film right now, or did it a moment ago? Between two videos of a
+/// playlist there is a pause, with an advertisement perhaps.
+pub fn busy(home: &Path) -> bool {
+    let kept = home.join("kept");
+    let young = |p: &Path| {
+        let at = std::fs::metadata(p).and_then(|m| m.modified());
+        // A time that is still to come: the clock was changed. Then it is young, too.
+        at.is_ok_and(|t| t.elapsed().map_or(true, |d| d < PAUSE))
+    };
+    let inside = |p: &Path| {
+        let all = std::fs::read_dir(p).into_iter().flatten().flatten();
+        all.map(|e| e.path()).collect::<Vec<_>>()
+    };
+    young(&kept) || (inside(&kept).iter()).any(|d| young(d) || inside(d).iter().any(|f| young(f)))
+}
+
 /// At the start: what was left behind, and is not in the list.
 pub fn tidy(home: &Path, used: &[&Path]) {
     let Ok(all) = std::fs::read_dir(home.join("kept")) else {
@@ -99,6 +118,34 @@ mod tests {
         assert!(dir.exists());
         forget(d.path(), "one");
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn it_knows_whether_a_browser_is_at_work() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!busy(d.path()));
+        put(d.path(), "one", "v", "AAAA");
+        assert!(busy(d.path()));
+        let old = std::time::SystemTime::now() - PAUSE * 2;
+        let dir = folder(d.path(), "one").unwrap();
+        let age = |p: &Path| {
+            use std::fs::{FileTimes, OpenOptions};
+            let mut o = OpenOptions::new();
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                o.write(true).custom_flags(0x0200_0000); // folders, too
+            }
+            let f = o.read(true).open(p).unwrap();
+            f.set_times(FileTimes::new().set_modified(old)).unwrap();
+        };
+        for p in [&dir.join("v"), &dir, &d.path().join("kept")] {
+            assert!(busy(d.path()));
+            age(p);
+        }
+        assert!(!busy(d.path()));
+        put(d.path(), "one", "v", "AAAA"); // more of the same piece
+        assert!(busy(d.path()));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The state of the window. What can happen is in `msg.rs`, and `update.rs` says who
 //! takes care of it.
 
+mod beside;
 mod browser;
 mod downloads;
 mod looking;
@@ -132,6 +133,8 @@ pub struct App {
     pub after: After,
     /// Seconds until the computer sleeps or shuts down.
     pub countdown: Option<u8>,
+    /// Everything here is done, but the browser still keeps a film.
+    pub not_yet: bool,
     pub limiter: Arc<Limiter>,
     /// Limits of single downloads that run right now.
     pub own_limits: HashMap<u64, Arc<Limiter>>,
@@ -248,6 +251,7 @@ impl App {
             connected: false,
             after: After::Nothing,
             countdown: None,
+            not_yet: false,
             logo: iced::widget::image::Handle::from_rgba(64, 64, LOGO),
             theme: Theme::Dark,
         };

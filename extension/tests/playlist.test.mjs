@@ -43,36 +43,49 @@ test("the videos of a list, out of its links", () => {
 });
 
 const video = (n) => ({ id: `v${n}`, n, title: `Film ${n}`, seconds: 60, page: "p" });
+const ended = (q, key, now) => P.after(q, key, now, q.todo[0].id);
 const begin = (...n) => P.begin(null, { title: "Sea", size: "hd720", items: n.map(video) }, 1);
 
 test("one after the other, in the order of the list", () => {
   let q = begin(3, 1, 2);
   let why;
   assert.deepEqual(q.todo.map((v) => v.n), [1, 2, 3]);
-  [q, why] = P.after(q, "video_accepted", 2);
+  [q, why] = ended(q, "video_accepted", 2);
   assert.deepEqual([q.todo.length, q.done, why], [2, { v1: 1 }, ""]);
-  [q, why] = P.after(q, "keep_format", 3); // this one cannot be saved, the next one may
+  [q, why] = ended(q, "keep_format", 3); // this one cannot be saved, the next one may
   assert.deepEqual([q.todo.length, q.failed[0].why, why], [1, "keep_format", ""]);
 });
 
 test("nothing is lost if it has to rest", () => {
   for (const key of ["keep_stopped", "video_disk_full", "video_missing"]) {
-    const [q, why] = P.after(begin(1, 2), key, 2);
+    const [q, why] = ended(begin(1, 2), key, 2);
     assert.deepEqual([q.todo.length, q.failed.length, why], [2, 0, key]);
   }
   // The site stops one after the other: it is not asked for all the rest.
   let [q, why] = [begin(1, 2, 3, 4, 5), ""];
-  for (const n of [1, 2]) ([q, why] = P.after(q, "keep_failed", n)), assert.equal(why, "");
-  [q, why] = P.after(q, "keep_failed", 3);
+  for (const n of [1, 2]) ([q, why] = ended(q, "keep_failed", n)), assert.equal(why, "");
+  [q, why] = ended(q, "keep_failed", 3);
   assert.deepEqual([why, q.todo.map((v) => v.n), q.failed, q.todo[0].why], ["list_stuck", [1, 2, 3, 4, 5], [], undefined]);
 });
 
 test("choosing more later keeps what was there", () => {
-  let [q] = P.after(begin(1, 2), "video_accepted", 2);
+  let [q] = ended(begin(1, 2), "video_accepted", 2);
   q = P.begin(q, { title: "Sea", size: "large", items: [video(4), video(2)] }, 3);
   assert.deepEqual([q.todo.map((v) => v.n), q.done, q.of], [[2, 4], { v1: 1 }, 2]);
   assert.deepEqual(P.begin(q, { title: "Sea", size: "large", items: [video(1)] }, 4).done, {}, "again, as it was wanted");
   const lists = Object.fromEntries([...Array(50)].map((_, i) => [`L${i}`, { at: i }]));
   const left = P.recent(lists);
   assert.ok(Object.keys(left).length === 40 && left.L49 && !left.L0);
+});
+
+test("what is chosen while one is on its way does not take its place", () => {
+  const five = begin(5, 6);
+  const q = P.begin(five, { title: "Sea", size: "hd720", items: [video(1)] }, 2);
+  assert.deepEqual(q.todo.map((v) => v.n), [1, 5, 6]);
+  let [now] = P.after(q, "video_accepted", 3, "v5");
+  assert.deepEqual([now.todo.map((v) => v.n), now.done], [[1, 6], { v5: 1 }]);
+  [now] = P.after(q, "keep_format", 3, "v5");
+  assert.deepEqual([now.todo.map((v) => v.n), now.failed.map((v) => v.n)], [[1, 6], [5]]);
+  [now] = P.after(q, "video_accepted", 3, "gone"); // not in the list any more
+  assert.deepEqual([now.todo.length, now.done], [3, {}]);
 });

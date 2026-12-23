@@ -313,6 +313,29 @@ fn sleeping_afterwards_can_be_stopped() {
     });
 }
 
+/// The next video of a playlist comes into the list only when all of it is here.
+#[test]
+fn no_sleep_while_the_browser_still_keeps_films() {
+    both(|mut d, _| {
+        d.say(Msg::SetAfter(After::Sleep));
+        let id = d.add("first.mp4");
+        let home = d.app.home.clone();
+        keep::put(&home, "next", "v", "AAAA");
+        d.finishes(id);
+        assert_eq!((d.app.countdown, d.app.not_yet), (None, true));
+        d.say(Msg::Tick);
+        assert_eq!(d.app.countdown, None);
+        std::fs::remove_dir_all(home.join("kept")).unwrap();
+        d.say(Msg::Tick);
+        assert_eq!((d.app.countdown, d.app.not_yet), (Some(60), false));
+        // One begins during the countdown.
+        keep::put(&home, "another", "v", "AAAA");
+        d.say(Msg::Second);
+        assert_eq!((d.app.countdown, d.app.not_yet), (None, true));
+        assert_eq!(d.app.after, After::Sleep);
+    });
+}
+
 #[test]
 fn links_can_be_dropped_as_files() {
     let mut d = Desk::new(Lang::En);

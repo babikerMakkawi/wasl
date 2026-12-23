@@ -34,51 +34,6 @@ impl App {
         }
     }
 
-    /// Our icon beside the clock is there for those who want it, and says how far everything is.
-    fn tell_tray(&mut self) {
-        if !tray::HERE {
-            return;
-        }
-        let wanted = self.settings.on_close == OnClose::Tray && !self.closing;
-        let now = wanted.then(|| {
-            let t = i18n::t(self.settings.lang);
-            let mut menu = vec![(tray::Press::Open, t.open_thrust)];
-            let any = |s: &[Status]| self.list.items.iter().any(|i| s.contains(&i.status));
-            if any(&[Status::Running, Status::Queued]) {
-                menu.push((tray::Press::PauseAll, t.pause_all));
-            }
-            if any(&[Status::Paused]) {
-                menu.push((tray::Press::ResumeAll, t.resume_all));
-            }
-            menu.push((tray::Press::Quit, t.quit));
-            tray::State {
-                tip: self.title(),
-                menu,
-                rtl: self.rtl(),
-            }
-        });
-        if let (Some(now), Some((old, since))) = (&now, &self.tray) {
-            // The speed changes all the time, and nobody reads that fast.
-            let only_tip = now.menu == old.menu && now.rtl == old.rtl;
-            if now == old || (only_tip && since.elapsed() < Duration::from_secs(2)) {
-                return;
-            }
-        } else if now.is_none() && self.tray.is_none() {
-            return;
-        }
-        self.tray = now.clone().map(|n| (n, std::time::Instant::now()));
-        tray::show(now);
-    }
-
-    pub fn on_tray(&mut self, press: tray::Press) -> Task<Msg> {
-        match press {
-            tray::Press::Open => self.come_forward(),
-            tray::Press::PauseAll => self.handle(Msg::PauseAll),
-            tray::Press::ResumeAll => self.handle(Msg::ResumeAll),
-            tray::Press::Quit => self.quit(),
-        }
-    }
-
     /// Away from the screen and the taskbar. Downloads go on, and so do songs.
     fn hide(&mut self) -> Task<Msg> {
         (self.hidden, self.focused) = (true, false);
@@ -195,6 +150,10 @@ impl App {
     }
 
     pub fn on_tick(&mut self) -> Task<Msg> {
+        if self.not_yet && self.list.running() + self.list.waiting() == 0 && !keep::busy(&self.home)
+        {
+            return self.all_done();
+        }
         let timed = self.list.items.iter().any(|i| i.at.is_some());
         if self.settings.hours.is_some() || timed {
             if !self.open_hours() {
@@ -226,7 +185,7 @@ impl App {
     }
 
     /// Leave, but not without a word if a download would be lost.
-    fn quit(&mut self) -> Task<Msg> {
+    pub fn quit(&mut self) -> Task<Msg> {
         if self.closing {
             return Task::none();
         }

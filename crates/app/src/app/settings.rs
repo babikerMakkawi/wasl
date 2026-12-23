@@ -84,6 +84,7 @@ impl App {
         match self.countdown {
             None => {}
             Some(_) if busy || self.closing => self.countdown = None,
+            Some(_) if keep::busy(&self.home) => (self.countdown, self.not_yet) = (None, true),
             Some(0) => {
                 self.countdown = None;
                 let what = std::mem::take(&mut self.after);

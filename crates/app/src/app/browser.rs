@@ -87,9 +87,10 @@ impl App {
             i.exact |= folder.is_some();
         }
         if folder.is_some() {
-            reply.send(Answer::Accepted);
             self.list.start_now(id);
-            return self.changed();
+            let next = self.changed(); // first on our disk, then the browser forgets it
+            reply.send(Answer::Accepted);
+            return next;
         }
         if new && self.asks_for(true) {
             self.ask_about(id);

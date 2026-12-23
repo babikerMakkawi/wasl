@@ -726,7 +726,25 @@ browser first (18 December 2026, signed out).
 - **Found on the way**: `the_card_makes_the_same_pictures` failed when the computer was busy, as our decoder leaves pictures out then. The
   test tells it now that there is time.
 
+## Thirty-fifth round: the menu beside the clock, and a second look at the code
+- **Talked through with ChatGPT**, which read the code on GitHub. The menu: open, the copied link, pause and resume, speed limit, when
+  everything is finished, the folder, the last five, quit. Not taken: settings (one click away in the window) and a menu we draw ourselves.
+- The clipboard is read only at the moment the menu opens, and links are never written out in it: they may hold a key.
+- Programs, scripts and unknown kinds of files are shown in their folder from there, not started; films and such open.
+- **Dark menus**: Windows has no written down way for it. We call numbers 135 and 136 of `uxtheme.dll`, as browsers and editors do; if they
+  are missing, the menu stays light.
+- All calls about the icon are made on its own thread now (`gone` sends a message), so nothing can put it back while it is taken away.
+- `app/beside.rs` has what the menu offers and does, `system/tray.rs` how Windows shows it.
+- **Found in that review and mended**: (1) videos added to a playlist while one was on its way made the wrong one count as done: `after` goes
+  by the video now, and changes of the queue take turns; (2) the computer could go to sleep between two videos of a playlist
+  (`keep::busy`, three minutes after the last piece); (3) a kept film was "accepted" before the list was on the disk, and its pieces were
+  deleted if the answer got lost; (4) the last picture of a film was let go while the card could still be drawing it.
+- **Seen, not mended yet**: a name on the web that leads to an address at home (`is_public` looks at the name only); a crash
+  between moving a file and writing the list; ranges that a server packs although we asked it not to, for .gz and such; "All videos of a
+  page" marks what Thrust has refused as done; the list is written on the thread of the window; cookies that a page sets very early.
+
 ## Next
+0. What the thirty-fifth round has seen and not mended; then updates that are signed and look for themselves.
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other
    servers of a stream, WebM.
 2. The player: HDR (ten bits play, but bright films look flat), subtitles

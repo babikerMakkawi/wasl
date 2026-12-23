@@ -81,12 +81,15 @@ globalThis.thrustPlaylist = (() => {
   /** These stop everything: the next one would end in the same way. */
   const HALT = ["keep_stopped", "keep_busy", "keep_front", "video_missing", "video_disk_full"];
   /**
-   * The first one of the queue has ended with `key`. Gives [queue, why it has to rest or ""].
+   * The video `id` has ended with `key`. Gives [queue, why it has to rest or ""]. It need not be
+   * the first one any more: somebody may have chosen more in the meantime.
    * Three in a row that the site has stopped: it wants us to stop, so we do.
    */
-  function after(q, key, now) {
+  function after(q, key, now, id) {
     if (HALT.includes(key)) return [{ ...q, at: now }, key];
-    const [v, ...todo] = q.todo;
+    const v = q.todo.find((v) => v.id === id);
+    if (!v) return [{ ...q, at: now }, ""];
+    const todo = q.todo.filter((o) => o !== v);
     if (key === "video_accepted") return [{ ...q, todo, done: { ...q.done, [v.id]: 1 }, bad: 0, at: now }, ""];
     const failed = [...q.failed, { ...v, why: key }];
     const bad = key === "keep_failed" ? q.bad + 1 : 0;

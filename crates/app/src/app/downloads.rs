@@ -136,7 +136,9 @@ impl App {
             let calm = Some(window::UserAttention::Informational);
             tasks.push(window::request_user_attention(w, calm));
         }
-        if self.after != After::Nothing && self.countdown.is_none() {
+        // The next video of a playlist is not in the list before it is whole.
+        self.not_yet = self.after != After::Nothing && keep::busy(&self.home);
+        if self.after != After::Nothing && !self.not_yet && self.countdown.is_none() {
             self.countdown = Some(60);
             if self.hidden {
                 tasks.push(self.come_forward()); // the way to stop it is in the window
