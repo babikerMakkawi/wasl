@@ -739,6 +739,9 @@ browser first (18 December 2026, signed out).
   by the video now, and changes of the queue take turns; (2) the computer could go to sleep between two videos of a playlist
   (`keep::busy`, three minutes after the last piece); (3) a kept film was "accepted" before the list was on the disk, and its pieces were
   deleted if the answer got lost; (4) the last picture of a film was let go while the card could still be drawing it.
+- **A hidden window was slow to act**: "Quit" beside the clock took up to 20 seconds. iced keeps answers that are ready at once until the
+  next event, and a window that is not drawn has none. `App::update` makes such answers wait a moment, as those wake it. A test that failed
+  once in three runs led there: the menu itself had only been closed by a click elsewhere.
 - **Seen, not mended yet**: a name on the web that leads to an address at home (`is_public` looks at the name only); a crash
   between moving a file and writing the list; ranges that a server packs although we asked it not to, for .gz and such; "All videos of a
   page" marks what Thrust has refused as done; the list is written on the thread of the window; cookies that a page sets very early.

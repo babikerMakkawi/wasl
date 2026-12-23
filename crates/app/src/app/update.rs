@@ -16,7 +16,15 @@ impl App {
         }
         self.feed_player();
         self.tell_system();
-        Task::batch([next, self.tend_small(), self.tend_float()])
+        let next = Task::batch([next, self.tend_small(), self.tend_float()]);
+        if self.focused || next.units() == 0 {
+            return next;
+        }
+        // iced looks at an answer that is ready at once only when the next event comes. A window
+        // that is drawn has one right away; a hidden one waited up to 20 seconds, to quit for
+        // example. What was not ready at once wakes it by itself.
+        let a_moment = Task::future(tokio::task::yield_now());
+        a_moment.discard().chain(next)
     }
 
     pub fn handle(&mut self, msg: Msg) -> Task<Msg> {
