@@ -137,7 +137,7 @@ file E0C0, file-video E321, file-music E55E, file-archive E30D,
 file-image E31C, file-text E0CC, package E129, app-window E426, x E1B2,
 trash-2 E18E, settings E154, sun E178, moon E11E, languages E0FE, link E102,
 clipboard E085, rotate-cw E149, circle-check E226, triangle-alert E193,
-search E151, gauge E1BF, plus E13D, ellipsis E0B6, external-link E0B9,
+search E151, chevrons down, left and right E06D to E06F, gauge E1BF, plus E13D, ellipsis E0B6, external-link E0B9,
 copy E09E, refresh-cw E145, arrow-down-to-line E455, zap E1B4, wifi-off E1AF,
 shield-check E1FF, clock E087, file-code E0C3, disc E0AF, monitor E11D.
 
@@ -745,6 +745,23 @@ browser first (18 December 2026, signed out).
 - **Seen, not mended yet**: a name on the web that leads to an address at home (`is_public` looks at the name only); a crash
   between moving a file and writing the list; ranges that a server packs although we asked it not to, for .gz and such; "All videos of a
   page" marks what Thrust has refused as done; the list is written on the thread of the window; cookies that a page sets very early.
+
+## Thirty-sixth round: groups in the list
+- **What others do**: JDownloader puts links into packages (the parts of an archive together, loose ones into one of their own), VLC
+  shows a playlist as one entry that opens. For tables that open and boxes with three states the W3C has written patterns; ours follow them.
+- `group.rs`: a `Group` has a name, perhaps a folder of its own, and whether it is open; an `Item` knows its group. Ids come from one
+  counter, so `more`, `chosen` and `Do::Mark` take both. A group of one is shown as a plain download.
+- **What makes a group**: what a page, a post or a playlist put into one folder (the folder is how later ones find it, also after it was
+  moved); links chosen from one page or handed over by Click'n'Load (`Offer::group`, no folder); pasted links with a common name
+  (`film.part1.rar`, `Show.S01E01`) or five and more from one site. Two links with nothing in common stay alone. A torrent is one download anyway.
+- **Acting on it** acts on those of its files that can be seen: a tab or a search leaves the others alone, also when deleting. Moving takes the
+  folder along if all of it moves. "Try again" is only for those with a problem. "Ungroup" touches no file.
+- `view::rows` is what the list shows, `view::shown` every download in it. A search that hits only something inside opens the group for that time.
+- **Old lists**: `state.json` has version 2. Numbered files in one folder of their own become a group once, at the first start.
+- Beside the clock a group stands once under "Last finished", and opens its folder.
+- Narrow cards leave facts out now, so words do not break into two lines.
+- Instagram calls bright JPEGs `jpegr`; they are saved as `.jpg` now, as no program knows the other ending.
+- The three chevrons were drawn into `icons.ttf` by numbers (Lucide's own lines: 24 units, stroke 2, round ends).
 
 ## Next
 0. What the thirty-fifth round has seen and not mended; then updates that are signed and look for themselves.

@@ -72,7 +72,12 @@ async fn many_files_go_where_they_should() {
     let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
     let go = |copy, ids: &[u64]| {
         let (ids, dir) = (ids.to_vec(), Some(there.clone()));
-        Msg::Many(To::To { copy, ids, dir })
+        Msg::Many(To::To {
+            copy,
+            ids,
+            dir,
+            group: None,
+        })
     };
     let copied = i18n::copied_files(Lang::En, 2);
     live(&mut d, &mut all, go(true, &ids[..2]), |a| {
@@ -117,4 +122,41 @@ async fn many_files_go_where_they_should() {
     // Those that were there before, and the two copies, which are nobody's download.
     assert_eq!(left.len(), 3, "{left:?}");
     assert_eq!(read(there.join("b.zip")), "somebody else's");
+}
+
+/// The folder of a group goes along, and nothing stays behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_moves_as_a_whole() {
+    let mut d = Desk::new(Lang::En);
+    let mut all = Tasks::new();
+    let ids = ["a.jpg", "b.jpg"].map(|n| d.real(n));
+    let sea = d.dir.path().join("Sea");
+    std::fs::create_dir(&sea).unwrap();
+    for (n, id) in ids.into_iter().enumerate() {
+        let i = d.app.list.get_mut(id).unwrap();
+        let to = sea.join(&i.name);
+        std::fs::rename(i.path.as_ref().unwrap(), &to).unwrap();
+        (i.dir, i.path, i.exact) = (sea.clone(), Some(to), true);
+        i.title = Some(format!("00{n} - {}", i.name));
+    }
+    d.app.list.find_old_groups();
+    let g = d.app.list.groups[0].id;
+    let go = Msg::Many(To::To {
+        copy: false,
+        ids: d.app.these(g),
+        dir: Some(d.dir.path().join("there")),
+        group: Some(g),
+    });
+    live(&mut d, &mut all, go, |a| {
+        let there = |i: &Item| i.wish.is_none() && i.moving.is_none();
+        a.list.items.iter().all(there)
+    })
+    .await;
+    let new = d.dir.path().join("there").join("Sea");
+    assert!(new.join("a.jpg").exists() && new.join("b.jpg").exists());
+    assert!(!sea.exists(), "the empty folder went, too");
+    assert_eq!(d.app.list.groups[0].dir, Some(new.clone()));
+    // Out of the list: the files stay, and so does their folder.
+    d.say(Msg::Many(To::Act(Act::Remove, Some(g))));
+    assert!(d.app.list.groups.is_empty() && new.join("a.jpg").exists());
 }

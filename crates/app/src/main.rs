@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod group;
 mod i18n;
 mod list;
 mod pages;

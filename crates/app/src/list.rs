@@ -160,6 +160,9 @@ pub struct Item {
     /// It already loads, but the person has not said yes yet.
     #[serde(skip)]
     pub asking: bool,
+    /// What it came together with, see `group.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
     #[serde(skip)]
     pub live: Option<Live>,
 }
@@ -301,7 +304,9 @@ impl Item {
 pub struct List {
     /// Oldest first.
     pub items: Vec<Item>,
-    next_id: u64,
+    #[serde(default)]
+    pub groups: Vec<crate::group::Group>,
+    pub(crate) next_id: u64,
     /// Finished just now, waiting to go into the history.
     #[serde(skip)]
     pub fresh: Vec<Past>,
@@ -357,6 +362,7 @@ impl List {
             wish: None,
             moving: None,
             asking: false,
+            group: None,
             live: None,
         });
         Some(self.next_id)
@@ -389,6 +395,8 @@ impl List {
             }
             self.next_id = self.next_id.max(i.id);
         }
+        let groups = self.groups.iter().map(|g| g.id);
+        self.next_id = groups.fold(self.next_id, u64::max);
     }
 
     pub fn running(&self) -> usize {

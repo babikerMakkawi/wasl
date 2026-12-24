@@ -181,7 +181,8 @@ globalThis.thrustPosts = (() => {
     const u = new URL(it.src);
     // A server may turn it into another kind than its name says.
     const end = /^dst-([a-z]+)/.exec(u.searchParams.get("stp") ?? "")?.[1] ?? /\.(\w{3,4})$/.exec(u.pathname)?.[1] ?? "jpg";
-    return `${stem}.${/^(jpe?g|jfif)$/i.test(end) ? "jpg" : end.toLowerCase()}`;
+    // "jpegr" is a JPEG with more light in it; no program knows that ending.
+    return `${stem}.${/^(jpe?gr?|jfif)$/i.test(end) ? "jpg" : end.toLowerCase()}`;
   }
   /** What to take if nobody chose: the largest that plays everywhere. */
   const usual = (item) => item.files?.find((f) => f.common) ?? item.files?.[0];

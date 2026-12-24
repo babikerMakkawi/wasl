@@ -3,6 +3,7 @@
 
 mod browser;
 mod downloads;
+mod groups;
 mod looks;
 mod playing;
 mod real;

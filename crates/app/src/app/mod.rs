@@ -43,6 +43,7 @@ use thrust::torrent::{self, Setup, Torrents};
 use thrust::{Error, Finished, Homes, Job, Limiter, Options, Progress};
 use tokio_util::sync::CancellationToken;
 
+pub use downloads::reveal;
 pub use msg::Msg;
 pub use windows::{any_window, given, view_of};
 

@@ -89,6 +89,9 @@ pub struct Offer {
     /// and nobody is asked about each.
     #[serde(default)]
     pub folder: String,
+    /// The page that several links were chosen from. They stay together in the list only.
+    #[serde(default)]
+    pub group: String,
 }
 
 /// Cookies and links never end up in a log by accident.
@@ -735,6 +738,7 @@ mod tests {
             film: Default::default(),
             quality: None,
             folder: String::new(),
+            group: String::new(),
             url: "https://a.com/x".into(),
             cookies: "a=1; b=2".into(),
             referrer: "https://a.com/\r\nX-Evil: 1".into(),

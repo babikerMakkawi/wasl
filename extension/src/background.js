@@ -152,8 +152,11 @@ async function showList(page, items, beside) {
   return chrome.tabs.create({ url: chrome.runtime.getURL(`links.html#${id}`), ...(beside === undefined ? {} : { index: beside + 1 }) });
 }
 
-async function sendAll(items) {
-  return sendOffers(await Promise.all(items.map((i) => offer(i.url, i.referrer))));
+/** `page`: where they were chosen. Thrust shows them together under that name. */
+async function sendAll(items, page) {
+  const all = await Promise.all(items.map((i) => offer(i.url, i.referrer)));
+  for (const o of all) o.group = String(page ?? "");
+  return sendOffers(all);
 }
 async function sendOffers(offers) {
   let added = 0;
@@ -887,7 +890,7 @@ const jobs = {
       () => true,
       () => false,
     ),
-  send: (m) => sendAll(m.items).catch((e) => ({ error: String(e) })),
+  send: (m) => sendAll(m.items, m.page).catch((e) => ({ error: String(e) })),
   shield: (m) => setShield(m.host, m.on).then(() => true),
   async videos(m) {
     await recalled;
@@ -998,7 +1001,7 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
 // new manifest, but goes on with the old worker from its store: so what the browser
 // calls our version proves nothing, and this file knows its own.
 // The same as in manifest.json, or it would start again and again (tested).
-const VERSION = "0.9.12";
+const VERSION = "0.9.13";
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
   for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);

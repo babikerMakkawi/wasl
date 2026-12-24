@@ -80,6 +80,11 @@ play, a long list takes its time.
 Several pictures or videos that you choose together on any other page also go into one folder,
 numbered in the order of the page.
 
+In the list they are **one group**: its name, how many are finished, the speed of all, and one
+button to pause them or to open their folder. Click it to see what is inside, click again to
+close it. The parts of an archive, a series, or many links of one site that you paste at
+once are a group, too. "Ungroup" in its menu gives every file its own place again.
+
 Facebook, Instagram and others give their videos no link, and send picture and
 sound apart. Thrust reads the list that the open page carries, or finds the right
 picture and sound among the files its player has loaded, and joins them. If the

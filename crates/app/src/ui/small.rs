@@ -398,6 +398,7 @@ pub fn kit(app: &App, width: f32) -> Kit {
         narrow: false,
         dotted: app.settings.looks.dotted,
         air: 14,
+        inner: false,
     }
 }
 

@@ -83,6 +83,10 @@ pub struct T {
     pub take_copied: &'static str,
     pub take_all_copied: &'static str,
     pub open_folder: &'static str,
+    pub open_this_folder: &'static str,
+    pub show_files: &'static str,
+    pub hide_files: &'static str,
+    pub ungroup: &'static str,
     pub last_finished: &'static str,
     pub closing: &'static str,
     pub not_saved: &'static str,
@@ -466,6 +470,10 @@ pub const EN: T = T {
     take_copied: "Download the copied link",
     take_all_copied: "Download the {n} copied links",
     open_folder: "Open the downloads folder",
+    open_this_folder: "Open folder",
+    show_files: "Show its files",
+    hide_files: "Hide its files",
+    ungroup: "Ungroup",
     last_finished: "Last finished",
     closing: "Saving your downloads…",
     not_saved: "Could not save the list. Check that your disk is not full.",
@@ -849,6 +857,10 @@ pub const AR: T = T {
     take_copied: "تنزيل الرابط المنسوخ",
     take_all_copied: "تنزيل الروابط المنسوخة ({n})",
     open_folder: "فتح مجلد التنزيلات",
+    open_this_folder: "فتح المجلد",
+    show_files: "إظهار ملفاتها",
+    hide_files: "إخفاء ملفاتها",
+    ungroup: "فك المجموعة",
     last_finished: "آخر ما اكتمل",
     closing: "جارٍ حفظ تنزيلاتك…",
     not_saved: "تعذّر حفظ القائمة. تأكد من أن القرص غير ممتلئ.",
@@ -1373,6 +1385,25 @@ pub fn files_of(l: Lang, chosen: usize, all: usize) -> String {
             _ => format!("{all} ملفاً"),
         },
         Lang::Ar => format!("{chosen} من {all} من الملفات"),
+    }
+}
+
+/// How far a group is.
+pub fn done_of(l: Lang, done: usize, all: usize) -> String {
+    match l {
+        Lang::En => format!("{done} of {all} finished"),
+        Lang::Ar => format!("انتهى {done} من {all}"),
+    }
+}
+
+/// How many of a group have a problem. Short, as other words stand beside it.
+pub fn some_need_you(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, 1) => "1 needs you".into(),
+        (Lang::En, n) => format!("{n} need you"),
+        (Lang::Ar, 1) => "واحد يحتاج إليك".into(),
+        (Lang::Ar, 2) => "اثنان يحتاجان إليك".into(),
+        (Lang::Ar, n) => format!("{n} تحتاج إليك"),
     }
 }
 

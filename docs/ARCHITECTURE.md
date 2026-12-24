@@ -49,7 +49,7 @@ There are three kinds of downloads, a folder for each.
 | `app/update.rs` | One table: what happens, and who takes care of it |
 | `app/downloads.rs`, `beside.rs` (the menu beside the clock), `browser.rs`, `looking.rs`, `playing.rs`, `settings.rs`, `windows.rs` | Those who take care, by subject |
 | `app/tests/` | Clicks and types in the real view, by subject |
-| `list.rs`, `store.rs`, `i18n.rs` | The rules of the list; saving; every word in both languages |
+| `list.rs`, `group.rs`, `store.rs`, `i18n.rs` | The rules of the list; what belongs together in it; saving; every word in both languages |
 | `pages/` | The four templates (`frame.rs`), settings, search |
 | `ui/` | What pages are made of: colours, boxes, menus, the small windows, the dots |
 | `player/` | The player page, its small window, subtitles, picture settings |

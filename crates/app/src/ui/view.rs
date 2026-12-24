@@ -1,6 +1,7 @@
 //! The parts of the window that every template uses: the cards, the paste
 //! box, strips, tabs and the footer.
 
+use crate::group::{Group, Sum, place};
 use crate::i18n::{self, Lang, T};
 use crate::list::{Item, Status};
 use crate::store::OnClose;
@@ -13,7 +14,8 @@ use crate::{App, Filter, Msg, PASTE_BOX, SEARCH_BOX};
 use iced::widget::{
     Column, button, column, container, image, scrollable, space, text, text_input, tooltip,
 };
-use iced::{Center, Color, Element, Fill};
+use iced::{Center, Color, Element, Fill, Padding};
+use std::collections::{HashMap, HashSet};
 use thrust::Phase;
 
 pub const CARDS: &str = "cards";
@@ -63,6 +65,8 @@ pub struct Kit {
     pub dotted: bool,
     /// Space inside a card.
     pub air: u16,
+    /// A smaller card, inside of a group.
+    pub inner: bool,
 }
 
 impl Kit {
@@ -104,22 +108,92 @@ pub fn strips<'a>(app: &'a App, k: Kit, page: Column<'a, Msg>) -> Column<'a, Msg
     page
 }
 
-/// The downloads to show: what runs now comes first, then the newest.
+/// A group in the list.
+pub struct Bunch<'a> {
+    pub g: &'a Group,
+    /// Its members that the tab, the kind and the search let through, in their own order.
+    pub fit: Vec<&'a Item>,
+    pub sum: Sum,
+    pub open: bool,
+}
+
+pub enum Row<'a> {
+    One(&'a Item),
+    Many(Bunch<'a>),
+}
+
+impl Row<'_> {
+    pub fn id(&self) -> u64 {
+        match self {
+            Row::One(i) => i.id,
+            Row::Many(b) => b.g.id,
+        }
+    }
+}
+
+/// The downloads to show, one by one, whether their group is open or not.
 pub fn shown(app: &App) -> Vec<&Item> {
+    let mut all = vec![];
+    for r in rows(app) {
+        match r {
+            Row::One(i) => all.push(i),
+            Row::Many(b) => all.extend(b.fit),
+        }
+    }
+    all
+}
+
+/// What the list shows: what runs now comes first, then the newest. A group stands where
+/// its first one would.
+pub fn rows(app: &App) -> Vec<Row<'_>> {
     let want = app.search.trim().to_lowercase();
-    let (now, rest): (Vec<&Item>, Vec<&Item>) = app
-        .list
-        .items
-        .iter()
-        .rev()
-        .filter(|i| app.filter.fits(&i.status))
-        .filter(|i| {
-            app.kind
+    let mut groups: HashMap<u64, (&Group, Vec<&Item>)> = HashMap::new();
+    if !app.list.groups.is_empty() {
+        for g in &app.list.groups {
+            groups.insert(g.id, (g, vec![]));
+        }
+        for i in &app.list.items {
+            if let Some((_, all)) = i.group.and_then(|g| groups.get_mut(&g)) {
+                all.push(i);
+            }
+        }
+        // One alone needs no frame around it.
+        groups.retain(|_, (_, all)| all.len() > 1);
+    }
+    let named = |g: &Group| g.name.to_lowercase().contains(&want);
+    let of = |i: &Item| groups.get(&i.group?);
+    let fits = |i: &Item| {
+        app.filter.fits(&i.status)
+            && app
+                .kind
                 .is_none_or(|k| style::file_type(i.face(), true).0 == k)
-        })
-        .filter(|i| i.name.to_lowercase().contains(&want) || i.link.contains(&want))
-        .partition(|i| i.live.is_some());
-    now.into_iter().chain(rest).collect()
+            && (i.name.to_lowercase().contains(&want)
+                || i.link.contains(&want)
+                || of(i).is_some_and(|(g, _)| named(g)))
+    };
+    let all = app.list.items.iter().rev().filter(|i| fits(i));
+    let (now, rest): (Vec<&Item>, Vec<&Item>) = all.partition(|i| i.live.is_some());
+    let mut seen = HashSet::new();
+    let mut out = vec![];
+    for i in now.into_iter().chain(rest) {
+        let Some((g, all)) = of(i) else {
+            out.push(Row::One(i));
+            continue;
+        };
+        if !seen.insert(g.id) {
+            continue;
+        }
+        let mut fit: Vec<&Item> = all.iter().copied().filter(|i| fits(i)).collect();
+        fit.sort_by_cached_key(|i| place(i));
+        out.push(Row::Many(Bunch {
+            g,
+            fit,
+            sum: Sum::of(all.iter().copied()),
+            // What somebody looks for should not hide in a closed group.
+            open: g.open || !(want.is_empty() || named(g)),
+        }));
+    }
+    out
 }
 
 /// A page that scrolls. The bar is on the right in both languages.
@@ -329,11 +403,22 @@ pub fn tabs(app: &App, k: Kit) -> El<'_> {
         space::horizontal().into(),
     ];
     let has = |f: fn(&Item) -> bool| app.list.items.iter().any(f);
-    if has(|i| matches!(i.status, Status::Running | Status::Queued)) {
-        v.push(act(k, Kind::Quiet, icon::PAUSE, k.t.pause_all, Msg::PauseAll).into());
+    let runs = has(|i| matches!(i.status, Status::Running | Status::Queued));
+    let rests = has(|i| i.status == Status::Paused);
+    // Both with their words take the room of the tabs in a narrow window.
+    let signs = runs && rests && k.room < 700.0;
+    let all = |c, name, msg| match signs {
+        true => {
+            let b = button(glyph(c, 15.0)).padding([7, 10]).on_press(msg);
+            tip(k, b.style(style::button_style(k.p, Kind::Quiet)), name)
+        }
+        false => act(k, Kind::Quiet, c, name, msg).into(),
+    };
+    if runs {
+        v.push(all(icon::PAUSE, k.t.pause_all, Msg::PauseAll));
     }
-    if has(|i| i.status == Status::Paused) {
-        v.push(act(k, Kind::Quiet, icon::PLAY, k.t.resume_all, Msg::ResumeAll).into());
+    if rests {
+        v.push(all(icon::PLAY, k.t.resume_all, Msg::ResumeAll));
     }
     // As many as fit beside the five tabs and the search box.
     let others = (v.len() - 5) as f32;
@@ -410,8 +495,8 @@ pub fn cards(app: &App, k: Kit) -> El<'_> {
     if app.list.items.is_empty() {
         return empty(k.t.empty_title, Some(k.t.empty_body), Some(k.t.empty_hint));
     }
-    let shown = shown(app);
-    if shown.is_empty() {
+    let rows = rows(app);
+    if rows.is_empty() {
         let title = if app.search.trim().is_empty() {
             k.t.nothing_here
         } else {
@@ -419,27 +504,227 @@ pub fn cards(app: &App, k: Kit) -> El<'_> {
         };
         return empty(title, None, None);
     }
-    let all = iced::widget::keyed_column(shown.into_iter().map(|i| (i.id, card(app, k, i))));
+    let all = iced::widget::keyed_column(rows.into_iter().map(|r| (r.id(), row(app, k, r))));
     scroll(k, all.spacing(if k.air < 10 { 6 } else { 10 }))
 }
 
-pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
-    let (symbol, tint) = style::file_type(i.face(), k.p.dark);
-    let badge = container(glyph(symbol, 20.0).color(tint))
-        .center(44)
+pub fn row<'a>(app: &'a App, k: Kit, r: Row<'a>) -> El<'a> {
+    match r {
+        Row::One(i) => card(app, k, i),
+        Row::Many(b) => bunch(app, k, b),
+    }
+}
+
+/// Space between the parts of a card: less in a narrow one, so its words stay in one line.
+fn between(k: Kit) -> f32 {
+    if k.room < 650.0 { 8.0 } else { 14.0 }
+}
+
+fn badge<'a>(k: Kit, symbol: char, tint: Color) -> El<'a> {
+    let (sign, side) = if k.inner { (15.0, 32) } else { (20.0, 44) };
+    container(glyph(symbol, sign).color(tint))
+        .center(side)
         .style(style::boxed(
             tint.scale_alpha(0.13),
             Color::TRANSPARENT,
             k.p.round.min(12.0),
-        ));
-    let short = shorten(&i.name, name_room(k, 462.0));
-    let cut = short != i.name;
-    let name = text(short).size(15).font(MEDIUM);
-    let name: El<'_> = if cut {
-        tip(k, name, &i.name)
-    } else {
-        name.into()
+        ))
+        .into()
+}
+
+fn title<'a>(k: Kit, whole: &'a str, taken: f32) -> El<'a> {
+    let short = shorten(whole, name_room(k, taken));
+    let cut = short != whole;
+    let size = if k.inner { 14 } else { 15 };
+    let name = text(short).size(size).font(MEDIUM);
+    match cut {
+        true => tip(k, name, whole),
+        false => name.into(),
+    }
+}
+
+// ----------------------------------------------------------------- groups
+
+/// A sign and a word in one colour.
+fn word<'a>(k: Kit, icon: char, s: impl text::IntoFragment<'a>, c: Color) -> El<'a> {
+    let v = vec![
+        glyph(icon, 14.0).color(c).into(),
+        text(s).size(13).color(c).font(MEDIUM).into(),
+    ];
+    line(k.rtl, v).spacing(6).into()
+}
+
+/// Points down when it is open, and to where the text runs when it is not.
+pub fn arrow(k: Kit, open: bool) -> char {
+    match open {
+        true => icon::DOWN,
+        false if k.rtl => icon::LEFT,
+        false => icon::RIGHT,
+    }
+}
+
+pub fn sum_bar<'a>(k: Kit, s: &Sum) -> El<'a> {
+    let color = match s {
+        s if s.finished() => k.p.good,
+        s if s.offline => k.p.warn,
+        s if s.going > 0 => k.p.accent,
+        s if s.problems > 0 => k.p.bad,
+        _ => k.p.muted,
     };
+    let track = if k.dotted { k.p.border } else { k.p.raised };
+    Bar::new("", Some(s.share), color, track, k.rtl, k.dotted).into()
+}
+
+/// How all of it is, in one line.
+pub fn sum_line<'a>(k: Kit, s: &Sum) -> El<'a> {
+    let t = k.t;
+    let mut v = vec![];
+    // What a narrow card has no room for is left out: words never break into two lines.
+    let wide = k.room > 850.0;
+    let tight = k.room < 560.0 && !k.narrow;
+    if s.problems > 0 {
+        let words = i18n::some_need_you(k.l, s.problems);
+        v.push(word(k, icon::ALERT, words, k.p.bad));
+    }
+    if s.finished() {
+        v.push(word(k, icon::CHECK, t.done, k.p.good));
+    } else if s.offline {
+        v.push(word(
+            k,
+            icon::OFFLINE,
+            i18n::done_of(k.l, s.done, s.all),
+            k.p.warn,
+        ));
+    } else if s.going == 0 && s.paused > 0 {
+        v.push(word(k, icon::PAUSE, t.paused, k.p.muted));
+        v.push(muted(k, i18n::done_of(k.l, s.done, s.all)));
+    } else if !(tight && s.problems > 0) {
+        v.push(muted(k, i18n::done_of(k.l, s.done, s.all)));
+    }
+    if s.speed > 0.0 && !tight && (s.problems == 0 || wide || k.narrow) {
+        let speed = text(format!("{}/s", size(s.speed as u64))).size(13);
+        v.push(speed.font(MEDIUM).into());
+    }
+    let roomy = wide || k.room > 700.0 && s.problems == 0;
+    if let Some(n) = s.seconds_left.filter(|_| roomy) {
+        v.push(muted(k, i18n::left(k.l, n)));
+    }
+    if s.received > 0 && (roomy || s.finished()) {
+        v.push(sum_amount(k, s));
+    }
+    if let Some(at) = s.at.filter(|_| s.finished() && wide) {
+        let secs = crate::list::now().saturating_sub(at);
+        v.push(muted(k, i18n::ago(k.l, secs)));
+    }
+    facts(k, v)
+}
+
+fn sum_amount<'a>(k: Kit, s: &Sum) -> El<'a> {
+    match s.size {
+        Some(n) if !s.finished() => {
+            let v = vec![
+                muted(k, size(s.received)),
+                muted(k, i18n::of(k.l)),
+                muted(k, size(n)),
+            ];
+            line(k.rtl, v).spacing(4).into()
+        }
+        _ => muted(k, size(s.received)),
+    }
+}
+
+pub fn sum_buttons<'a>(app: &App, k: Kit, b: &Bunch) -> El<'a> {
+    let (t, id, s) = (k.t, b.g.id, &b.sum);
+    let all = |a| Msg::Many(many::Do::Act(a, Some(id)));
+    let mut v: Vec<El<'a>> = vec![];
+    if s.problems > 0 {
+        let go = all(many::Act::Retry);
+        v.push(act(k, Kind::Plain, icon::RESTART, t.retry, go).into());
+    }
+    if s.going > 0 {
+        let go = all(many::Act::Pause);
+        v.push(act(k, Kind::Plain, icon::PAUSE, t.pause, go).into());
+    } else if s.paused > 0 {
+        let go = all(many::Act::Resume);
+        v.push(act(k, Kind::Plain, icon::PLAY, t.resume, go).into());
+    }
+    // Never more than there is room for. The rest is in the menu.
+    let most = if k.narrow || k.room > 700.0 { 2 } else { 1 };
+    v.truncate(most);
+    if s.done > 0 && v.len() < most {
+        let go = Msg::Many(many::Do::Folder(id));
+        v.push(act(k, Kind::Plain, icon::FOLDER_OPEN, t.open_this_folder, go).into());
+    }
+    let kind = if app.more == Some(id) {
+        Kind::Chosen
+    } else {
+        Kind::Quiet
+    };
+    v.push(act(k, kind, icon::MORE, t.more, Msg::More(id)).into());
+    k.flow(v)
+}
+
+/// The card of a group: all of it in one, and what is in it below, if it is open.
+pub fn bunch<'a>(app: &'a App, k: Kit, b: Bunch<'a>) -> El<'a> {
+    let fold = Msg::Many(many::Do::Fold(b.g.id));
+    let count = vec![
+        text(b.sum.all).size(12).font(MEDIUM).into(),
+        glyph(arrow(k, b.open), 11.0).into(),
+    ];
+    let count = button(line(k.rtl, count).spacing(6))
+        .padding([2, 8])
+        .style(style::button_style(k.p, Kind::Plain))
+        .on_press(fold.clone());
+    let taken = if k.room > 700.0 { 530.0 } else { 400.0 };
+    let name = vec![title(k, &b.g.name, taken), count.into()];
+    let mut middle = column![line(k.rtl, name).spacing(9)]
+        .spacing(8)
+        .align_x(start(k.rtl))
+        .width(Fill);
+    if !b.sum.finished() {
+        middle = middle.push(sum_bar(k, &b.sum));
+    }
+    middle = middle.push(sum_line(k, &b.sum));
+    let top = vec![
+        many::tick_all(app, k, &b),
+        badge(k, icon::FOLDER, k.p.accent),
+        middle.into(),
+        sum_buttons(app, k, &b),
+    ];
+    let head = container(line(k.rtl, top).spacing(between(k)))
+        .padding([k.air, 14])
+        .width(Fill)
+        .style(style::boxed(k.p.card, k.p.border, k.p.round));
+    let head = iced::widget::mouse_area(head)
+        .interaction(iced::mouse::Interaction::Pointer)
+        .on_press(fold)
+        .on_right_press(Msg::More(b.g.id));
+    if !b.open {
+        return head.into();
+    }
+    const IN: f32 = 28.0;
+    let inner = Kit {
+        room: k.room - IN,
+        air: k.air.min(9),
+        inner: true,
+        ..k
+    };
+    let all = b.fit.into_iter().map(|i| (i.id, card(app, inner, i)));
+    let all = iced::widget::keyed_column(all).spacing(6);
+    let side = match k.rtl {
+        true => Padding::ZERO.right(IN),
+        false => Padding::ZERO.left(IN),
+    };
+    column![head, container(all).padding(side)]
+        .spacing(6)
+        .into()
+}
+
+// -------------------------------------------------------------- one download
+
+pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
+    let (symbol, tint) = style::file_type(i.face(), k.p.dark);
+    let name = title(k, &i.name, if k.inner { 440.0 } else { 462.0 });
 
     let mut middle = column![name].spacing(8).align_x(start(k.rtl)).width(Fill);
     if !i.finished() && !(matches!(i.status, Status::Problem { .. }) && i.received == 0) {
@@ -455,12 +740,12 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         k.rtl,
         vec![
             many::tick(app, k, i.id),
-            badge.into(),
+            badge(k, symbol, tint),
             middle.into(),
             main_buttons(app, k, i),
         ],
     )
-    .spacing(14);
+    .spacing(between(k));
     let mut all = column![top].spacing(12);
     if let Status::Problem { code, text } = &i.status {
         all = all.push(problem(app, k, i, code, text));
@@ -520,17 +805,7 @@ pub fn amount<'a>(k: Kit, i: &Item) -> El<'a> {
 
 pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     let t = k.t;
-    let word = |icon: char, s: &'a str, c: Color| -> El<'a> {
-        line(
-            k.rtl,
-            vec![
-                glyph(icon, 14.0).color(c).into(),
-                text(s).size(13).color(c).font(MEDIUM).into(),
-            ],
-        )
-        .spacing(6)
-        .into()
-    };
+    let word = |icon: char, s: &'a str, c: Color| word(k, icon, s, c);
     let has = i.received > 0 || i.size.is_some();
     let with_amount = |first: El<'a>| {
         let mut v = vec![first];
@@ -554,11 +829,12 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
             } else if i.verified {
                 // In a narrow card the shield has to say it alone.
                 let alone = i.sharing.is_none();
-                v.push(if alone && (k.room > 770.0 || k.narrow) {
-                    word(icon::SHIELD, t.verified, k.p.good)
-                } else {
-                    tip(k, glyph(icon::SHIELD, 14.0).color(k.p.good), t.verified)
-                });
+                if alone && (k.room > 770.0 || k.narrow) {
+                    v.push(word(icon::SHIELD, t.verified, k.p.good));
+                } else if !alone || k.room > 610.0 {
+                    let shield = glyph(icon::SHIELD, 14.0).color(k.p.good);
+                    v.push(tip(k, shield, t.verified));
+                }
             }
             v.push(amount(k, i));
             if let Some(l) = i.sharing.as_ref() {
@@ -611,7 +887,8 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                         .size(13)
                         .font(MEDIUM);
                     let mut v = vec![amount(k, i), speed.into()];
-                    if let Some(s) = p.seconds_left {
+                    let room = !k.inner || k.narrow || k.room > 600.0;
+                    if let Some(s) = p.seconds_left.filter(|_| room) {
                         v.push(muted(k, i18n::left(k.l, s)));
                     }
                     let mut more = vec![];

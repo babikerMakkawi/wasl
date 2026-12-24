@@ -10,7 +10,7 @@ use crate::ui::look::{Motion, Shape, Template};
 use crate::ui::many;
 use crate::ui::picker::Matrix;
 use crate::ui::style::{self, Kind, MEDIUM, SEMIBOLD, glyph, icon, line, start};
-use crate::ui::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
+use crate::ui::view::{self, El, Kit, Row, act, muted, shorten, size, tip, wide};
 use crate::{App, Msg, SEARCH_BOX, i18n};
 use iced::widget::{
     Shader, button, column, container, row, scrollable, slider, space, stack, text, text_input,
@@ -68,6 +68,7 @@ pub fn window(app: &App) -> El<'_> {
         narrow: false,
         dotted: app.settings.looks.dotted,
         air: if app.settings.looks.compact { 8 } else { 14 },
+        inner: false,
     };
     // A film fills the window, or the screen; nothing moves beside it.
     let film = app.page == Page::Player;
@@ -92,8 +93,7 @@ pub fn window(app: &App) -> El<'_> {
         stack![dots, body].into()
     };
     let here = app.more.filter(|_| app.page == Page::Downloads);
-    let menu = here.and_then(|id| app.list.get(id));
-    let menu = menu.map(|i| many::menu(app, k, i));
+    let menu = here.and_then(|id| many::menu(app, k, id));
     crate::ui::pop::layer(page, menu, app.menu_at, k.rtl, &app.pointer)
 }
 
@@ -185,10 +185,13 @@ pub fn dots(app: &App) -> Dots {
     (at.y, at.size) = ((at.y * h + bar::HEIGHT) / full, at.size * h / full);
     let speed = app.list.total().1;
     let problem = |i: &Item| matches!(i.status, Status::Problem { .. });
-    let here = chosen.map_or(1.0, |i| match i.size {
-        Some(s) if s > 0 => i.received as f32 / s as f32,
-        _ if i.finished() => 1.0,
-        _ => 0.0,
+    let here = chosen.map_or(1.0, |r| match r {
+        Row::Many(b) => b.sum.share,
+        Row::One(i) => match i.size {
+            Some(s) if s > 0 => i.received as f32 / s as f32,
+            _ if i.finished() => 1.0,
+            _ => 0.0,
+        },
     });
     Dots {
         shape: match looks.shape {
@@ -237,11 +240,21 @@ fn has_panel(app: &App) -> bool {
     app.page == Page::Downloads && app.width >= 980.0 && !app.list.items.is_empty()
 }
 
-/// The download the side panel is about.
-fn chosen(app: &App) -> Option<&Item> {
-    let shown = view::shown(app);
-    let is = |i: &&&Item| Some(i.id) == app.chosen;
-    shown.iter().find(is).or_else(|| shown.first()).copied()
+/// The download or group the side panel is about: only what can be seen in the table.
+fn chosen(app: &App) -> Option<Row<'_>> {
+    let mut rows = view::rows(app);
+    let at = rows.iter().position(|r| Some(r.id()) == app.chosen);
+    if at.is_none() {
+        let open = rows.iter().filter_map(|r| match r {
+            Row::Many(b) if b.open => Some(&b.fit),
+            _ => None,
+        });
+        let inside = open.flatten().find(|i| Some(i.id) == app.chosen);
+        if let Some(i) = inside {
+            return Some(Row::One(i));
+        }
+    }
+    (!rows.is_empty()).then(|| rows.swap_remove(at.unwrap_or(0)))
 }
 
 // -------------------------------------------------------------- templates
@@ -304,8 +317,10 @@ fn cockpit<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
         .width(Fill)
         .height(Fill);
     let mut parts = vec![rail(app, k), main.into()];
-    if let Some(i) = chosen(app).filter(|_| panel) {
-        parts.push(inspector(app, k, i));
+    match chosen(app).filter(|_| panel) {
+        Some(Row::One(i)) => parts.push(inspector(app, k, i)),
+        Some(Row::Many(b)) => parts.push(about_group(app, k, b)),
+        None => {}
     }
     let middle = line(k.rtl, parts).align_y(iced::Top).height(Fill);
     column![middle, view::footer(app, k)].into()
@@ -350,8 +365,8 @@ fn phosphor<'a>(app: &'a App, k: &mut Kit) -> El<'a> {
             ..k
         };
         let mut sides = [vec![], vec![]];
-        for (n, i) in view::shown(app).into_iter().enumerate() {
-            sides[n % 2].push(view::card(app, half, i));
+        for (n, r) in view::rows(app).into_iter().enumerate() {
+            sides[n % 2].push(view::row(app, half, r));
         }
         if sides[0].is_empty() {
             main = main.push(view::cards(app, k)); // the "nothing here" page
@@ -692,7 +707,7 @@ fn status<'a>(app: &App, k: Kit) -> El<'a> {
 // ---------------------------------------------------------- 2: the table
 
 fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
-    let shown = view::shown(app);
+    let shown = view::rows(app);
     if shown.is_empty() {
         return view::cards(app, k);
     }
@@ -719,24 +734,55 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
     // The rows leave room for the scroll bar on the right.
     let pad = iced::Padding::from([0, 12]).right(26);
     let titles = container(line(k.rtl, titles).spacing(12)).padding(pad);
-    let now = chosen(app).map(|i| i.id);
+    let now = chosen(app).map(|r| r.id());
     // What the other columns and the gaps take.
     let taken = if roomy { 417.0 } else { 295.0 };
     let letters = (((k.room - taken) * 5.0 / 9.0 - 26.0) / 7.6).max(10.0) as usize;
-    let rows = shown.into_iter().map(|i| {
+    let air = if k.air < 10 { 6 } else { 10 };
+    let row = |id: u64, tick: El<'a>, name: Vec<El<'a>>, cells: [El<'a>; 3], left, press| {
+        let [bar, state, bytes] = cells;
+        let mut all = vec![
+            tick,
+            container(line(k.rtl, name).spacing(10))
+                .width(FillPortion(5))
+                .align_x(start(k.rtl))
+                .into(),
+            container(bar).width(FillPortion(4)).into(),
+            cell(state, 92.0),
+            cell(bytes, 76.0),
+        ];
+        if roomy {
+            let left: Option<u64> = left;
+            let left = left.map_or(String::new(), |s| i18n::left(k.l, s));
+            all.push(cell(muted(k, left), 110.0));
+        }
+        let row = button(line(k.rtl, all).spacing(12))
+            .padding([air, 12])
+            .width(Fill)
+            .style(style::row_style(k.p, now == Some(id)))
+            .on_press(press);
+        let row = iced::widget::mouse_area(row).on_right_press(Msg::More(id));
+        El::from(row)
+    };
+    let fast = |speed: f64| -> El<'a> { text(format!("{}/s", size(speed as u64))).size(13).into() };
+    let one = |i: &'a Item, inside: bool| {
         let (c, tint) = style::file_type(i.face(), k.p.dark);
-        let name = line(
-            k.rtl,
-            vec![
-                glyph(c, 16.0).color(tint).into(),
-                text(shorten(&i.name, letters)).size(14).into(),
-            ],
-        )
-        .spacing(10);
+        let letters = if inside {
+            letters.saturating_sub(4)
+        } else {
+            letters
+        };
+        let mut name = vec![
+            glyph(c, 16.0).color(tint).into(),
+            text(shorten(&i.name, letters)).size(14).into(),
+        ];
+        if inside {
+            name.insert(0, space().width(14).into());
+        }
         let live = i.live.as_ref().map(|l| &l.progress);
-        let fast = live.filter(|p| p.phase == Phase::Downloading);
-        let state: El<'a> = match (&i.status, fast) {
-            (_, Some(p)) => text(format!("{}/s", size(p.speed as u64))).size(13).into(),
+        let runs = live.filter(|p| p.phase == Phase::Downloading);
+        let state: El<'a> = match (&i.status, runs) {
+            (_, Some(p)) => fast(p.speed),
             (Status::Problem { .. }, _) => text(t.problem_one).size(13).color(k.p.bad).into(),
             (Status::Finished, _) => text(t.done).size(13).color(k.p.good).into(),
             (Status::Paused, _) => muted(k, t.paused_short),
@@ -744,62 +790,107 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
             _ => muted(k, "…"),
         };
         let bytes = i.size.map_or("…".to_string(), size);
-        let mut cells = vec![
-            many::tick(app, k, i.id),
-            container(name)
-                .width(FillPortion(5))
-                .align_x(start(k.rtl))
+        let cells = [view::progress_bar(k, i), state, muted(k, bytes)];
+        let left = runs.and_then(|p| p.seconds_left);
+        let tick = many::tick(app, k, i.id);
+        row(i.id, tick, name, cells, left, Msg::Choose(i.id))
+    };
+    let mut rows = vec![];
+    for r in shown {
+        let b = match r {
+            Row::One(i) => {
+                rows.push(one(i, false));
+                continue;
+            }
+            Row::Many(b) => b,
+        };
+        let (id, s) = (b.g.id, &b.sum);
+        let name = vec![
+            glyph(view::arrow(k, b.open), 12.0).color(k.p.muted).into(),
+            glyph(icon::FOLDER, 16.0).color(k.p.accent).into(),
+            text(shorten(&b.g.name, letters.saturating_sub(8)))
+                .size(14)
+                .font(MEDIUM)
                 .into(),
-            container(view::progress_bar(k, i))
-                .width(FillPortion(4))
-                .into(),
-            cell(state, 92.0),
-            cell(muted(k, bytes), 76.0),
+            muted(k, s.all.to_string()),
         ];
-        if roomy {
-            let left = fast.and_then(|p| p.seconds_left);
-            let left = left.map_or(String::new(), |s| i18n::left(k.l, s));
-            cells.push(cell(muted(k, left), 110.0));
+        let state: El<'a> = match s {
+            s if s.speed > 0.0 => fast(s.speed),
+            s if s.problems > 0 => text(t.problem_one).size(13).color(k.p.bad).into(),
+            s if s.finished() => text(t.done).size(13).color(k.p.good).into(),
+            s if s.going > 0 => muted(k, t.waits),
+            _ => muted(k, t.paused_short),
+        };
+        let bytes = s.size.map_or("…".to_string(), size);
+        let cells = [view::sum_bar(k, s), state, muted(k, bytes)];
+        let fold = Msg::Many(many::Do::Fold(id));
+        let tick = many::tick_all(app, k, &b);
+        rows.push(row(id, tick, name, cells, s.seconds_left, fold));
+        if b.open {
+            rows.extend(b.fit.into_iter().map(|i| one(i, true)));
         }
-        let air = if k.air < 10 { 6 } else { 10 };
-        let on = now == Some(i.id);
-        let row = button(line(k.rtl, cells).spacing(12))
-            .padding([air, 12])
-            .width(Fill)
-            .style(style::row_style(k.p, on))
-            .on_press(Msg::Choose(i.id));
-        iced::widget::mouse_area(row)
-            .on_right_press(Msg::More(i.id))
-            .into()
-    });
+    }
     let list = iced::widget::Column::with_children(rows).spacing(2);
     let mut all = column![titles, view::scroll(k, list)].spacing(8);
     if !has_panel(app)
-        && let Some(i) = chosen(app)
+        && let Some(r) = chosen(app)
     {
+        let r = match r {
+            Row::Many(b) => Row::Many(view::Bunch { open: false, ..b }), // the table has them
+            r => r,
+        };
         // Too narrow for the panel: the chosen one opens below the table. Its actions
         // must not push the table out of a low window.
-        let card = scrollable(view::card(app, k, i)).style(style::scroll_style(k.p));
+        let card = scrollable(view::row(app, k, r)).style(style::scroll_style(k.p));
         all = all.push(container(card).max_height(app.height * 0.45));
     }
     all.into()
 }
 
-fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
-    let k = Kit {
+/// The panel is narrow, whatever the window is.
+fn for_panel(k: Kit) -> Kit {
+    Kit {
         room: PANEL - 36.0,
         narrow: true,
         ..k
-    };
+    }
+}
+
+fn fact<'a>(k: Kit, name: &'static str, value: String) -> El<'a> {
+    let v = text(value).size(13).into();
+    line(k.rtl, vec![muted(k, name), space::horizontal().into(), v]).into()
+}
+
+fn about_group<'a>(app: &'a App, k: Kit, b: view::Bunch<'a>) -> El<'a> {
+    let k = for_panel(k);
+    let (t, s) = (k.t, &b.sum);
+    let c = column![
+        space().height(234),
+        wide(k, text(&b.g.name).size(15).font(MEDIUM)),
+        view::sum_line(k, s),
+        space().height(2),
+        fact(k, t.progress, format!("{:.1}%", s.share * 100.0)),
+        fact(k, t.size, s.size.map_or("…".into(), size)),
+        view::sum_buttons(app, k, &b),
+    ];
+    panel(k, c)
+}
+
+fn panel<'a>(k: Kit, c: iced::widget::Column<'a, Msg>) -> El<'a> {
+    let c = c.spacing(8).align_x(start(k.rtl)).width(Fill);
+    let c = scrollable(container(c).padding([0, 18])).style(style::scroll_style(k.p));
+    let c = container(c)
+        .padding(iced::Padding::ZERO.bottom(12))
+        .width(PANEL)
+        .height(Fill)
+        .style(style::edge_style(k.p));
+    line(k.rtl, vec![hair(k), c.into()]).into()
+}
+
+fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
+    let k = for_panel(k);
     let t = k.t;
-    let fact = |name: &'static str, value: String| -> El<'a> {
-        let v = text(value).size(13);
-        line(
-            k.rtl,
-            vec![muted(k, name), space::horizontal().into(), v.into()],
-        )
-        .into()
-    };
+    let fact = |name, value| fact(k, name, value);
     let live = i.live.as_ref().map(|l| &l.progress);
     let share = match i.size {
         Some(s) if s > 0 => format!("{:.1}%", i.received as f64 / s as f64 * 100.0),
@@ -817,10 +908,7 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
         fact(t.progress, share),
         fact(t.size, i.size.map_or("…".into(), size)),
         fact(t.source, shorten(&host, 26)),
-    ]
-    .spacing(8)
-    .align_x(start(k.rtl))
-    .width(Fill);
+    ];
     if let Some(p) = live {
         c = c.push(fact(t.connections_short, p.connections.to_string()));
     }
@@ -833,14 +921,7 @@ fn inspector<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     if let Some(e) = view::lost(k, i) {
         c = c.push(e);
     }
-    c = c.push(view::buttons_of(app, k, i));
-    let c = scrollable(container(c).padding([0, 18])).style(style::scroll_style(k.p));
-    let c = container(c)
-        .padding(iced::Padding::ZERO.bottom(12))
-        .width(PANEL)
-        .height(Fill)
-        .style(style::edge_style(k.p));
-    line(k.rtl, vec![hair(k), c.into()]).into()
+    panel(k, c.push(view::buttons_of(app, k, i)))
 }
 
 // ---------------------------------------------------------------- history

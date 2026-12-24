@@ -1,6 +1,7 @@
 //! What browsers hand over, and what they hear back.
 
 use super::*;
+use crate::group::number_of;
 
 /// The name the browser would like, made fit for a file.
 fn title_of(name: &str) -> Option<String> {
@@ -14,12 +15,6 @@ fn folder_of(name: &str) -> Option<String> {
     title_of(&name.chars().take(80).collect::<String>())
 }
 
-/// The number that "007 - The sea.jpg" begins with.
-fn number_of(name: &str) -> Option<usize> {
-    let (n, _) = name.split_once(" - ")?;
-    (n.len() >= 3).then(|| n.parse().ok()).flatten()
-}
-
 impl App {
     /// The next free number in a folder of things that belong together.
     fn next_number(&self, dir: &std::path::Path) -> usize {
@@ -28,6 +23,19 @@ impl App {
         let coming = self.list.items.iter().filter(|i| i.dir == dir);
         let coming = coming.filter_map(|i| number_of(i.title.as_deref()?));
         there.chain(coming).max().unwrap_or(0) + 1
+    }
+
+    /// The folder for things that belong together. More of the same go where the first are,
+    /// even if somebody has moved them.
+    fn dir_of(&self, folder: &str) -> PathBuf {
+        let there = self.list.group_in(folder).and_then(|g| g.dir.clone());
+        there.unwrap_or_else(|| self.settings.dir.join(folder))
+    }
+
+    fn put_in_group(&mut self, id: u64, folder: &str, dir: &std::path::Path) {
+        let there = self.list.group_in(folder).map(|g| g.id);
+        let g = there.unwrap_or_else(|| self.list.new_group(folder, Some(dir)));
+        self.list.join(id, g);
     }
 
     /// A browser offers a download. It starts right away, and the browser hears
@@ -58,7 +66,7 @@ impl App {
         // One name, so it cannot lead out of the folder for downloads.
         let folder = folder_of(&o.folder).filter(|_| here);
         let dir = match &folder {
-            Some(f) => self.settings.dir.join(f),
+            Some(f) => self.dir_of(f),
             None => self.settings.dir.clone(),
         };
         let (id, new) = match self.list.with_link(link) {
@@ -86,7 +94,8 @@ impl App {
             // The kind of a file does not move it out of the folder of its list.
             i.exact |= folder.is_some();
         }
-        if folder.is_some() {
+        if let Some(f) = &folder {
+            self.put_in_group(id, f, &dir);
             self.list.start_now(id);
             let next = self.changed(); // first on our disk, then the browser forgets it
             reply.send(Answer::Accepted);
@@ -117,16 +126,27 @@ impl App {
             return Task::none();
         }
         let mut count = 0;
-        let mut numbers = std::collections::HashMap::new();
+        let mut numbers = HashMap::new();
+        // Links from one page: together in the list, but each in its usual folder.
+        let mut pages: Vec<(String, Vec<u64>)> = vec![];
         for o in all {
             let links = list::only_links(&o.url);
             // Several that were chosen together: one folder, in the order of the page.
-            let folder = folder_of(&o.folder).map(|f| self.settings.dir.join(f));
+            let name = folder_of(&o.folder);
+            let folder = name.as_ref().map(|f| self.dir_of(f));
             let dir = folder.clone().unwrap_or_else(|| self.settings.dir.clone());
             if let [link] = links.as_slice()
                 && let Some(id) = self.list.add(link, &dir)
             {
                 count += 1;
+                if let Some(f) = &name {
+                    self.put_in_group(id, f, &dir);
+                } else if let Some(page) = folder_of(&o.group) {
+                    match pages.iter_mut().find(|p| p.0 == page) {
+                        Some(p) => p.1.push(id),
+                        None => pages.push((page, vec![id])),
+                    }
+                }
                 let number = folder.map(|f| {
                     let next = numbers.entry(f).or_insert_with_key(|f| self.next_number(f));
                     *next += 1;
@@ -140,6 +160,8 @@ impl App {
                         let name = i.title.take().unwrap_or_else(|| i.name.clone());
                         i.title = Some(format!("{n:03} - {name}"));
                         i.exact = true;
+                        // Until the server answers: a link of such a site says nothing.
+                        i.name = i.title.clone().unwrap_or_default();
                     }
                     // The videos of a post have no links of their own. What was kept
                     // while it played never comes this way.
@@ -149,6 +171,12 @@ impl App {
                     }
                 }
                 self.offer.retain(|o| o != link);
+            }
+        }
+        for (page, ids) in pages {
+            let g = self.list.group_named(&page);
+            for id in ids {
+                self.list.join(id, g);
             }
         }
         reply.send(Answer::Added { count });

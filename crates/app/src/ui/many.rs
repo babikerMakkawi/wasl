@@ -8,7 +8,7 @@ use crate::system;
 use crate::ui::field::field;
 use crate::ui::small::Do as Small;
 use crate::ui::style::{self, Kind, MEDIUM, glyph, icon, line, start};
-use crate::ui::view::{self, El, Kit, act, muted, shorten, size, tip, wide};
+use crate::ui::view::{self, Bunch, El, Kit, Row, act, muted, shorten, size, tip, wide};
 use crate::{App, Msg};
 use iced::keyboard::Modifiers;
 use iced::widget::{button, column, container, scrollable, space, text, text_input};
@@ -22,6 +22,8 @@ pub const RENAME_BOX: &str = "rename";
 pub enum Act {
     Pause,
     Resume,
+    /// Only those with a problem.
+    Retry,
     Move,
     Copy,
     /// The files themselves, to be pasted somewhere.
@@ -34,17 +36,19 @@ pub enum Act {
 
 #[derive(Clone, Debug)]
 pub enum Do {
-    /// Tick or untick one. With Shift: everything up to it.
+    /// Tick or untick one, or a whole group. With Shift: everything up to it.
     Mark(u64),
     All,
     Nothing,
     Keys(Modifiers),
-    /// None: what is ticked.
+    /// One download or group. None: what is ticked.
     Act(Act, Option<u64>),
     To {
         copy: bool,
         ids: Vec<u64>,
         dir: Option<PathBuf>,
+        /// They are all of this group, so its folder goes as a whole.
+        group: Option<u64>,
     },
     Copied {
         done: usize,
@@ -60,6 +64,11 @@ pub enum Do {
     Print(u64),
     /// The files of a torrent, to choose from.
     Files(u64),
+    /// Open or close a group in the list.
+    Fold(u64),
+    /// Show the folder of a group.
+    Folder(u64),
+    Ungroup(u64),
 }
 
 #[derive(Default)]
@@ -101,12 +110,13 @@ impl App {
             Do::Nothing => self.many.picked.clear(),
             Do::Act(a, one) => {
                 let ids = match one {
-                    Some(id) => vec![id],
+                    Some(id) => self.these(id),
                     None if self.page == Page::Downloads => self.marked(),
                     None => vec![],
                 };
                 if !ids.is_empty() {
-                    return self.act(a, ids);
+                    let group = one.and_then(|id| self.list.group(id)).map(|g| g.id);
+                    return self.act(a, ids, group);
                 }
             }
             Do::To { dir: None, .. } => {}
@@ -114,7 +124,12 @@ impl App {
                 copy: false,
                 ids,
                 dir: Some(dir),
+                group,
             } => {
+                let dir = self.inside(dir, group);
+                if let Some(g) = group.filter(|g| self.has_folder(*g)) {
+                    self.list.group_moves(g, &dir);
+                }
                 let mut stay = 0;
                 for id in ids {
                     let name = self.list.get(id).map(|i| i.name.clone());
@@ -132,7 +147,9 @@ impl App {
                 copy: true,
                 ids,
                 dir: Some(dir),
+                group,
             } => {
+                let dir = self.inside(dir, group);
                 let all = self.files_of(&ids);
                 self.many.picked.clear();
                 // It stays until the last one is there.
@@ -197,6 +214,27 @@ impl App {
             Do::Files(id) => {
                 self.many.files = (self.many.files != Some(id)).then_some(id);
             }
+            Do::Fold(id) => {
+                self.list.fold(id);
+                self.chosen = Some(id);
+                return self.save();
+            }
+            Do::Folder(id) => {
+                let own = self.list.group(id).and_then(|g| g.dir.clone());
+                if let Some(d) = own.filter(|d| d.is_dir()) {
+                    let _ = open::that_detached(d);
+                    return Task::none();
+                }
+                // They lie in several folders: the one of the first that is there.
+                let first = self.files_of(&self.these(id)).into_iter().next();
+                if !first.is_some_and(|p| crate::app::reveal(&p)) {
+                    return self.say(t.file_missing);
+                }
+            }
+            Do::Ungroup(id) => {
+                self.list.ungroup(id);
+                return self.save();
+            }
             Do::Print(id) => {
                 if self.prints.remove(&id).is_none() {
                     self.prints.insert(id, String::new());
@@ -207,14 +245,45 @@ impl App {
         Task::none()
     }
 
+    /// The downloads behind an id: itself, or what can be seen of a group.
+    pub fn these(&self, id: u64) -> Vec<u64> {
+        if self.list.group(id).is_none() {
+            return vec![id];
+        }
+        let mut rows = view::rows(self).into_iter();
+        let all = rows.find_map(|r| match r {
+            Row::Many(b) if b.g.id == id => Some(b.fit.iter().map(|i| i.id).collect()),
+            _ => None,
+        });
+        all.unwrap_or_default()
+    }
+
+    fn has_folder(&self, group: u64) -> bool {
+        self.list.group(group).is_some_and(|g| g.dir.is_some())
+    }
+
+    /// Where a group goes in that folder: its own folder comes along.
+    fn inside(&self, dir: PathBuf, group: Option<u64>) -> PathBuf {
+        let own = group.and_then(|g| self.list.group(g)?.dir.as_ref()?.file_name());
+        own.map_or(dir.clone(), |n| dir.join(n))
+    }
+
     fn mark(&mut self, id: u64) {
-        let on = !self.many.picked.contains(&id);
+        let these = self.these(id);
+        let on = !these.iter().all(|id| self.many.picked.contains(id));
         let all: Vec<u64> = view::shown(self).into_iter().map(|i| i.id).collect();
-        let at = |id: u64| all.iter().position(|x| *x == id);
+        let at = |id: &u64| all.iter().position(|x| x == id);
         let from = self.many.last.filter(|_| self.many.keys.shift());
-        let row = match (from.and_then(at), at(id)) {
-            (Some(a), Some(b)) => all[a.min(b)..=a.max(b)].to_vec(),
-            _ => vec![id],
+        let from: Vec<usize> =
+            from.map_or(vec![], |id| self.these(id).iter().filter_map(at).collect());
+        let to = these.iter().filter_map(at);
+        let row = match from.is_empty() {
+            true => these,
+            false => {
+                let ends = from.into_iter().chain(to);
+                let (a, b) = ends.fold((usize::MAX, 0), |(a, b), n| (a.min(n), b.max(n)));
+                all[a..=b].to_vec()
+            }
         };
         for id in row {
             match on {
@@ -233,8 +302,10 @@ impl App {
         all.filter(|p| p.exists()).collect()
     }
 
-    fn act(&mut self, a: Act, mut ids: Vec<u64>) -> Task<Msg> {
+    fn act(&mut self, a: Act, mut ids: Vec<u64>, group: Option<u64>) -> Task<Msg> {
         let t = i18n::t(self.settings.lang);
+        // With a filter or a search it may be only some of it: then its folder stays.
+        let group = group.filter(|g| self.list.members(*g).len() == ids.len());
         match a {
             Act::Pause => {
                 let mut fine = true;
@@ -247,7 +318,11 @@ impl App {
                 };
                 Task::batch([told, self.changed()])
             }
-            Act::Resume => {
+            Act::Resume | Act::Retry => {
+                let bad = |i: &Item| matches!(i.status, Status::Problem { .. });
+                if a == Act::Retry {
+                    ids.retain(|id| self.list.get(*id).is_some_and(bad));
+                }
                 for id in ids {
                     self.list.resume(id);
                 }
@@ -260,12 +335,20 @@ impl App {
                 }
                 let from = ids.first().and_then(|id| self.list.get(*id));
                 let from = from.and_then(|i| Some(i.path.as_ref()?.parent()?.to_path_buf()));
+                // Beside the folder of the group, not inside of it.
+                let own = group.and_then(|g| self.list.group(g)?.dir.as_ref()?.parent());
+                let from = own.map(Into::into).or(from);
                 let from = from.unwrap_or_else(|| self.settings.dir.clone());
                 Task::future(async move {
                     let picked = rfd::AsyncFileDialog::new().set_directory(from);
                     let picked = picked.pick_folder().await;
                     let dir = picked.map(|f| f.path().to_path_buf());
-                    Msg::Many(Do::To { copy, ids, dir })
+                    Msg::Many(Do::To {
+                        copy,
+                        ids,
+                        dir,
+                        group,
+                    })
                 })
             }
             Act::CopyFiles => {
@@ -345,12 +428,28 @@ pub fn mark<'a>(k: Kit, on: bool) -> El<'a> {
 }
 
 pub fn tick<'a>(app: &App, k: Kit, id: u64) -> El<'a> {
-    square(k, app.many.picked.contains(&id), Do::Mark(id))
+    square(k, mark(k, app.many.picked.contains(&id)), Do::Mark(id))
 }
 
-fn square<'a>(k: Kit, on: bool, what: Do) -> El<'a> {
+/// For a whole group. A dash: only some of it.
+pub fn tick_all<'a>(app: &App, k: Kit, b: &Bunch) -> El<'a> {
+    let n = b.fit.iter().filter(|i| app.many.picked.contains(&i.id));
+    let sign = match n.count() {
+        n if n > 0 && n < b.fit.len() => {
+            let dash = container(space()).width(9).height(2);
+            container(dash.style(style::boxed(k.p.on_fill, k.p.on_fill, 1.0)))
+                .center(17)
+                .style(style::boxed(k.p.fill, k.p.fill, 5.0))
+                .into()
+        }
+        n => mark(k, n > 0),
+    };
+    square(k, sign, Do::Mark(b.g.id))
+}
+
+fn square<'a>(k: Kit, sign: El<'a>, what: Do) -> El<'a> {
     // Bigger than it looks, so that it is easy to hit.
-    button(mark(k, on))
+    button(sign)
         .padding(6)
         .style(style::button_style(k.p, Kind::Quiet))
         .on_press(Msg::Many(what))
@@ -378,7 +477,7 @@ pub fn bar<'a>(app: &'a App, k: Kit, ids: &[u64]) -> El<'a> {
         }
     };
     let mut v = vec![
-        tip(k, square(k, every, Do::All), t.select_all),
+        tip(k, square(k, mark(k, every), Do::All), t.select_all),
         text(i18n::marked(k.l, all.len()))
             .size(13)
             .font(MEDIUM)
@@ -444,17 +543,40 @@ fn entry<'a>(k: Kit, c: char, words: &'static str, kind: Kind, m: Msg) -> El<'a>
 }
 
 /// What can be done with it, in groups. If it is one of several ticked ones: what can be
-/// done with all of them, as people know it from folders.
-pub fn menu<'a>(app: &App, k: Kit, i: &Item) -> El<'a> {
+/// done with all of them, as people know it from folders. `id` may also be a group.
+pub fn menu<'a>(app: &App, k: Kit, id: u64) -> Option<El<'a>> {
     let marked = app.marked();
-    let many = marked.len() > 1 && marked.contains(&i.id);
-    let groups = match many {
-        true => for_many(app, k, &marked),
-        false => for_one(k, i),
+    let these = app.these(id);
+    let group = app.list.group(id);
+    // A group that is ticked alone is still that group.
+    let more = marked.len() > these.len().max(1);
+    let many = more && !these.is_empty() && these.iter().all(|id| marked.contains(id));
+    let (groups, head) = match (group, app.list.get(id)) {
+        _ if many => (
+            for_many(app, k, &marked, None),
+            Some(i18n::marked(k.l, marked.len())),
+        ),
+        (Some(g), _) => {
+            let mut all = for_many(app, k, &these, Some(id));
+            let e = |c, words, what| entry(k, c, words, Kind::Menu, Msg::Many(what));
+            let fold = match g.open {
+                true => (icon::DOWN, k.t.hide_files),
+                false => (if k.rtl { icon::LEFT } else { icon::RIGHT }, k.t.show_files),
+            };
+            let mut first = vec![e(fold.0, fold.1, Do::Fold(id))];
+            first.push(e(icon::FOLDER_OPEN, k.t.open_this_folder, Do::Folder(id)));
+            all.insert(0, first);
+            if let Some(links) = all.get_mut(3) {
+                links.push(e(icon::FILE, k.t.ungroup, Do::Ungroup(id)));
+            }
+            (all, Some(shorten(&g.name, 28)))
+        }
+        (None, Some(i)) => (for_one(k, i), None),
+        (None, None) => return None,
     };
     let mut c = column![].width(Fill);
-    if many {
-        let head = text(i18n::marked(k.l, marked.len())).size(12);
+    if let Some(head) = head {
+        let head = text(head).size(12);
         c = c.push(container(wide(k, head.color(k.p.muted))).padding([5, 11]));
     }
     for (n, g) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
@@ -469,19 +591,20 @@ pub fn menu<'a>(app: &App, k: Kit, i: &Item) -> El<'a> {
     }
     // In a very low window it scrolls.
     let c = scrollable(c).style(style::scroll_style(k.p));
-    container(c)
+    let c = container(c)
         .padding(5)
         .width(232)
         .max_height((app.height - 12.0).max(120.0))
-        .style(style::floating(k.p))
-        .into()
+        .style(style::floating(k.p));
+    Some(c.into())
 }
 
-fn for_many<'a>(app: &App, k: Kit, ids: &[u64]) -> Vec<Vec<El<'a>>> {
+/// `who`: the group they are, or None for what is ticked.
+fn for_many<'a>(app: &App, k: Kit, ids: &[u64], who: Option<u64>) -> Vec<Vec<El<'a>>> {
     let t = k.t;
     let all: Vec<&Item> = ids.iter().filter_map(|id| app.list.get(*id)).collect();
     let has = |f: fn(&Item) -> bool| all.iter().any(|i| f(i));
-    let e = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, None)));
+    let e = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, who)));
     let done = has(Item::finished);
     let (mut run, mut file, mut last) = (vec![], vec![], vec![]);
     if has(|i| matches!(i.status, Status::Running | Status::Queued)) {
@@ -499,7 +622,7 @@ fn for_many<'a>(app: &App, k: Kit, ids: &[u64]) -> Vec<Vec<El<'a>>> {
         last.push(e(icon::X, t.remove, Act::Remove));
     }
     let link = vec![e(icon::LINK, t.copy_links, Act::CopyLinks)];
-    let delete = Msg::Many(Do::Act(Act::Delete, None));
+    let delete = Msg::Many(Do::Act(Act::Delete, who));
     last.push(entry(k, icon::TRASH, t.delete, Kind::Danger, delete));
     vec![run, file, link, last]
 }

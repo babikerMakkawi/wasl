@@ -228,7 +228,7 @@ $("send").onclick = async () => {
   told.className = "";
   told.textContent = t("sending");
   const items = [...chosen].map((l) => ({ url: l.url, referrer: l.from ?? scan.page.url }));
-  const r = await chrome.runtime.sendMessage({ do: "send", items }).catch(() => null);
+  const r = await chrome.runtime.sendMessage({ do: "send", items, page: scan.page.title || hostOf(scan.page.url) }).catch(() => null);
   if (!r || r.error) {
     told.className = "bad";
     told.textContent = t("missing");

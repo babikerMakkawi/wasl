@@ -108,6 +108,9 @@ impl Default for Settings {
     }
 }
 
+/// 2: downloads that belong together are in groups.
+const VERSION: u32 = 2;
+
 #[derive(Serialize)]
 struct Out<'a> {
     version: u32,
@@ -118,6 +121,7 @@ struct Out<'a> {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct In {
+    version: u32,
     settings: Settings,
     list: List,
 }
@@ -157,6 +161,9 @@ pub fn load(home: &Path) -> (Settings, List) {
     match serde_json::from_slice::<In>(&text) {
         Ok(mut s) => {
             s.settings.looks = s.settings.looks.sane();
+            if s.version < VERSION {
+                s.list.find_old_groups();
+            }
             (s.settings, s.list)
         }
         Err(_) => {
@@ -169,7 +176,7 @@ pub fn load(home: &Path) -> (Settings, List) {
 /// Complete or not at all: a crash here leaves the old file.
 pub fn save(home: &Path, settings: &Settings, list: &List) -> std::io::Result<()> {
     let out = Out {
-        version: 1,
+        version: VERSION,
         settings,
         list,
     };

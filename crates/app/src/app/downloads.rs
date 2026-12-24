@@ -82,10 +82,18 @@ impl App {
                 t.no_browser
             });
         }
-        let n = links
-            .iter()
-            .filter(|l| self.list.add(l, &self.settings.dir).is_some())
-            .count();
+        let new = links.iter().filter_map(|l| {
+            let id = self.list.add(l, &self.settings.dir)?;
+            Some((id, l.clone()))
+        });
+        let (ids, new): (Vec<u64>, Vec<String>) = new.unzip();
+        let n = ids.len();
+        if let Some(name) = crate::group::name_for(&new) {
+            let g = self.list.group_named(&name);
+            for id in ids {
+                self.list.join(id, g);
+            }
+        }
         for i in self.list.items.iter_mut().rev().take(n) {
             i.quality = self.settings.quality;
         }
@@ -221,6 +229,7 @@ impl App {
             self.history.append(&mut self.list.fresh);
             let _ = store::save_history(&self.home, &mut self.history);
         }
+        self.list.tidy_groups();
         let list = &self.list;
         let runs = |id: &u64| list.get(*id).is_some_and(|i| i.live.is_some());
         self.own_limits.retain(|id, _| runs(id));
@@ -350,6 +359,15 @@ impl App {
         };
         let old = self.list.get(id).and_then(|i| i.path.clone());
         self.list.moved(id, to);
+        // The last one takes the empty folder of its group along.
+        if let Some(was) = old.as_ref().and_then(|p| p.parent())
+            && let Some(g) = self.list.get(id).and_then(|i| i.group)
+            && let Some(now) = self.list.group(g).and_then(|g| g.dir.as_deref())
+            && now != was
+            && now.file_name() == was.file_name()
+        {
+            let _ = std::fs::remove_dir(was); // refuses if there is anything in it
+        }
         if let (Some(old), Some(i)) = (old, self.list.get(id))
             && let Some(p) = self.history.iter_mut().rev().find(|p| p.path == old)
             && let Some(new) = &i.path

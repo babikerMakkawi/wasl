@@ -93,6 +93,8 @@ test("names of posts", () => {
   assert.ok([...name({ ...p, text: "كلمة ".repeat(60) }, 0)].length < 100);
   const heic = { ...p, items: [{ kind: "image", paths: [], src: cdn("1.heic", "dst-webp_e35") }] };
   assert.equal(name(heic, 0), "nasa - Two stars, one sky.webp");
+  const bright = { ...p, items: [{ kind: "image", paths: [], src: cdn("1.jpg", "dst-jpegr_e35_tt6") }] };
+  assert.equal(name(bright, 0), "nasa - Two stars, one sky.jpg", "a JPEG for bright screens opens everywhere");
 });
 
 test("what belongs to the open page", () => {

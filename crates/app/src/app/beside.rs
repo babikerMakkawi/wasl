@@ -71,10 +71,24 @@ impl App {
         }
         menu.push(Entry::Line);
         menu.push(one(Press::Folder, t.open_folder));
-        let last = self.history.iter().rev().take(5);
-        let last: Vec<Entry> = last
-            .map(|p| Entry::Do(Press::File(p.path.clone()), view::shorten(&p.name, 48)))
-            .collect();
+        // The files of a group would fill it alone: its folder stands for all of them.
+        let mut last: Vec<Entry> = vec![];
+        for p in self.history.iter().rev().take(500) {
+            let is = |g: &&crate::group::Group| {
+                g.dir.as_deref().is_some_and(|d| p.path.parent() == Some(d))
+            };
+            let (at, name) = match self.list.groups.iter().find(is) {
+                Some(g) => (g.dir.as_ref().unwrap_or(&p.path), &g.name),
+                None => (&p.path, &p.name),
+            };
+            let one = Entry::Do(Press::File(at.clone()), view::shorten(name, 48));
+            if !last.contains(&one) {
+                last.push(one);
+            }
+            if last.len() == 5 {
+                break;
+            }
+        }
         if !last.is_empty() {
             menu.push(Entry::More(t.last_finished.into(), last));
         }

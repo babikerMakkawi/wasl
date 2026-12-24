@@ -103,6 +103,9 @@ pub mod icon {
     pub const SHIELD: char = '\u{E1FF}';
     pub const FOLDER: char = '\u{E0D7}';
     pub const WINDOW: char = '\u{E426}';
+    pub const DOWN: char = '\u{E06D}';
+    pub const LEFT: char = '\u{E06E}';
+    pub const RIGHT: char = '\u{E06F}';
 }
 
 pub fn glyph<'a>(c: char, size: f32) -> text::Text<'a> {

@@ -102,6 +102,8 @@ try {
       const state = JSON.parse(readFileSync(join(home, "state.json")));
       const got = state.list.items.map((i) => i.link).sort();
       assert.deepEqual(got, [real.chain, real.timer, real.meta].sort());
+      const [g, ...more] = state.list.groups;
+      assert.ok(g.name && !g.dir && !more.length && state.list.items.every((i) => i.group === g.id), "one group");
       await list.run("document.querySelectorAll('#files input')[3].click()"); // the magnet link
       await list.run("document.getElementById('send').click()");
       await until("the second answer", () => list.run("/1/.test(document.getElementById('told').textContent)"));
@@ -863,6 +865,9 @@ try {
       await until("only what is new", async () => (await inGallery(tab)).words.includes("Download (1)"));
       await t.picture("list-again");
       await t.close();
+      const { groups } = JSON.parse(readFileSync(join(profile, "thrust", "state.json"))).list;
+      const own = groups.filter((g) => basename(g.dir ?? "") === basename(items[0].dir));
+      assert.ok(own.length === 1 && items.every((i) => i.group === own[0].id), "one group in the list");
       for (const i of items) gone(i);
     });
     await test("a page that cannot be opened twice says so, and goes on in its own place", async () => {
