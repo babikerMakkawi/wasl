@@ -546,6 +546,16 @@ fn between(k: Kit) -> f32 {
     if k.room < 650.0 { 8.0 } else { 14.0 }
 }
 
+/// Is there room for "Download again" and "Remove from list" beside a name?
+fn two_long(k: Kit) -> bool {
+    k.narrow || k.room > 850.0
+}
+
+/// Two cards side by side: only the shortest words fit beside the buttons.
+fn tight(k: Kit) -> bool {
+    k.room < 560.0 && !k.narrow
+}
+
 fn badge<'a>(k: Kit, symbol: char, tint: Color) -> El<'a> {
     let (sign, side) = if k.inner { (15.0, 32) } else { (20.0, 44) };
     container(glyph(symbol, sign).color(tint))
@@ -609,20 +619,22 @@ pub fn sum_line<'a>(k: Kit, s: &Sum) -> El<'a> {
     let mut v = vec![];
     // What a narrow card has no room for is left out: words never break into two lines.
     let wide = k.room > 850.0;
-    let tight = k.room < 560.0 && !k.narrow;
+    let tight = tight(k);
     if s.problems > 0 {
         let words = i18n::some_need_you(k.l, s.problems);
         v.push(word(k, icon::ALERT, words, k.p.bad));
     }
     if s.empty() {
-        let words = if s.gone > 0 {
-            t.files_missing
-        } else {
-            t.drive_away
+        let words = match s.gone {
+            0 => t.drive_away,
+            _ if tight => t.gone_short,
+            _ => t.files_missing,
         };
         return word(k, icon::ALERT, words, k.p.muted);
     }
-    if s.finished() {
+    if s.finished() && s.missing > 0 && tight {
+        // How many are not there says it: the others are finished.
+    } else if s.finished() {
         v.push(word(k, icon::CHECK, t.done, k.p.good));
     } else if s.offline {
         v.push(word(
@@ -687,11 +699,12 @@ pub fn sum_buttons<'a>(app: &App, k: Kit, b: &Bunch) -> El<'a> {
         let go = all(many::Act::Resume);
         v.push(act(k, Kind::Plain, icon::PLAY, t.resume, go).into());
     }
-    if s.gone > 0 {
+    // Beside a name with its number, two narrow cards have no room for so long a button.
+    if s.gone > 0 && !tight(k) {
         let go = all(many::Act::Again);
         v.push(act(k, Kind::Plain, icon::RESTART, t.again, go).into());
     }
-    if s.empty() && s.gone == s.all {
+    if s.empty() && s.gone == s.all && two_long(k) {
         let go = all(many::Act::Remove);
         v.push(act(k, Kind::Plain, icon::X, t.remove, go).into());
     }
@@ -723,6 +736,7 @@ pub fn bunch<'a>(app: &'a App, k: Kit, b: Bunch<'a>) -> El<'a> {
         .style(style::button_style(k.p, Kind::Plain))
         .on_press(fold.clone());
     let taken = if k.room > 700.0 { 530.0 } else { 400.0 };
+    let taken = taken + if b.sum.gone > 0 { 40.0 } else { 0.0 };
     let name = vec![title(k, &b.g.name, taken, !b.sum.empty()), count.into()];
     let mut middle = column![line(k.rtl, name).spacing(9)]
         .spacing(8)
@@ -774,6 +788,12 @@ pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     let (symbol, tint) = style::file_type(i.face(), k.p.dark);
     let tint = if i.missing() { k.p.muted } else { tint };
     let taken = if k.inner { 440.0 } else { 462.0 };
+    let taken = taken
+        + if i.is_gone() && two_long(k) {
+            90.0
+        } else {
+            0.0
+        };
     let name = title(k, &i.name, taken, !i.missing());
 
     let mut middle = column![name].spacing(8).align_x(start(k.rtl)).width(Fill);
@@ -866,7 +886,14 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     };
     match &i.status {
         _ if i.moving.is_some() => with_amount(muted(k, t.moving)),
-        Status::Finished if i.is_gone() => word(icon::ALERT, t.file_missing, k.p.muted),
+        Status::Finished if i.is_gone() => {
+            let words = if tight(k) {
+                t.gone_short
+            } else {
+                t.file_missing
+            };
+            word(icon::ALERT, words, k.p.muted)
+        }
         Status::Finished if i.missing() => word(icon::ALERT, t.drive_away, k.p.muted),
         Status::Queued => with_amount(match app.settings.hours {
             _ if i.at.is_some() => muted(k, i18n::starts_at(k.l, i.at.unwrap_or(0))),
@@ -1009,7 +1036,7 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
                 let go = Msg::Restart(id);
                 v.push(act(k, Kind::Plain, icon::RESTART, t.again, go).into());
             }
-            if i.is_gone() && (k.narrow || k.room > 700.0) {
+            if i.is_gone() && two_long(k) {
                 v.push(act(k, Kind::Plain, icon::X, t.remove, Msg::Remove(id)).into());
             }
         }

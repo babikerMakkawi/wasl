@@ -345,7 +345,9 @@ fn what_was_deleted_elsewhere() {
         // One alone says it on its card, and offers what makes sense now.
         delete(&d, film);
         look(&mut d);
+        let usual = std::mem::replace(&mut d.app.width, 1400.0);
         assert!(d.shows(t.file_missing) && d.shows(t.again) && d.shows(t.remove));
+        d.app.width = usual;
         assert!(!d.shows(t.play) && !d.shows(t.clear_gone));
         // Two of the four in the group.
         delete(&d, ids[0]);
@@ -405,6 +407,57 @@ fn what_was_deleted_elsewhere() {
         let left: Vec<u64> = d.app.list.items.iter().map(|i| i.id).collect();
         assert_eq!(left, [alone, ids[0], ids[1]]);
         assert!(d.item(alone).path.as_ref().unwrap().exists());
+    });
+}
+
+/// Long names and long buttons in a window of any width: no words in two lines.
+#[test]
+fn words_stay_in_one_line() {
+    use crate::list::Found;
+    both(|mut d, t| {
+        let long = "Holiday pictures 2026-12-24 12.28 with a name that never ends";
+        let names = ["wave-and-wind-over-the-harbour-at-night.jpg", "b.jpg"];
+        for (n, gone) in [(1, 2), (2, 1)] {
+            let ids = d.together(&format!("{n} {long}"), &names);
+            for id in &ids {
+                d.whole(*id);
+            }
+            let see = |id: &u64| (*id, d.item(*id).path.clone().unwrap(), Found::Gone);
+            let all = ids.iter().take(gone).map(see).collect();
+            d.say(Msg::Looked(all));
+        }
+        let id = d.add(&format!("{}.mp4", long.replace(' ', "-")));
+        d.finishes(id);
+        let path = d.item(id).path.clone().unwrap();
+        d.say(Msg::Looked(vec![(id, path, Found::Gone)]));
+        let some = i18n::some_gone(d.app.settings.lang, 1);
+        assert_eq!((d.app.list.items.len(), d.app.list.groups.len()), (5, 2));
+        d.app.height = 1300.0;
+        let mut bad = vec![];
+        for (template, _) in Template::ALL {
+            d.app.settings.looks.template = template;
+            for w in [760.0, 900.0, 1040.0, 1160.0, 1280.0, 1600.0] {
+                d.app.width = w;
+                let mut s = d.screen();
+                let mut there = 0;
+                let all = [t.file_missing, t.files_missing, t.gone_short, &some];
+                for words in all {
+                    if let Ok(e) = s.find(words) {
+                        there += 1;
+                        let h = e.bounds().height;
+                        if h > 26.0 {
+                            bad.push(format!("{template:?} {w}: \"{words}\" is {h} high"));
+                        }
+                    }
+                }
+                assert!(there > 0, "{template:?} {w}");
+                drop(s);
+                if [760.0, 1040.0, 1160.0].contains(&w) {
+                    d.picture(&format!("long-{template:?}-{w}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     });
 }
 
