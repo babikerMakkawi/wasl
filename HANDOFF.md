@@ -763,6 +763,17 @@ browser first (18 December 2026, signed out).
 - Instagram calls bright JPEGs `jpegr`; they are saved as `.jpg` now, as no program knows the other ending.
 - The three chevrons were drawn into `icons.ttf` by numbers (Lucide's own lines: 24 units, stroke 2, round ends).
 
+## Thirty-seventh round: files that were deleted elsewhere
+- The owner deleted 68 files in the file manager; the list went on saying "Finished", with buttons that could not work.
+- **What others do**: qBittorrent marks such an entry "Missing files" and waits for the person; Chrome does not watch the disk
+  either, it looks when somebody asks, at most every ten seconds. Ours looks when the window comes forward and at the start.
+- Grey card, "The file is no longer there", "Download again" and "Remove from list". A group says how many. From two on there is one
+  quiet line above the list with "Clear leftovers"; its X holds until there are more. Nothing leaves the list by itself.
+- **A drive that is not connected is not a deleted file** (`Found::Away`): marked, never cleared. A file that may not be looked at counts as there.
+- "Download again" for a film that only its page had (`#film-`) opens that page: the link alone would only fetch the page itself.
+- **Leftovers of our own**: removing Thrust leaves the program in the temp folder, as it cannot delete itself while it runs. The next
+  installation clears that away.
+
 ## Next
 0. What the thirty-fifth round has seen and not mended; then updates that are signed and look for themselves.
 1. Videos, part three: subtitles of streams, recording live ones, cookies for other

@@ -9,7 +9,50 @@ impl App {
         if path.is_some_and(|p| p.exists() && f(&p)) {
             return Task::none();
         }
-        self.say(i18n::t(self.settings.lang).file_missing)
+        let told = self.say(i18n::t(self.settings.lang).file_missing);
+        Task::batch([told, self.look_for_files()])
+    }
+
+    /// From the beginning. Some films have no link: only their page can hand them over again.
+    pub fn again(&mut self, mut ids: Vec<u64>) -> Task<Msg> {
+        let list = &self.list;
+        let page = |id: &u64| list.get(*id).filter(|i| i.only_from_its_page());
+        let page = ids.iter().find_map(page).map(|i| i.link.clone());
+        ids.retain(|id| !self.list.get(*id).is_some_and(|i| i.only_from_its_page()));
+        for id in ids {
+            self.list.restart(id, false);
+        }
+        let told = match page {
+            Some(p) => {
+                if !cfg!(test) {
+                    let _ = open::that_detached(p);
+                }
+                self.say(i18n::t(self.settings.lang).on_its_page)
+            }
+            None => Task::none(),
+        };
+        Task::batch([told, self.changed()])
+    }
+
+    /// Files are also deleted and moved outside of Thrust. Watching the disk for that would
+    /// keep it awake, so this is asked when the window comes forward, one question at a time.
+    pub fn look_for_files(&mut self) -> Task<Msg> {
+        let all = self.list.to_find();
+        if self.looking || all.is_empty() {
+            return Task::none();
+        }
+        self.looking = true;
+        Task::future(async move {
+            let go = move || {
+                let one = |(id, p): (u64, PathBuf)| {
+                    let found = list::find(&p);
+                    (id, p, found)
+                };
+                all.into_iter().map(one).collect()
+            };
+            let found = tokio::task::spawn_blocking(go).await;
+            Msg::Looked(found.unwrap_or_default())
+        })
     }
 
     /// Torrent files become magnet links; links stay what they are.

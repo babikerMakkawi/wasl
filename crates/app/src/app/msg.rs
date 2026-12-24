@@ -52,6 +52,13 @@ pub enum Msg {
     PauseAll,
     ResumeAll,
     ClearFinished,
+    /// Look whether the finished files are still there.
+    LookForFiles,
+    Looked(Vec<(u64, std::path::PathBuf, crate::list::Found)>),
+    /// Out of the list with those that are not.
+    ClearGone,
+    /// Not now: say nothing until there are more of them.
+    LeaveGone,
     // Settings
     Go(Page),
     /// Only this kind of file; again: all of them.

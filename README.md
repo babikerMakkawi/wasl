@@ -85,6 +85,10 @@ button to pause them or to open their folder. Click it to see what is inside, cl
 close it. The parts of an archive, a series, or many links of one site that you paste at
 once are a group, too. "Ungroup" in its menu gives every file its own place again.
 
+If you delete files in the file manager, the list says so when you come back: such cards are grey
+and offer to download again or to leave the list. "Clear leftovers" does that for all of them.
+Files on a drive that is not connected are only marked, and never cleared.
+
 Facebook, Instagram and others give their videos no link, and send picture and
 sound apart. Thrust reads the list that the open page carries, or finds the right
 picture and sound among the files its player has loaded, and joins them. If the

@@ -24,6 +24,8 @@ pub enum Act {
     Resume,
     /// Only those with a problem.
     Retry,
+    /// Only those whose files are gone.
+    Again,
     Move,
     Copy,
     /// The files themselves, to be pasted somewhere.
@@ -328,6 +330,10 @@ impl App {
                 }
                 self.changed()
             }
+            Act::Again => {
+                ids.retain(|id| self.list.get(*id).is_some_and(Item::is_gone));
+                self.again(ids)
+            }
             Act::Move | Act::Copy => {
                 let copy = a == Act::Copy;
                 if copy && self.files_of(&ids).is_empty() {
@@ -564,7 +570,10 @@ pub fn menu<'a>(app: &App, k: Kit, id: u64) -> Option<El<'a>> {
                 false => (if k.rtl { icon::LEFT } else { icon::RIGHT }, k.t.show_files),
             };
             let mut first = vec![e(fold.0, fold.1, Do::Fold(id))];
-            first.push(e(icon::FOLDER_OPEN, k.t.open_this_folder, Do::Folder(id)));
+            let missing = |id: &u64| app.list.get(*id).is_none_or(|i| i.missing());
+            if !these.iter().all(missing) {
+                first.push(e(icon::FOLDER_OPEN, k.t.open_this_folder, Do::Folder(id)));
+            }
             all.insert(0, first);
             if let Some(links) = all.get_mut(3) {
                 links.push(e(icon::FILE, k.t.ungroup, Do::Ungroup(id)));
@@ -605,7 +614,7 @@ fn for_many<'a>(app: &App, k: Kit, ids: &[u64], who: Option<u64>) -> Vec<Vec<El<
     let all: Vec<&Item> = ids.iter().filter_map(|id| app.list.get(*id)).collect();
     let has = |f: fn(&Item) -> bool| all.iter().any(|i| f(i));
     let e = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, who)));
-    let done = has(Item::finished);
+    let done = has(|i| i.finished() && !i.missing());
     let (mut run, mut file, mut last) = (vec![], vec![], vec![]);
     if has(|i| matches!(i.status, Status::Running | Status::Queued)) {
         run.push(e(icon::PAUSE, t.pause, Act::Pause));
@@ -613,17 +622,26 @@ fn for_many<'a>(app: &App, k: Kit, ids: &[u64], who: Option<u64>) -> Vec<Vec<El<
     if has(|i| matches!(i.status, Status::Paused | Status::Problem { .. })) {
         run.push(e(icon::PLAY, t.resume, Act::Resume));
     }
-    file.push(e(icon::FOLDER, t.move_to, Act::Move));
+    if has(Item::is_gone) {
+        run.push(e(icon::RESTART, t.again, Act::Again));
+    }
+    if has(|i| !i.missing()) {
+        file.push(e(icon::FOLDER, t.move_to, Act::Move));
+    }
     if done {
         file.push(e(icon::COPY, t.copy_to, Act::Copy));
         if system::COPIES_FILES {
             file.push(e(icon::CLIPBOARD, t.copy_files, Act::CopyFiles));
         }
+    }
+    if has(Item::finished) {
         last.push(e(icon::X, t.remove, Act::Remove));
     }
     let link = vec![e(icon::LINK, t.copy_links, Act::CopyLinks)];
-    let delete = Msg::Many(Do::Act(Act::Delete, who));
-    last.push(entry(k, icon::TRASH, t.delete, Kind::Danger, delete));
+    if has(|i| !i.missing()) {
+        let delete = Msg::Many(Do::Act(Act::Delete, who));
+        last.push(entry(k, icon::TRASH, t.delete, Kind::Danger, delete));
+    }
     vec![run, file, link, last]
 }
 
@@ -632,6 +650,17 @@ fn for_one<'a>(k: Kit, i: &Item) -> Vec<Vec<El<'a>>> {
     let id = i.id;
     let done = i.finished();
     let e = |c, words, m| entry(k, c, words, Kind::Menu, m);
+    if i.missing() {
+        let mut link = vec![e(icon::LINK, t.copy_link, Msg::CopyLink(id))];
+        if i.torrent.is_none() {
+            link.push(e(icon::EXTERNAL, t.open_in_browser, Msg::Browse(id)));
+        }
+        return vec![
+            vec![e(icon::RESTART, t.again, Msg::Restart(id))],
+            link,
+            vec![e(icon::X, t.remove, Msg::Remove(id))],
+        ];
+    }
     let this = |c, words, a| entry(k, c, words, Kind::Menu, Msg::Many(Do::Act(a, Some(id))));
     let danger = |words, m| entry(k, icon::TRASH, words, Kind::Danger, m);
 

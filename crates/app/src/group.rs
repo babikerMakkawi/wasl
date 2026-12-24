@@ -26,6 +26,10 @@ pub struct Sum {
     pub done: usize,
     pub problems: usize,
     pub paused: usize,
+    /// Finished, but the file is no longer there.
+    pub gone: usize,
+    /// The same with those whose drive is not there now.
+    pub missing: usize,
     /// Running, or waiting for their turn.
     pub going: usize,
     pub live: usize,
@@ -48,6 +52,8 @@ impl Sum {
         let (mut size, mut known, mut parts, mut waits) = (0, true, 0.0, 0);
         for i in items {
             s.all += 1;
+            s.gone += i.is_gone() as usize;
+            s.missing += i.missing() as usize;
             match &i.status {
                 Status::Finished => s.done += 1,
                 Status::Problem { .. } => s.problems += 1,
@@ -86,6 +92,11 @@ impl Sum {
 
     pub fn finished(&self) -> bool {
         self.done == self.all
+    }
+
+    /// Nothing of it is there.
+    pub fn empty(&self) -> bool {
+        self.all > 0 && self.missing == self.all
     }
 }
 

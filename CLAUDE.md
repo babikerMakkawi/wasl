@@ -118,6 +118,9 @@ December 2026; `store.rs` and `bridge.rs` bring the data of that name along.
   the other. The queue is in `chrome.storage.local`. Test page: `/playlist?list=PLsea` on `played.localhost`.
 - Things chosen together come with `Offer::folder`: `app/browser.rs` puts them into one folder and numbers them
   there; playlists bring their own numbers, the places in the list.
+- `Found` in `list.rs`: is a finished file still there? Asked when the window comes forward (`look_for_files`), never on
+  the window's thread and never on a timer (that would keep disks awake). Use `missing()` before offering anything that needs the
+  file. `Away` (the whole drive is not there) is not `Gone`: such entries are never cleared together.
 - `crates/app/src/group.rs` is what belongs together in the list: one card that opens. `view::rows` gives what is shown, `App::these` the
   downloads behind an id, which may be a group's. What is done to a group is done only to those of it that can be seen.
 - `extension/src/trace.js` says which cookies may go after a walk (no browser calls, tested with Node).

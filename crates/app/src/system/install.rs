@@ -120,6 +120,7 @@ fn install(p: &Place, from: &Path) -> io::Result<()> {
     let _ = pack(&fresh);
     std::fs::rename(&fresh, p.exe())?;
     forget_old_ones(&p.dir);
+    forget_old_ones(&std::env::temp_dir()); // where `remove` leaves one
     std::fs::create_dir_all(&p.menu)?;
     shortcut(&p.shortcut(), &p.exe())?;
     list_it(p, on_disk(&p.exe()).unwrap_or(program.len() as u64)).map_err(io::Error::other)?;
@@ -310,8 +311,8 @@ fn remove(p: &Place) {
     let _ = windows_registry::CURRENT_USER.remove_tree(&p.with);
     let _ = windows_registry::CURRENT_USER.remove_tree(&p.key);
     forget_old_ones(&p.dir);
-    // A program cannot delete itself while it runs, but it can move out. Windows
-    // clears that folder now and then.
+    // A program cannot delete itself while it runs, but it can move out. The next
+    // `install` clears it away, or Windows does.
     if std::fs::remove_file(p.exe()).is_err() {
         let _ = std::fs::rename(p.exe(), std::env::temp_dir().join(old_name()));
     }

@@ -81,6 +81,45 @@ impl Swarm {
     }
 }
 
+/// Whether a finished file is still where it was put. Nobody watches the disk for that: it is
+/// looked at when the window comes forward.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Found {
+    #[default]
+    Here,
+    /// Somebody has deleted, moved or renamed it.
+    Gone,
+    /// Its whole drive is not there, so nobody knows.
+    Away,
+}
+
+/// Can take long, for a drive in the network: never ask on the thread of the window.
+pub fn find(p: &Path) -> Found {
+    match p.try_exists() {
+        Ok(true) => Found::Here,
+        _ if drive_of(p).is_some_and(|d| !d.exists()) => Found::Away,
+        Ok(false) => Found::Gone,
+        // It may not be looked at. That does not mean that it is gone.
+        Err(_) => Found::Here,
+    }
+}
+
+/// What has to be plugged in or connected: `E:\`, "/media/me/stick", "/Volumes/stick".
+fn drive_of(p: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return p.ancestors().last().map(Into::into);
+    }
+    let deep = [
+        ("/run/media", 2),
+        ("/media", 2),
+        ("/Volumes", 1),
+        ("/mnt", 1),
+    ];
+    let (base, n) = deep.into_iter().find(|(b, _)| p.starts_with(b))?;
+    let parts = p.strip_prefix(base).ok()?.components().take(n);
+    Some(parts.fold(base.into(), |d: PathBuf, c| d.join(c)))
+}
+
 /// Only while the engine works on it.
 #[derive(Debug)]
 pub struct Live {
@@ -165,6 +204,9 @@ pub struct Item {
     pub group: Option<u64>,
     #[serde(skip)]
     pub live: Option<Live>,
+    /// Of a finished one, as it was when somebody last looked.
+    #[serde(skip)]
+    pub found: Found,
 }
 
 /// A download that was finished at some time. Stays when the list is cleared.
@@ -224,6 +266,21 @@ impl Item {
         self.status == Status::Finished
     }
 
+    /// Finished, but its file is not there, or not now.
+    pub fn missing(&self) -> bool {
+        self.finished() && self.moving.is_none() && self.found != Found::Here
+    }
+
+    /// A film without a link of its own, see `parts::Given`. What its page knew was only
+    /// good for the first time.
+    pub fn only_from_its_page(&self) -> bool {
+        self.finished() && self.film.is_none() && self.link.contains("#film-")
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.missing() && self.found == Found::Gone
+    }
+
     /// The name that tells what kind of file it is: for a torrent with a
     /// folder, its biggest file.
     pub fn face(&self) -> &str {
@@ -272,6 +329,7 @@ impl Item {
     }
 
     fn reset(&mut self) {
+        self.found = Found::Here;
         self.path = None;
         self.size = None;
         self.received = 0;
@@ -363,6 +421,7 @@ impl List {
             moving: None,
             asking: false,
             group: None,
+            found: Found::Here,
             live: None,
         });
         Some(self.next_id)
@@ -536,6 +595,7 @@ impl List {
                 i.finished_at = Some(now());
                 i.new_link = None;
                 i.film = None;
+                i.found = Found::Here;
                 i.status = Status::Finished;
             }
             (Err(_), Then::Delete) => {
@@ -751,7 +811,7 @@ impl List {
             return false;
         };
         let begins_again = i.loses_everything() || (i.torrent.is_some() && !i.finished());
-        if i.moving.is_some() || i.asking || begins_again {
+        if i.moving.is_some() || i.asking || begins_again || i.missing() {
             return false;
         }
         if i.path.as_deref() == Some(to) {
@@ -997,6 +1057,37 @@ impl List {
             self.drop_item(at);
         }
     }
+    /// Finished files, to look whether they are still there.
+    pub fn to_find(&self) -> Vec<(u64, PathBuf)> {
+        let all = self.items.iter();
+        let all = all.filter(|i| i.finished() && i.moving.is_none());
+        all.filter_map(|i| Some((i.id, i.path.clone()?))).collect()
+    }
+
+    /// What was seen. Meanwhile one may have been moved or started again: then it says nothing.
+    pub fn found(&mut self, all: Vec<(u64, PathBuf, Found)>) {
+        for (id, path, found) in all {
+            if let Some(i) = self.get_mut(id)
+                && i.finished()
+                && i.path.as_ref() == Some(&path)
+            {
+                i.found = found;
+            }
+        }
+    }
+
+    /// How many are only words in the list, as their files are gone.
+    pub fn gone_ones(&self) -> usize {
+        self.items.iter().filter(|i| i.is_gone()).count()
+    }
+
+    /// What lies on a drive that is not there now stays.
+    pub fn clear_gone(&mut self) {
+        while let Some(at) = self.items.iter().position(Item::is_gone) {
+            self.drop_item(at);
+        }
+    }
+
     pub fn pause_all(&mut self) {
         let ids: Vec<_> = self.items.iter().map(|i| i.id).collect();
         for id in ids {
@@ -1181,6 +1272,25 @@ mod tests {
     fn parts(p: &Path) {
         std::fs::write(storage::part_path(p), "x").unwrap();
         std::fs::write(storage::journal_path(p), "x").unwrap();
+    }
+
+    #[test]
+    fn gone_is_not_the_same_as_unplugged() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.txt");
+        assert_eq!(find(&p), Found::Gone);
+        assert_eq!(find(&d.path().join("no folder/a.txt")), Found::Gone);
+        std::fs::write(&p, "x").unwrap();
+        assert_eq!(find(&p), Found::Here);
+        let drive = match cfg!(windows) {
+            true => ('A'..='Z')
+                .map(|c| format!("{c}:/"))
+                .find(|d| !Path::new(d).exists()),
+            false => Some("/mnt/no such drive".into()),
+        };
+        if let Some(d) = drive {
+            assert_eq!(find(&Path::new(&d).join("films/a.mp4")), Found::Away);
+        }
     }
 
     #[test]

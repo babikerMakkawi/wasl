@@ -121,6 +121,10 @@ pub struct App {
     pub raw_window: Option<u64>,
     pub focused: bool,
     pub maximized: bool,
+    /// Somebody looks right now whether the finished files are still there.
+    pub looking: bool,
+    /// So many were gone when the person did not want to hear of it.
+    pub gone_seen: usize,
     /// The dots have come together since the start.
     pub settled: bool,
     pub awake: bool,
@@ -183,7 +187,8 @@ impl App {
             tokio::time::sleep(Duration::from_secs(6)).await;
             Msg::Settled
         });
-        (app, Task::batch([window, boot, open, settled]))
+        let look = Task::done(Msg::LookForFiles);
+        (app, Task::batch([window, boot, open, settled, look]))
     }
 
     pub fn open(home: PathBuf) -> (Self, Task<Msg>) {
@@ -243,6 +248,8 @@ impl App {
             raw_window: None,
             focused: true,
             maximized: false,
+            looking: false,
+            gone_seen: 0,
             settled: false,
             awake: false,
             bar: system::Bar::Off,

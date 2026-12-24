@@ -94,6 +94,9 @@ pub fn strips<'a>(app: &'a App, k: Kit, page: Column<'a, Msg>) -> Column<'a, Msg
         page = page.push(tray_question(k));
     }
     page = page.push(many::question(app, k));
+    if let Some(e) = leftovers(app, k) {
+        page = page.push(e);
+    }
     if let Some(n) = app.countdown {
         let words = i18n::soon(k.l, app.after == After::Sleep, n);
         page = page.push(strip(
@@ -345,6 +348,29 @@ fn close_question<'a>(k: Kit) -> El<'a> {
     strip(k, k.t.ask_close.to_string(), buttons)
 }
 
+/// Several files were deleted outside of Thrust: all of them can leave the list at once. One
+/// alone says it on its own card.
+fn leftovers<'a>(app: &App, k: Kit) -> Option<El<'a>> {
+    let n = app.list.gone_ones();
+    if n < 2 || n <= app.gone_seen {
+        return None;
+    }
+    let close = button(glyph(icon::X, 14.0))
+        .padding(8)
+        .style(style::button_style(k.p, Kind::Quiet))
+        .on_press(Msg::LeaveGone);
+    let clear = act(k, Kind::Plain, icon::TRASH, k.t.clear_gone, Msg::ClearGone);
+    let v = vec![
+        glyph(icon::ALERT, 16.0).color(k.p.muted).into(),
+        wide(k, text(i18n::gone_files(k.l, n)).size(14)),
+        tip(k, clear, k.t.remove),
+        close.into(),
+    ];
+    let e = container(line(k.rtl, v).spacing(10)).padding([7, 14]);
+    let round = k.p.round.min(14.0);
+    Some(e.style(style::boxed(k.p.card, k.p.border, round)).into())
+}
+
 /// The first time somebody closes the window. The answer is remembered.
 fn tray_question<'a>(k: Kit) -> El<'a> {
     let say = |v| Msg::OnClose(v);
@@ -532,11 +558,12 @@ fn badge<'a>(k: Kit, symbol: char, tint: Color) -> El<'a> {
         .into()
 }
 
-fn title<'a>(k: Kit, whole: &'a str, taken: f32) -> El<'a> {
+fn title<'a>(k: Kit, whole: &'a str, taken: f32, there: bool) -> El<'a> {
     let short = shorten(whole, name_room(k, taken));
     let cut = short != whole;
     let size = if k.inner { 14 } else { 15 };
-    let name = text(short).size(size).font(MEDIUM);
+    let color = if there { k.p.text } else { k.p.muted };
+    let name = text(short).size(size).font(MEDIUM).color(color);
     match cut {
         true => tip(k, name, whole),
         false => name.into(),
@@ -565,6 +592,7 @@ pub fn arrow(k: Kit, open: bool) -> char {
 
 pub fn sum_bar<'a>(k: Kit, s: &Sum) -> El<'a> {
     let color = match s {
+        s if s.empty() => k.p.muted,
         s if s.finished() => k.p.good,
         s if s.offline => k.p.warn,
         s if s.going > 0 => k.p.accent,
@@ -586,6 +614,14 @@ pub fn sum_line<'a>(k: Kit, s: &Sum) -> El<'a> {
         let words = i18n::some_need_you(k.l, s.problems);
         v.push(word(k, icon::ALERT, words, k.p.bad));
     }
+    if s.empty() {
+        let words = if s.gone > 0 {
+            t.files_missing
+        } else {
+            t.drive_away
+        };
+        return word(k, icon::ALERT, words, k.p.muted);
+    }
     if s.finished() {
         v.push(word(k, icon::CHECK, t.done, k.p.good));
     } else if s.offline {
@@ -601,6 +637,9 @@ pub fn sum_line<'a>(k: Kit, s: &Sum) -> El<'a> {
     } else if !(tight && s.problems > 0) {
         v.push(muted(k, i18n::done_of(k.l, s.done, s.all)));
     }
+    if s.missing > 0 && !(tight && s.problems > 0) {
+        v.push(muted(k, i18n::some_gone(k.l, s.missing)));
+    }
     if s.speed > 0.0 && !tight && (s.problems == 0 || wide || k.narrow) {
         let speed = text(format!("{}/s", size(s.speed as u64))).size(13);
         v.push(speed.font(MEDIUM).into());
@@ -609,7 +648,7 @@ pub fn sum_line<'a>(k: Kit, s: &Sum) -> El<'a> {
     if let Some(n) = s.seconds_left.filter(|_| roomy) {
         v.push(muted(k, i18n::left(k.l, n)));
     }
-    if s.received > 0 && (roomy || s.finished()) {
+    if s.received > 0 && (roomy && s.missing == 0 || wide || s.finished() && s.missing == 0) {
         v.push(sum_amount(k, s));
     }
     if let Some(at) = s.at.filter(|_| s.finished() && wide) {
@@ -648,10 +687,18 @@ pub fn sum_buttons<'a>(app: &App, k: Kit, b: &Bunch) -> El<'a> {
         let go = all(many::Act::Resume);
         v.push(act(k, Kind::Plain, icon::PLAY, t.resume, go).into());
     }
+    if s.gone > 0 {
+        let go = all(many::Act::Again);
+        v.push(act(k, Kind::Plain, icon::RESTART, t.again, go).into());
+    }
+    if s.empty() && s.gone == s.all {
+        let go = all(many::Act::Remove);
+        v.push(act(k, Kind::Plain, icon::X, t.remove, go).into());
+    }
     // Never more than there is room for. The rest is in the menu.
     let most = if k.narrow || k.room > 700.0 { 2 } else { 1 };
     v.truncate(most);
-    if s.done > 0 && v.len() < most {
+    if s.done > s.missing && v.len() < most {
         let go = Msg::Many(many::Do::Folder(id));
         v.push(act(k, Kind::Plain, icon::FOLDER_OPEN, t.open_this_folder, go).into());
     }
@@ -676,7 +723,7 @@ pub fn bunch<'a>(app: &'a App, k: Kit, b: Bunch<'a>) -> El<'a> {
         .style(style::button_style(k.p, Kind::Plain))
         .on_press(fold.clone());
     let taken = if k.room > 700.0 { 530.0 } else { 400.0 };
-    let name = vec![title(k, &b.g.name, taken), count.into()];
+    let name = vec![title(k, &b.g.name, taken, !b.sum.empty()), count.into()];
     let mut middle = column![line(k.rtl, name).spacing(9)]
         .spacing(8)
         .align_x(start(k.rtl))
@@ -685,9 +732,10 @@ pub fn bunch<'a>(app: &'a App, k: Kit, b: Bunch<'a>) -> El<'a> {
         middle = middle.push(sum_bar(k, &b.sum));
     }
     middle = middle.push(sum_line(k, &b.sum));
+    let folder = if b.sum.empty() { k.p.muted } else { k.p.accent };
     let top = vec![
         many::tick_all(app, k, &b),
-        badge(k, icon::FOLDER, k.p.accent),
+        badge(k, icon::FOLDER, folder),
         middle.into(),
         sum_buttons(app, k, &b),
     ];
@@ -724,7 +772,9 @@ pub fn bunch<'a>(app: &'a App, k: Kit, b: Bunch<'a>) -> El<'a> {
 
 pub fn card<'a>(app: &'a App, k: Kit, i: &'a Item) -> El<'a> {
     let (symbol, tint) = style::file_type(i.face(), k.p.dark);
-    let name = title(k, &i.name, if k.inner { 440.0 } else { 462.0 });
+    let tint = if i.missing() { k.p.muted } else { tint };
+    let taken = if k.inner { 440.0 } else { 462.0 };
+    let name = title(k, &i.name, taken, !i.missing());
 
     let mut middle = column![name].spacing(8).align_x(start(k.rtl)).width(Fill);
     if !i.finished() && !(matches!(i.status, Status::Problem { .. }) && i.received == 0) {
@@ -775,7 +825,7 @@ pub fn progress_bar<'a>(k: Kit, i: &Item) -> El<'a> {
         Status::Running if waiting => k.p.warn,
         Status::Running => k.p.accent,
         Status::Problem { .. } => k.p.bad,
-        Status::Finished => k.p.good,
+        Status::Finished if !i.missing() => k.p.good,
         _ => k.p.muted,
     };
     let share = i
@@ -816,6 +866,8 @@ pub fn state_line<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
     };
     match &i.status {
         _ if i.moving.is_some() => with_amount(muted(k, t.moving)),
+        Status::Finished if i.is_gone() => word(icon::ALERT, t.file_missing, k.p.muted),
+        Status::Finished if i.missing() => word(icon::ALERT, t.drive_away, k.p.muted),
         Status::Queued => with_amount(match app.settings.hours {
             _ if i.at.is_some() => muted(k, i18n::starts_at(k.l, i.at.unwrap_or(0))),
             Some((from, _)) if !app.open_hours() => muted(k, i18n::waits_until(k.l, from)),
@@ -951,6 +1003,15 @@ fn main_buttons<'a>(app: &App, k: Kit, i: &'a Item) -> El<'a> {
         }
         Status::Paused => {
             v.push(act(k, Kind::Plain, icon::PLAY, t.resume, Msg::Resume(id)).into());
+        }
+        Status::Finished if i.missing() => {
+            if i.is_gone() {
+                let go = Msg::Restart(id);
+                v.push(act(k, Kind::Plain, icon::RESTART, t.again, go).into());
+            }
+            if i.is_gone() && (k.narrow || k.room > 700.0) {
+                v.push(act(k, Kind::Plain, icon::X, t.remove, Msg::Remove(id)).into());
+            }
         }
         Status::Finished => {
             if !plays {

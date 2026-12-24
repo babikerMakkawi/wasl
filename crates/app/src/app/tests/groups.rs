@@ -313,3 +313,109 @@ fn groups_in_every_template() {
         assert!(frame::dots(&d.app).here < 1.0);
     });
 }
+
+/// Files are also deleted outside of Thrust. The list says so, and lets go of them.
+#[test]
+fn what_was_deleted_elsewhere() {
+    use crate::list::{Found, find};
+    both(|mut d, t| {
+        let l = d.app.settings.lang;
+        d.app.height = 1300.0;
+        let look = |d: &mut Desk| {
+            let all = d.app.list.to_find().into_iter();
+            let all = all.map(|(id, p)| (id, p.clone(), find(&p))).collect();
+            d.say(Msg::Looked(all));
+        };
+        let real = |d: &mut Desk, id: u64| {
+            d.whole(id);
+            std::fs::write(d.item(id).path.clone().unwrap(), "x").unwrap();
+        };
+        let alone = d.real("notes.pdf");
+        let film = d.real("film.mp4");
+        let ids = d.together("Sea", &WAVES);
+        let g = d.group();
+        for id in &ids {
+            real(&mut d, *id);
+        }
+        look(&mut d);
+        assert_eq!(d.app.list.gone_ones(), 0);
+        assert!(d.shows(t.play) && !d.shows(t.clear_gone));
+
+        let delete = |d: &Desk, id| std::fs::remove_file(d.item(id).path.clone().unwrap()).unwrap();
+        // One alone says it on its card, and offers what makes sense now.
+        delete(&d, film);
+        look(&mut d);
+        assert!(d.shows(t.file_missing) && d.shows(t.again) && d.shows(t.remove));
+        assert!(!d.shows(t.play) && !d.shows(t.clear_gone));
+        // Two of the four in the group.
+        delete(&d, ids[0]);
+        delete(&d, ids[3]);
+        look(&mut d);
+        assert!(d.shows(&i18n::some_gone(l, 2)) && d.shows(t.open_this_folder));
+        assert!(d.shows(&i18n::gone_files(l, 3)) && d.shows(t.clear_gone));
+        d.click("Sea");
+        d.picture("gone-some");
+        d.click("Sea");
+        // "Not now" holds until there are more.
+        d.say(Msg::LeaveGone);
+        assert!(!d.shows(t.clear_gone));
+        delete(&d, ids[1]);
+        delete(&d, ids[2]);
+        look(&mut d);
+        assert!(d.shows(t.clear_gone) && d.shows(t.files_missing));
+        assert!(!d.shows(t.open_this_folder));
+        d.picture("gone-all");
+        for (template, _) in Template::ALL {
+            d.app.settings.looks.template = template;
+            for (w, h) in [(1280.0, 900.0), (760.0, 700.0)] {
+                (d.app.width, d.app.height) = (w, h);
+                d.picture(&format!("gone-{template:?}-{w}"));
+            }
+        }
+        d.app.settings.looks.template = Template::ALL[0].0;
+        (d.app.width, d.app.height) = (1000.0, 1300.0);
+
+        // Its menu has nothing that needs the file.
+        d.say(Msg::More(film));
+        assert!(!d.shows(t.rename) && !d.shows(t.delete_file) && d.shows(t.copy_link));
+        d.say(Msg::More(g));
+        assert!(!d.shows(t.move_to) && !d.shows(t.delete) && d.shows(t.again));
+        d.say(Msg::Escape);
+
+        // A drive that is not there now is no reason to forget what is on it.
+        let there = d.item(ids[1]).path.clone().unwrap();
+        d.say(Msg::Looked(vec![(ids[1], there, Found::Away)]));
+        assert!(d.item(ids[1]).missing() && !d.item(ids[1]).is_gone());
+        // What was seen of another place says nothing about this one.
+        let other = d.dir.path().join("elsewhere");
+        d.say(Msg::Looked(vec![(alone, other, Found::Gone)]));
+        assert!(!d.item(alone).missing());
+
+        // Again: it loads into the same folder, and stays in its group.
+        d.say(Msg::Restart(ids[0]));
+        let i = d.item(ids[0]);
+        assert!(!i.finished() && !i.missing() && i.group == Some(g));
+        // One button for the rest. The file that is there stays, in both places.
+        assert!(
+            !d.shows(t.clear_gone),
+            "three again, and to three somebody said no"
+        );
+        d.app.gone_seen = 0;
+        d.click(t.clear_gone);
+        let left: Vec<u64> = d.app.list.items.iter().map(|i| i.id).collect();
+        assert_eq!(left, [alone, ids[0], ids[1]]);
+        assert!(d.item(alone).path.as_ref().unwrap().exists());
+    });
+}
+
+/// A film that only its page had cannot come again by its link.
+#[test]
+fn again_from_its_page() {
+    both(|mut d, t| {
+        let id = d.add("watch");
+        d.finishes(id);
+        d.app.list.get_mut(id).unwrap().link = "https://www.example.com/watch/7#film-174".into();
+        d.say(Msg::Restart(id));
+        assert!(d.item(id).finished() && d.shows(t.on_its_page));
+    });
+}

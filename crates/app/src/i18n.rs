@@ -68,6 +68,11 @@ pub struct T {
     pub list_opened: &'static str,
     pub no_browser: &'static str,
     pub file_missing: &'static str,
+    pub files_missing: &'static str,
+    pub on_its_page: &'static str,
+    pub drive_away: &'static str,
+    pub gone_short: &'static str,
+    pub clear_gone: &'static str,
     pub just_now: &'static str,
     pub offline: &'static str,
     pub ask_close: &'static str,
@@ -455,6 +460,11 @@ pub const EN: T = T {
     list_opened: "The playlist opens in your browser. Choose the videos there.",
     no_browser: "No browser could be opened",
     file_missing: "The file is no longer there",
+    files_missing: "The files are no longer there",
+    on_its_page: "Its page opens in your browser. Press the Thrust button on the video there.",
+    drive_away: "Its drive is not connected",
+    gone_short: "Not there",
+    clear_gone: "Clear leftovers",
     just_now: "just now",
     offline: "Waiting for the internet. It continues by itself.",
     ask_close: "A download here cannot resume. If you close Thrust now, it starts from zero next time.",
@@ -842,6 +852,11 @@ pub const AR: T = T {
     list_opened: "تُفتح قائمة التشغيل في متصفحك. اختر الفيديوهات هناك.",
     no_browser: "تعذّر فتح المتصفح",
     file_missing: "الملف لم يعد موجوداً",
+    files_missing: "الملفات لم تعد موجودة",
+    on_its_page: "تفتح صفحته في متصفحك. اضغط زر Thrust على الفيديو هناك.",
+    drive_away: "القرص غير متصل",
+    gone_short: "غير موجود",
+    clear_gone: "مسح البقايا",
     just_now: "الآن",
     offline: "بانتظار الإنترنت. سيستمر تلقائياً.",
     ask_close: "يوجد تنزيل لا يدعم الاستئناف. إذا أغلقت Thrust الآن فسيبدأ من الصفر في المرة القادمة.",
@@ -1393,6 +1408,28 @@ pub fn done_of(l: Lang, done: usize, all: usize) -> String {
     match l {
         Lang::En => format!("{done} of {all} finished"),
         Lang::Ar => format!("انتهى {done} من {all}"),
+    }
+}
+
+/// Finished files that somebody has deleted or moved.
+pub fn gone_files(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, 1) => "1 file in the list is no longer there".into(),
+        (Lang::En, n) => format!("{n} files in the list are no longer there"),
+        (Lang::Ar, 1) => "ملف واحد في القائمة لم يعد موجوداً".into(),
+        (Lang::Ar, 2) => "ملفان في القائمة لم يعودا موجودين".into(),
+        (Lang::Ar, 3..=10) => format!("{n} ملفات في القائمة لم تعد موجودة"),
+        (Lang::Ar, n) => format!("{n} ملفاً في القائمة لم يعد موجوداً"),
+    }
+}
+
+/// The same for some of a group. Short, as other words stand beside it.
+pub fn some_gone(l: Lang, n: usize) -> String {
+    match (l, n) {
+        (Lang::En, n) => format!("{n} not there"),
+        (Lang::Ar, 1) => "واحد غير موجود".into(),
+        (Lang::Ar, 2) => "اثنان غير موجودين".into(),
+        (Lang::Ar, n) => format!("{n} غير موجودة"),
     }
 }
 

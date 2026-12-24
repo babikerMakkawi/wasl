@@ -112,8 +112,7 @@ impl App {
             Msg::Compared(id, sum) => return self.on_compared(id, sum),
             Msg::Restart(id) => {
                 self.more = None;
-                self.list.restart(id, false);
-                return self.changed();
+                return self.again(vec![id]);
             }
             Msg::SavePage(id) => {
                 self.list.restart(id, true);
@@ -167,6 +166,17 @@ impl App {
             }
             Msg::ClearFinished => {
                 self.list.clear_finished();
+                return self.changed();
+            }
+            Msg::LookForFiles => return self.look_for_files(),
+            Msg::Looked(all) => {
+                self.looking = false;
+                self.list.found(all);
+                self.gone_seen = self.gone_seen.min(self.list.gone_ones());
+            }
+            Msg::LeaveGone => self.gone_seen = self.list.gone_ones(),
+            Msg::ClearGone => {
+                self.list.clear_gone();
                 return self.changed();
             }
 
@@ -414,9 +424,12 @@ impl App {
             Msg::Dropped(p) => return self.on_dropped(p),
             Msg::Focused => {
                 self.focused = true;
+                let look = self.look_for_files();
                 if self.settings.watch_clipboard {
-                    return iced::clipboard::read().map(Msg::ClipSeen);
+                    let clip = iced::clipboard::read().map(Msg::ClipSeen);
+                    return Task::batch([look, clip]);
                 }
+                return look;
             }
             Msg::Resized(s) => {
                 (self.width, self.height) = (s.width, s.height);

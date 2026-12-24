@@ -81,7 +81,7 @@ fn natural(s: &str) -> Vec<(String, u64)> {
 /// Can it be played now, or at least soon?
 pub fn can_play(i: &Item) -> bool {
     let here = match &i.status {
-        Status::Finished => true,
+        Status::Finished => !i.missing(),
         _ if i.stream => false,
         Status::Problem { .. } => false,
         _ => match &i.live {

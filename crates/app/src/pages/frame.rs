@@ -186,8 +186,10 @@ pub fn dots(app: &App) -> Dots {
     let speed = app.list.total().1;
     let problem = |i: &Item| matches!(i.status, Status::Problem { .. });
     let here = chosen.map_or(1.0, |r| match r {
+        Row::Many(b) if b.sum.empty() => 0.0,
         Row::Many(b) => b.sum.share,
         Row::One(i) => match i.size {
+            _ if i.missing() => 0.0,
             Some(s) if s > 0 => i.received as f32 / s as f32,
             _ if i.finished() => 1.0,
             _ => 0.0,
@@ -767,6 +769,10 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
     let fast = |speed: f64| -> El<'a> { text(format!("{}/s", size(speed as u64))).size(13).into() };
     let one = |i: &'a Item, inside: bool| {
         let (c, tint) = style::file_type(i.face(), k.p.dark);
+        let (tint, words) = match i.missing() {
+            true => (k.p.muted, k.p.muted),
+            false => (tint, k.p.text),
+        };
         let letters = if inside {
             letters.saturating_sub(4)
         } else {
@@ -774,7 +780,7 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         };
         let mut name = vec![
             glyph(c, 16.0).color(tint).into(),
-            text(shorten(&i.name, letters)).size(14).into(),
+            text(shorten(&i.name, letters)).size(14).color(words).into(),
         ];
         if inside {
             name.insert(0, space().width(14).into());
@@ -784,6 +790,7 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         let state: El<'a> = match (&i.status, runs) {
             (_, Some(p)) => fast(p.speed),
             (Status::Problem { .. }, _) => text(t.problem_one).size(13).color(k.p.bad).into(),
+            (Status::Finished, _) if i.missing() => muted(k, t.gone_short),
             (Status::Finished, _) => text(t.done).size(13).color(k.p.good).into(),
             (Status::Paused, _) => muted(k, t.paused_short),
             (Status::Queued, _) => muted(k, t.waits),
@@ -817,6 +824,7 @@ fn table<'a>(app: &'a App, k: Kit) -> El<'a> {
         let state: El<'a> = match s {
             s if s.speed > 0.0 => fast(s.speed),
             s if s.problems > 0 => text(t.problem_one).size(13).color(k.p.bad).into(),
+            s if s.empty() => muted(k, t.gone_short),
             s if s.finished() => text(t.done).size(13).color(k.p.good).into(),
             s if s.going > 0 => muted(k, t.waits),
             _ => muted(k, t.paused_short),
